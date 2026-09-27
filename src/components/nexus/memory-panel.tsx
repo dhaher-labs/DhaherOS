@@ -1,0 +1,174 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import ReactMarkdown from 'react-markdown'
+import { format } from 'date-fns'
+import { ChevronDown, ChevronRight, Database, Trash2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Badge } from '@/components/ui/badge'
+import { useNexus } from '@/lib/store'
+import type { MissionRecord } from '@/lib/types'
+
+const MODE_SHORT: Record<string, string> = { quick: 'STRIKE', deep: 'RECON', council: 'COUNCIL' }
+
+function RecordRow({ m }: { m: MissionRecord }) {
+  const deleteMission = useNexus((s) => s.deleteMission)
+  const [open, setOpen] = useState(false)
+  const statusColor =
+    m.status === 'completed'
+      ? 'text-emerald-400'
+      : m.status === 'aborted'
+        ? 'text-zinc-400'
+        : 'text-rose-400'
+
+  return (
+    <li className="rounded-lg border border-zinc-800/80 bg-zinc-950/50">
+      <button
+        className="flex w-full items-center gap-2 px-2.5 py-2 text-left"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+      >
+        {open ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-600" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-600" />}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[12px] text-zinc-300">{m.objective}</span>
+          <span className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[9.5px] text-zinc-600">
+            <span>{format(new Date(m.startedAt), 'dd MMM · HH:mm')}</span>
+            <span className={`font-bold ${statusColor}`}>● {m.status.toUpperCase()}</span>
+            <Badge variant="outline" className="h-4 border-zinc-800 px-1 font-mono text-[8.5px] tracking-widest text-zinc-500">
+              {MODE_SHORT[m.mode] ?? m.mode}
+            </Badge>
+            {m.consensus && <span className="text-lime-400/80">C:{m.consensus.score}</span>}
+          </span>
+        </span>
+        <span
+          role="button"
+          tabIndex={0}
+          aria-label="Delete mission"
+          className="shrink-0 rounded p-1 text-zinc-600 hover:bg-zinc-800 hover:text-rose-400"
+          onClick={(e) => {
+            e.stopPropagation()
+            deleteMission(m.id)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.stopPropagation()
+              deleteMission(m.id)
+            }
+          }}
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </span>
+      </button>
+      {open && (
+        <div className="border-t border-zinc-800/80 px-3 py-2.5">
+          {m.consensus?.dissent && (
+            <p className="mb-2 font-mono text-[10px] text-rose-300/80">⚖ {m.consensus.dissent}</p>
+          )}
+          {m.report ? (
+            <div className="nexus-scroll max-h-64 overflow-y-auto pr-1">
+              <div className="md-report md-report-compact">
+                <ReactMarkdown>{m.report}</ReactMarkdown>
+              </div>
+            </div>
+          ) : (
+            <p className="text-[11px] text-zinc-600">no artifact — mission {m.status}</p>
+          )}
+          {m.lessons && m.lessons.length > 0 && (
+            <ul className="mt-2 space-y-1 border-t border-zinc-800/60 pt-2">
+              {m.lessons.map((l, i) => (
+                <li key={i} className="text-[10.5px] text-zinc-500">
+                  <span className="text-fuchsia-400/90">▸ {l.text}</span>
+                  {l.evidence && <span className="block text-[9.5px] text-zinc-700">{l.evidence}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </li>
+  )
+}
+
+export function MemoryPanel() {
+  const archive = useNexus((s) => s.archive)
+  const lessons = useNexus((s) => s.lessons)
+  const forgetLesson = useNexus((s) => s.forgetLesson)
+  const [q, setQ] = useState('')
+
+  const filtered = useMemo(() => {
+    const needle = q.trim().toLowerCase()
+    if (!needle) return archive
+    return archive.filter((m) => m.objective.toLowerCase().includes(needle))
+  }, [archive, q])
+
+  return (
+    <section aria-label="Memory core" className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
+      <h2 className="mb-3 flex items-center gap-2 font-mono text-xs font-bold tracking-[0.2em] text-zinc-300">
+        <Database className="h-4 w-4 text-teal-300" /> MEMORY CORE
+        <span className="ml-auto font-mono text-[10px] tracking-widest text-zinc-600">LOCAL · COGNEE LIFECYCLE</span>
+      </h2>
+
+      <Tabs defaultValue="archive">
+        <TabsList className="grid w-full grid-cols-2 bg-zinc-950">
+          <TabsTrigger value="archive" className="font-mono text-[10.5px] tracking-widest data-[state=active]:text-amber-300">
+            ARCHIVE · {archive.length}
+          </TabsTrigger>
+          <TabsTrigger value="lessons" className="font-mono text-[10.5px] tracking-widest data-[state=active]:text-fuchsia-300">
+            LESSONS · {lessons.length}
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="archive" className="mt-3">
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="search missions…"
+            aria-label="Search archived missions"
+            className="h-8 border-zinc-800 bg-zinc-950/80 font-mono text-[12px] text-zinc-300 placeholder:text-zinc-600"
+          />
+          <ul className="nexus-scroll mt-2 max-h-[420px] space-y-1.5 overflow-y-auto pr-1">
+            {filtered.length === 0 && (
+              <li className="py-8 text-center font-mono text-[11px] tracking-widest text-zinc-600">
+                {archive.length === 0 ? '— memory empty —' : '— no match —'}
+              </li>
+            )}
+            {filtered.map((m) => (
+              <RecordRow key={m.id} m={m} />
+            ))}
+          </ul>
+        </TabsContent>
+
+        <TabsContent value="lessons" className="mt-3">
+          <ul className="nexus-scroll max-h-[452px] space-y-1.5 overflow-y-auto pr-1">
+            {lessons.length === 0 && (
+              <li className="py-8 text-center font-mono text-[11px] tracking-widest text-zinc-600">
+                — no lessons yet —
+                <br />
+                <span className="text-[10px] text-zinc-700">run FULL COUNCIL missions; EVOLVER distills them here</span>
+              </li>
+            )}
+            {lessons.map((l) => (
+              <li key={l.id} className="group rounded-lg border border-zinc-800/80 bg-zinc-950/50 px-2.5 py-2">
+                <div className="flex items-start gap-2">
+                  <span className="mt-0.5 text-fuchsia-400">▸</span>
+                  <p className="min-w-0 flex-1 text-[11.5px] leading-snug text-zinc-300">{l.text}</p>
+                  <button
+                    aria-label="Forget lesson"
+                    className="shrink-0 rounded p-0.5 text-zinc-700 hover:text-rose-400"
+                    onClick={() => forgetLesson(l.id)}
+                  >
+                    <Trash2 className="h-3 w-3.5" />
+                  </button>
+                </div>
+                {l.evidence && <p className="mt-1 pl-4 text-[10px] italic leading-snug text-zinc-600">{l.evidence}</p>}
+                <p className="mt-1 pl-4 font-mono text-[9px] text-zinc-700">{format(new Date(l.createdAt), 'dd MMM HH:mm')}</p>
+              </li>
+            ))}
+          </ul>
+        </TabsContent>
+      </Tabs>
+    </section>
+  )
+}

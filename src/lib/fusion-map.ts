@@ -154,6 +154,13 @@ export const FUSION: FusionEntry[] = [
     pattern: 'Research → implement → evaluate → keep/reject into an experience library',
   },
   {
+    repo: 'KorroAi/mue-x',
+    name: 'mue-x',
+    group: 'EVOLUTION',
+    module: 'Autonomic drives',
+    pattern: 'Self-rewriting agent: 6 AST mutation strategies + autonomic drives under pressure',
+  },
+  {
     repo: 'PrimeIntellect-ai/prime-agent',
     name: 'prime-agent',
     group: 'EVOLUTION',

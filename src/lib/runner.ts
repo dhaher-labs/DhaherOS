@@ -138,7 +138,19 @@ async function runPhase(
       }
       case 'ctx': {
         ;(ctx as Record<string, unknown>)[ev.key] = ev.value
-        if (ev.key === 'consensus') st.patchContext({ consensus: ev.value as MissionContext['consensus'] })
+        if (ev.key === 'consensus') {
+          const c = ev.value as MissionContext['consensus']
+          st.patchContext({ consensus: c })
+          if (c) {
+            st.pushFeed({
+              id: uid(),
+              kind: 'consensus',
+              label: `CONSENSUS — ${c.score}/100`,
+              text: c.verdict + (c.dissent ? `\n⚖ preserved dissent: ${c.dissent}` : ''),
+              ts: Date.now(),
+            })
+          }
+        }
         if (ev.key === 'report') st.patchContext({ report: ev.value as string })
         break
       }
