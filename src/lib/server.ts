@@ -88,8 +88,7 @@ export function parseConsensus(raw: string): ConsensusOut {
   const score = Math.max(0, Math.min(100, Math.round(Number(parsed?.score ?? 50)) || 0))
   const verdict = (
     parsed?.verdict ??
-    raw.replace(/```json[\s\S]*?```/gi, '').trim().slice(0, 200) ||
-    'Council adjourned.'
+    (raw.replace(/```json[\s\S]*?```/gi, '').trim().slice(0, 200) || 'Council adjourned.')
   ).slice(0, 300)
   const dissent = (parsed?.dissent ?? '').slice(0, 300)
   return { score, verdict, dissent }

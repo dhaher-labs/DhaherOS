@@ -64,7 +64,7 @@ self.onmessage = function (e) {
 }
 `
 
-export function runSandbox(code: string, input: Record<string, unknown> = {}, timeoutMs = 6000): Promise<SandboxResult> {
+export function runSandbox(code: string, input: unknown = {}, timeoutMs = 6000): Promise<SandboxResult> {
   return new Promise((resolve) => {
     const t0 = Date.now()
     let worker: Worker | null = null
@@ -229,6 +229,7 @@ async function runPhase(
         if (ev.key === 'forge') st.patchContext({ forge: ev.value as MissionContext['forge'] })
         if (ev.key === 'sandbox') st.patchContext({ sandbox: ev.value as MissionContext['sandbox'] })
         if (ev.key === 'evaluate') st.patchContext({ evaluate: ev.value as MissionContext['evaluate'] })
+        if (ev.key === 'review') st.patchContext({ review: ev.value as MissionContext['review'] })
         break
       }
       case 'phase_done':
@@ -397,7 +398,10 @@ export async function runMission(objective: string, mode: MissionMode): Promise<
     }
   } finally {
     const st = useNexus.getState()
-    const ctx = st.mission?.context ?? context
+    // merge BOTH context surfaces: the store copy (patched via ctx events)
+    // and the local accumulator (phase returns incl. client-side sandbox).
+    // Local wins — it is the complete execution picture.
+    const ctx: MissionContext = { ...(st.mission?.context ?? {}), ...context }
     st.endMission(
       status,
       journal,

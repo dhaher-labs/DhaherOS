@@ -100,6 +100,7 @@ export function MemoryPanel() {
   const removeOrgan = useNexus((s) => s.removeOrgan)
   const [q, setQ] = useState('')
   const [organOut, setOrganOut] = useState<Record<string, { ok: boolean; text: string }>>({})
+  const [organIn, setOrganIn] = useState<Record<string, string>>({})
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase()
@@ -107,9 +108,19 @@ export function MemoryPanel() {
     return archive.filter((m) => m.objective.toLowerCase().includes(needle))
   }, [archive, q])
 
+  // organ contract is main(input) — operator supplies it: raw string or JSON
   const runOrgan = async (id: string, code: string) => {
     setOrganOut((o) => ({ ...o, [id]: { ok: true, text: 'executing…' } }))
-    const r = await runSandbox(code)
+    const raw = (organIn[id] ?? '').trim()
+    let input: unknown = {}
+    if (raw) {
+      try {
+        input = JSON.parse(raw) as unknown
+      } catch {
+        input = raw // plain string input
+      }
+    }
+    const r = await runSandbox(code, input)
     const text = [
       ...r.logs.slice(0, 10),
       r.ok ? `→ ${r.result ?? 'void'} (${r.ms}ms)` : `ERROR: ${r.error}`,
@@ -216,6 +227,15 @@ export function MemoryPanel() {
                   </button>
                 </div>
                 <p className="mt-0.5 truncate text-[10.5px] text-zinc-500">{o.purpose}</p>
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  <Input
+                    value={organIn[o.id] ?? ''}
+                    onChange={(e) => setOrganIn((m) => ({ ...m, [o.id]: e.target.value }))}
+                    placeholder="input: string or JSON…"
+                    aria-label={`Organ input for ${o.name}`}
+                    className="h-6 flex-1 border-zinc-800/80 bg-zinc-950/80 px-2 font-mono text-[10px] text-zinc-300 placeholder:text-zinc-700"
+                  />
+                </div>
                 {organOut[o.id] && (
                   <pre
                     className={`nexus-scroll mt-1.5 max-h-32 overflow-y-auto whitespace-pre-wrap break-words rounded border px-2 py-1.5 font-mono text-[10px] ${
