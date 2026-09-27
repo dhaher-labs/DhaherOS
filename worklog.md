@@ -62,3 +62,44 @@ Stage Summary:
 - mattpocock/skills: curated composable engineering skills from .agents dir; small model-agnostic files fixing failure modes (/grill-me alignment); install as managed plugin OR editable files via npx skills; setup skill personalizes tracker/labels/doc paths
 - patchy631/ai-engineering-hub: 93+ tutorial AI projects by difficulty (RAG/OCR/agents/fine-tuning) — reference pattern library, not architecture
 - TOP MERGEABLE PATTERNS: (1) looperators executable-edge loop graph (trigger/context/stop-condition on edges, auto-materialized from chat); (2) stlite zero-backend runtime-as-static-assets philosophy; (3) cognee remember/recall/improve/forget hybrid graph+vector memory w/ session distillation; (4) a-evolve context-to-harness skill compilation (self-improvement loop); (5) agent-reach preferred+fallback channel router + doctor health checks; (6) maxkb RAG pipeline + workflow/function-library + MCP nodes; (7) T3MP3ST keyless meta-harness + verify-claims reproducibility + honest status table; (8) BlackHornet stigmergic blackboard + role-switching + gated self-modification + 10-panel control center; (9) ego-lite agent Spaces + structured page Snapshots + code-based tool surface; (10) vtm/terax tiling multiplexer command-center UX + TERAX.md project-memory convention; honorable: repowise single evidence index w/ blast radius, mattpocock modular SKILL.md pattern, LifeOS user-context layer, MiroFish grounded persona society
+
+---
+Task ID: 3
+Agent: Z.ai Code (main orchestrator)
+Task: SENTINEL daemon + VAULT crypto + SYMBIOSIS engine + end-to-end verification (user directive: "buat daemon, auto restart on crash, watchdog, self watch, self prompt, everything + private key crypto which has capital in it; kerjasama dengan ekosistem agar saling upgrade nonstop")
+
+Work Log:
+- Verified prior state: phase executor, runner v2, 4 API routes, 13 UI panels, mue-x already fused in types/phases/fusion-map; dev server healthy; real missions previously streamed (dev.log POST /api/phase 200)
+- Extended types.ts: Directive, CrashEntry, SentinelState, VaultKind/VaultEntry/VaultEnvelope
+- Extended store.ts: persisted sentinel slice (enabled/autoRestart/stalls/restarts/selfPrompts/symbiosisLaps/missionsSincePrompt/lastSelfPrompt/lastSymbiosis/directives[24]/crashLog[12]) + actions (setSentinelCfg, recordCrash/Stall/Restart, noteMissionDone, recordSelfPrompt, recordSymbiosis, addDirectives dedupe, remove/clear)
+- Built src/lib/vault.ts: zero-knowledge vault — WebCrypto AES-GCM-256, PBKDF2-SHA256 250k iterations, 96-bit IV, envelope {v,salt,iv,ct,createdAt,hint,entries} in localStorage blackhornet-vault-v1; module-level key cache (never in React state, never persisted); reseal-on-mutation; 5-min auto-lock with sweepLock() hook for the daemon; useVault runtime store (status empty/locked/unlocked); maskSecret/formatUsd/vaultSpec/syncVaultStatus helpers; import/export encrypted envelope backup
+- Built src/lib/sentinel.ts: immortal 2s heartbeat daemon — watchdog (stall detection >90s no feed → sever stream), auto-restart on crash (8s cooldown, cap 3, stall-aborts rerouted through crash path), self-watch (channel degradation sweep ≥3 fails, vault auto-lock sweep), self-prompt cycle (after every 2 missions: EVOLVER introspection over weights+lessons+crashes+existing directives → JSON directives into genome), symbiosis lap (every 4 min idle: strongest seat mentors weakest via /api/chat, directive absorbed + 0.01 weight bump); usePulse runtime store (beats/watchlog/pendingRestart/metaBusy); bootSentinel() idempotent, feed-heartbeat subscription
+- Built src/lib/json.ts: client-safe extractJson (moved out of server.ts; server.ts re-exports so routes unchanged)
+- runner.ts: missions now inherit `[SELF-DIRECTIVE]` items from the sentinel genome in every phase payload (self-prompt inheritance closed loop)
+- UI: sentinel-panel.tsx (status pill WATCHING/DISARMED, 6 stat chips, master + auto-restart switches, pending-restart banner, SELF-PROMPT NOW / SYMBIOSIS LAP buttons, self-written genome list with origin badges SELF/SYMBIO, watchdog journal stream, crash ledger details); vault-panel.tsx (create/unlock/console flows, add-entry form with kind select/network/address/secret/capitalUSD/watchOnly, total capital stat + per-network capital bars, reveal/lock/wipe, export backup, auto-lock countdown re-rendered by daemon heartbeat); header VAULT status pill; page.tsx boots daemon + mounts both panels
+- Fixed latent syntax error surfaced by Turbopack re-parse in server.ts parseConsensus (?? mixed with || needed parens — file already had parens; stale HMR overlay was the ghost)
+- Fixed React "Maximum update depth exceeded": zustand v5 selector returned fresh Date.now() each call (useSyncExternalStore instability) → select raw lastBeat, compute in render
+- Browser E2E (agent-browser): vault forge → seal entry (private key, ETH, $125,000) → ciphertext-at-rest verified (ct base64, hasPlaintext=false) → reveal → lock → unlock (entries+capital restored, header VAULT OPEN); QUICK mission completed in 11s with full report; SELF-PROMPT NOW → 3 directives written; SYMBIOSIS LAP → CMDR HORNET mentored SCOUT (triangulation directive); crash drill: blocked /api/phase → watchdog recorded crash "Failed to fetch" → 3 auto-restarts with countdown banners → cap enforced (exactly 4 attempts in archive, all failed fast) → purged drill artifacts
+- Lint clean after each stage
+
+Stage Summary:
+- The Nexus now runs an immortal in-browser daemon: it watches missions (stall watchdog), resurrects them (capped auto-restart), watches itself (channel degradation, vault lock), rewrites its own directives (self-prompt), and runs mentor→apprentice upgrade laps (symbiosis) — the ecosystem upgrades itself nonstop, all client-side per stlite law
+- Zero-knowledge vault proves "private key crypto with capital": AES-GCM-256 + PBKDF2 250k, plaintext never persisted nor transmitted; capital ledger totals $125,000 with per-network breakdown; honest [DECLARED] labeling (no live exchange uplink = no leak surface)
+- Directive inheritance verified in runner payload; genome survives reloads (persisted), key material never does
+- Remaining: FULL COUNCIL E2E poll, uplink/fusion dialog checks, mobile viewport, footer stickiness, final lint+log pass
+
+---
+Task ID: 3-verify
+Agent: Z.ai Code (main orchestrator)
+Task: Final verification pass closure
+
+Work Log:
+- FULL COUNCIL mission E2E: all 7 phases streamed (briefing→recon→analysis→debate→consensus→synthesis→evolution), consensus 25/100 with preserved dissent (honest adversarial verdict — council rejected premise on budget [UNKNOWN]), report rendered in artifact panel, DARWINIAN LEDGER UPDATED (negative delta applied), lessons 4→7, archived 6→7
+- Direct Uplink verified: CMDR HORNET answered in persona server-side injected stateless
+- Fusion Map dialog verified: 34 repos mapped, mue-x + stlite doctrine present, all module groups
+- Mobile 390x844: single-column grid, no horizontal scroll, footer mt-auto pushed naturally; desktop: 3-column layout, sticky footer at viewport bottom, evidence-tagged report rendering
+- dev.log: zero errors; phases 1.8-18.9s streaming 200s; /api/chat 200 (symbiosis/self-prompt); health probes clean
+- Final `bun run lint` clean
+
+Stage Summary:
+- System shipped: 11 agents, 4 mission modes (quick/deep/council/build), SENTINEL immortal daemon (watchdog + capped auto-restart + self-watch + self-prompt + symbiosis laps), zero-knowledge VAULT (AES-GCM-256/PBKDF2-250k private-key + capital ledger), directive-inheriting missions, Darwinian ledger, browser sandbox genome — all stateless-serverless (Vercel-ready) with browser-owned state per stlite law

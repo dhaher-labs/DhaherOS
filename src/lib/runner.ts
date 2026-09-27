@@ -123,7 +123,12 @@ async function runPhase(
       mode: s.mission?.mode ?? 'quick',
       objective,
       context,
-      lessons: s.settings.lessonsEnabled ? s.lessons.slice(0, 5).map((l) => l.text) : [],
+      // hermes lesson injection + SENTINEL self-prompt directives: the genome
+      // the daemon wrote for itself is inherited by every future phase
+      lessons: [
+        ...(s.settings.lessonsEnabled ? s.lessons.slice(0, 5).map((l) => l.text) : []),
+        ...s.sentinel.directives.slice(0, 5).map((d) => `[SELF-DIRECTIVE] ${d.text}`),
+      ],
       weights: s.weights,
       channels,
     }),

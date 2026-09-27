@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from 'react'
 import Image from 'next/image'
-import { Activity, MessagesSquare, Network, ShieldCheck } from 'lucide-react'
+import { Activity, KeyRound, MessagesSquare, Network, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useNexus } from '@/lib/store'
+import { useVault } from '@/lib/vault'
 import { AGENTS } from '@/lib/agents'
 
 interface HeaderProps {
@@ -15,6 +16,7 @@ interface HeaderProps {
 export function Header({ onOpenFusion, onOpenUplink }: HeaderProps) {
   const archive = useNexus((s) => s.archive)
   const lessons = useNexus((s) => s.lessons)
+  const vaultStatus = useVault((s) => s.status)
   const [time, setTime] = useState('')
   const [online, setOnline] = useState<boolean | null>(null)
 
@@ -79,6 +81,14 @@ export function Header({ onOpenFusion, onOpenUplink }: HeaderProps) {
             <span className="text-zinc-600">│</span>
             <span className="text-zinc-400">
               MEM <span className="text-zinc-200">{archive.length + lessons.length}</span>
+            </span>
+            <span className="text-zinc-600">│</span>
+            <span
+              className={`flex items-center gap-1 ${vaultStatus === 'unlocked' ? 'text-emerald-400' : 'text-zinc-500'}`}
+              title={`vault: ${vaultStatus}`}
+            >
+              <KeyRound className="h-3 w-3" />
+              {vaultStatus === 'unlocked' ? 'VAULT OPEN' : vaultStatus === 'locked' ? 'VAULT SEALED' : 'VAULT NEW'}
             </span>
             <span className="text-zinc-600">│</span>
             <span className="text-amber-400/90">{time}</span>

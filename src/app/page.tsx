@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSyncExternalStore } from 'react'
 import { Header } from '@/components/nexus/header'
 import { MissionControl } from '@/components/nexus/mission-control'
@@ -9,11 +9,14 @@ import { LiveFeed } from '@/components/nexus/live-feed'
 import { ArtifactPanel } from '@/components/nexus/artifact-panel'
 import { AgentRoster } from '@/components/nexus/agent-roster'
 import { ChannelsPanel } from '@/components/nexus/channels-panel'
+import { SentinelPanel } from '@/components/nexus/sentinel-panel'
+import { VaultPanel } from '@/components/nexus/vault-panel'
 import { TerminalPane } from '@/components/nexus/terminal-pane'
 import { MemoryPanel } from '@/components/nexus/memory-panel'
 import { FusionMapDialog } from '@/components/nexus/fusion-map-dialog'
 import { DirectUplink } from '@/components/nexus/direct-uplink'
 import { Footer } from '@/components/nexus/footer'
+import { bootSentinel } from '@/lib/sentinel'
 
 const emptySubscribe = () => () => {}
 
@@ -23,6 +26,12 @@ export default function Home() {
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false)
   const [fusionOpen, setFusionOpen] = useState(false)
   const [uplinkOpen, setUplinkOpen] = useState(false)
+
+  // immortal daemon — boots once, idempotent inside
+  useEffect(() => {
+    bootSentinel()
+  }, [])
+
   if (!mounted) {
     return (
       <div className="nexus-bg flex min-h-screen flex-col items-center justify-center bg-zinc-950">
@@ -37,10 +46,11 @@ export default function Home() {
       <Header onOpenFusion={() => setFusionOpen(true)} onOpenUplink={() => setUplinkOpen(true)} />
 
       <main className="mx-auto grid w-full max-w-[1680px] flex-1 grid-cols-1 gap-4 px-3 py-4 sm:px-6 lg:grid-cols-[300px_minmax(0,1fr)_340px]">
-        {/* left column — roster + channels */}
+        {/* left column — roster + channels + sentinel */}
         <div className="order-2 flex flex-col gap-4 lg:order-1">
           <AgentRoster />
           <ChannelsPanel />
+          <SentinelPanel />
         </div>
 
         {/* center column — mission pipeline */}
@@ -52,8 +62,9 @@ export default function Home() {
           <ArtifactPanel />
         </div>
 
-        {/* right column — memory */}
-        <div className="order-3">
+        {/* right column — vault + memory */}
+        <div className="order-3 flex flex-col gap-4">
+          <VaultPanel />
           <MemoryPanel />
         </div>
       </main>

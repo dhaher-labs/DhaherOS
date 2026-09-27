@@ -5,6 +5,8 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 import type {
   AgentId,
   ChannelHealth,
+  CrashEntry,
+  Directive,
   FeedItem,
   Lesson,
   LLMChannel,
@@ -14,6 +16,7 @@ import type {
   MissionStatus,
   OrganRecord,
   PhaseId,
+  SentinelState,
 } from './types'
 import { DEFAULT_WEIGHTS } from './agents'
 
@@ -49,6 +52,7 @@ interface NexusStore {
   channels: LLMChannel[]
   channelHealth: Record<string, ChannelHealth>
   settings: { mode: MissionMode; lessonsEnabled: boolean }
+  sentinel: SentinelState
 
   // ── runtime (ephemeral) ──
   mission: RuntimeMission | null
@@ -68,6 +72,18 @@ interface NexusStore {
   updateChannel: (id: string, patch: Partial<LLMChannel>) => void
   removeChannel: (id: string) => void
   recordChannelHealth: (id: string, status: 'ok' | 'fail', error?: string) => void
+
+  // ── sentinel daemon actions ──
+  setSentinelCfg: (patch: Partial<Pick<SentinelState, 'enabled' | 'autoRestart'>>) => void
+  recordCrash: (entry: CrashEntry) => void
+  recordStall: () => void
+  recordRestart: () => void
+  noteMissionDone: () => void
+  recordSelfPrompt: () => void
+  recordSymbiosis: () => void
+  addDirectives: (items: { text: string; evidence: string; origin: Directive['origin'] }[]) => void
+  removeDirective: (id: string) => void
+  clearDirectives: () => void
 
   // ── runtime actions ──
   beginMission: (objective: string, mode: MissionMode, id: string) => void
@@ -93,6 +109,19 @@ export const useNexus = create<NexusStore>()(
       channels: DEFAULT_CHANNELS,
       channelHealth: {},
       settings: { mode: 'council', lessonsEnabled: true },
+      sentinel: {
+        enabled: true,
+        autoRestart: true,
+        stalls: 0,
+        restarts: 0,
+        selfPrompts: 0,
+        symbiosisLaps: 0,
+        missionsSincePrompt: 0,
+        lastSelfPrompt: null,
+        lastSymbiosis: null,
+        directives: [],
+        crashLog: [],
+      },
       mission: null,
       feed: [],
 
@@ -148,6 +177,53 @@ export const useNexus = create<NexusStore>()(
             },
           }
         }),
+
+      // ── sentinel daemon ──
+      setSentinelCfg: (patch) => set((s) => ({ sentinel: { ...s.sentinel, ...patch } })),
+
+      recordCrash: (entry) =>
+        set((s) => ({
+          sentinel: { ...s.sentinel, crashLog: [entry, ...s.sentinel.crashLog].slice(0, 12) },
+        })),
+
+      recordStall: () => set((s) => ({ sentinel: { ...s.sentinel, stalls: s.sentinel.stalls + 1 } })),
+
+      recordRestart: () => set((s) => ({ sentinel: { ...s.sentinel, restarts: s.sentinel.restarts + 1 } })),
+
+      noteMissionDone: () =>
+        set((s) => ({
+          sentinel: { ...s.sentinel, missionsSincePrompt: s.sentinel.missionsSincePrompt + 1 },
+        })),
+
+      recordSelfPrompt: () =>
+        set((s) => ({
+          sentinel: {
+            ...s.sentinel,
+            selfPrompts: s.sentinel.selfPrompts + 1,
+            missionsSincePrompt: 0,
+            lastSelfPrompt: Date.now(),
+          },
+        })),
+
+      recordSymbiosis: () =>
+        set((s) => ({
+          sentinel: { ...s.sentinel, symbiosisLaps: s.sentinel.symbiosisLaps + 1, lastSymbiosis: Date.now() },
+        })),
+
+      addDirectives: (items) =>
+        set((s) => {
+          const existing = new Set(s.sentinel.directives.map((d) => d.text.toLowerCase()))
+          const fresh: Directive[] = items
+            .filter((d) => d.text && d.text.length > 8 && !existing.has(d.text.toLowerCase()))
+            .map((d) => ({ id: crypto.randomUUID(), text: d.text, evidence: d.evidence, origin: d.origin, createdAt: Date.now() }))
+          if (fresh.length === 0) return {}
+          return { sentinel: { ...s.sentinel, directives: [...fresh, ...s.sentinel.directives].slice(0, 24) } }
+        }),
+
+      removeDirective: (id) =>
+        set((s) => ({ sentinel: { ...s.sentinel, directives: s.sentinel.directives.filter((d) => d.id !== id) } })),
+
+      clearDirectives: () => set((s) => ({ sentinel: { ...s.sentinel, directives: [] } })),
 
       beginMission: (objective, mode, id) =>
         set(() => ({
@@ -219,6 +295,7 @@ export const useNexus = create<NexusStore>()(
         channels: s.channels,
         channelHealth: s.channelHealth,
         settings: s.settings,
+        sentinel: s.sentinel,
       }),
     },
   ),

@@ -1,5 +1,8 @@
 import ZAI from 'z-ai-web-dev-sdk'
 import type { AgentId, ChannelKind, LLMChannel, StreamEvent } from './types'
+import { extractJson } from './json'
+
+export { extractJson }
 
 // ── BLACKHORNET NEXUS — serverless stream + LLM router helpers ──────────
 // OmniRoute doctrine built in: never stop at one provider. Channels are
@@ -56,26 +59,8 @@ export function htmlToText(html: string): string {
     .trim()
 }
 
-// Tolerant JSON extraction — models wrap JSON in prose/fences.
-export function extractJson<T>(text: string): T | null {
-  if (!text) return null
-  const candidates: string[] = []
-  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i)
-  if (fence) candidates.push(fence[1].trim())
-  const obj = text.match(/\{[\s\S]*\}/)
-  if (obj) candidates.push(obj[0])
-  const arr = text.match(/\[[\s\S]*\]/)
-  if (arr) candidates.push(arr[0])
-  candidates.push(text.trim())
-  for (const c of candidates) {
-    try {
-      return JSON.parse(c) as T
-    } catch {
-      continue
-    }
-  }
-  return null
-}
+// Tolerant JSON extraction lives in ./json (client-safe) and is re-exported
+// above so both server routes and client libraries share one implementation.
 
 export interface ConsensusOut {
   score: number

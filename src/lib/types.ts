@@ -154,6 +154,70 @@ export interface ChatMsg {
   content: string
 }
 
+// ── SENTINEL daemon (watchdog / self-watch / self-prompt / symbiosis) ───
+// BlackHornet immortal-daemon lineage: the system watches itself, restarts
+// itself, and rewrites its own operating directives — nonstop.
+export interface Directive {
+  id: string
+  text: string
+  evidence: string
+  origin: 'self-prompt' | 'symbiosis' | 'operator'
+  createdAt: number
+}
+
+export interface CrashEntry {
+  id: string
+  objective: string
+  mode: MissionMode
+  reason: string
+  at: number
+  restarted: boolean
+}
+
+export interface SentinelConfig {
+  enabled: boolean
+  autoRestart: boolean
+}
+
+export interface SentinelState {
+  enabled: boolean
+  autoRestart: boolean
+  stalls: number
+  restarts: number
+  selfPrompts: number
+  symbiosisLaps: number
+  missionsSincePrompt: number
+  lastSelfPrompt: number | null
+  lastSymbiosis: number | null
+  directives: Directive[]
+  crashLog: CrashEntry[]
+}
+
+// ── VAULT — zero-knowledge private-key + capital store (browser-only) ───
+export type VaultKind = 'private_key' | 'seed_phrase' | 'api_key' | 'wallet' | 'note'
+
+export interface VaultEntry {
+  id: string
+  kind: VaultKind
+  label: string
+  address?: string
+  network?: string
+  value: string
+  capitalUsd: number
+  watchOnly: boolean
+  createdAt: number
+}
+
+export interface VaultEnvelope {
+  v: 1
+  salt: string
+  iv: string
+  ct: string
+  createdAt: number
+  hint?: string
+  entries: number
+}
+
 // ── SSE wire protocol (server → browser) ────────────────────────────────
 export type StreamEvent =
   | { t: 'phase'; phase: PhaseId; label: string }
