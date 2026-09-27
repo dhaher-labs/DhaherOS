@@ -1,0 +1,64 @@
+# Worklog
+
+---
+Task ID: 1-a
+Agent: general-purpose (research-batch-A)
+Task: Research orchestration/council/autonomy repos (deer-flow, PraisonAI, rd-agent, etc.)
+
+Work Log:
+- Checked /home/z/my-project/worklog.md (did not exist) -> created with "# Worklog" header
+- Verified z-ai CLI available; batched page_reader calls for all 13 GitHub repos (parallel, 90s timeouts)
+- 5/13 page_reader calls succeeded (deer-flow, open-multi-agent, council-of-high-intelligence, orca, atlas-gic); wrote Python extractor (extract.py) to strip GitHub HTML down to README text from data.html
+- 8/13 failed via page_reader -> fetched raw README.md from raw.githubusercontent.com (main branch) via curl for PraisonAI, rd-agent, hermes-agent, prime-agent, solvent-agent, octogent, enoch, auto-company — all succeeded
+- Grepped READMEs for architecture keywords (workflows, roles, loops, memory, governance) to extract each repo's core pattern
+- Composed per-repo findings + TOP 10 mergeable patterns ranked for browser-native/Vercel-stateless fit
+
+Stage Summary:
+- deer-flow: SuperAgent harness v2 (LangGraph) — lead-agent spawns sub-agents, DeerMem long-term memory, session goals, manual context compaction, sandboxes, skills, message gateway, prompt overlays
+- PraisonAI: low-code multi-agent SDK — workflow DSL route()/parallel()/loop()/repeat(), MCP tools, guardrails/approval hooks, shared team sandbox (tools_run_on), model-router auto-selecting cheapest capable model, Claw dashboard for Telegram/Slack/Discord
+- rd-agent: Microsoft R&D automation — Research agent proposes (papers/hypotheses/factors) -> Dev agent implements -> evaluate -> evolve; factor-model co-optimization (RD-Agent(Q)), Kaggle/MLE-bench scenarios, server UI trace viewer, Docker sandboxed execution
+- open-multi-agent: TypeScript agent runtime — 3 modes (runAgent/runTasks/runTeam), durable checkpoint store, consequential tool calls suspend pending human approval bound to SHA-256 hash of what reviewer saw, byte-verifiable offline run journal (verifyRun), governanceIntent w/ role-based execution receipts, zero telemetry — ideal fit for stateless serverless
+- council-of-high-intelligence: structured deliberation plugin — 18 analytical lenses, full/quick/duo/triad modes, independent analysis -> cross-examination -> synthesis, anti-groupthink enforcement checks, FACT/INFERENCE/ASSUMPTION/UNKNOWN labels, verdicts w/ kill criteria, split tallies preserved, outcome tracking
+- hermes-agent: Nous self-improving agent — closed learning loop (auto skill creation -> skill self-improvement -> memory nudges), FTS5 session search, Honcho user modeling, multi-platform gateway, cron automations, subagents, 7 execution backends incl. Vercel Sandbox (serverless hibernate-when-idle)
+- prime-agent: Prime Intellect RLM harness — persistent Python REPL (prompt-as-a-variable), rlm.spawn() subagents as function calls, Continual Harness durable state refined via /refine (evidence-backed, rollbackable, base prompt immutable), skills as importable Python packages, daemon background sessions
+- solvent-agent: profit-gated autonomous business agent — Stripe revenue -> fulfillment -> vendor bills -> P&L; margin gating before jobs, policy-sandbox payment screening, treasury DB + job queue + webhooks/dashboard
+- octogent: multi-Claude-Code orchestrator — "tentacles" = scoped filesystem context containers (.octogent/tentacles/<id>/CONTEXT.md + todo.md), child agents spawned from todo items, inter-agent messaging, local API/UI/websocket
+- orca: fleet ADE desktop/mobile app — one prompt fanned across parallel agents in isolated git worktrees, compare-and-merge-winner, mobile steering, design-mode DOM capture, agent-driven CLI
+- atlas-gic: self-improving trading agent collective — 4-layer hierarchy (Macro/Sector/Superinvestor/Decision), prompts-as-weights w/ Sharpe as loss, Darwinian weights 0.3-2.5, autoresearch loop keeps/reverts prompt mutations via git, autonomous specialist spawning on detected knowledge gaps, regime-cohort training (PRISM)
+- enoch: runtime-independent persistent agent — P=(I,M,B) identity/memory/software-body vs replaceable runtime E=(R,H,D), governed code evolution w/ tested reviewable changes, human-controlled adoption, registered operations shared by chat + commands
+- auto-company: AI company framework — 14 expert-persona roles (Bezos CEO, Vogels CTO, DHH eng...), 30+ skills, 5-layer MAS, continuous cycles w/ memories/consensus.md as cross-cycle shared state, file-based HITL steering, usage/budget governance
+- TOP MERGEABLE PATTERNS: (1) OMA durable suspend/resume approvals + checkpoint store; (2) council adversarial deliberation w/ evidence labels + kill criteria; (3) deer-flow lead-agent->subagent spawning + context compaction; (4) octogent file-scoped context containers + todo.md spawn surface; (5) ATLAS Darwinian prompt evolution w/ git commit/revert; (6) hermes self-improving skill/memory loop + session search; (7) prime-agent /refine durable harness state w/ rollback; (8) OMA verifiable run journal + governance receipts; (9) PraisonAI model-router + route/parallel/loop/repeat DSL; (10) solvent profit-gating/treasury + auto-company budget governance; honorable: orca worktree fan-out, auto-company consensus.md cross-cycle memory, rd-agent R&D eval loop, enoch persistent-agent boundary
+
+---
+Task ID: 1-b
+Agent: general-purpose (research-batch-B)
+Task: Research memory/tools/UI repos (stlite, cognee, maxkb, agent-reach, etc.)
+
+Work Log:
+- Read /home/z/my-project/worklog.md (existed with batch-A section) -> appending this section, no overwrite
+- Verified z-ai CLI; fetched all 18 assigned repos (17 GitHub + 1 Codeberg) via `z-ai function -n page_reader` in parallel batches of 4-5, 60-70s timeouts — 18/18 succeeded on first try (no web_search/raw-README fallback needed)
+- Built /home/z/my-project/research_b/extract.py: strips GitHub/Codeberg HTML (data.html field) to plain text, prints DESC + README slice for targeted review
+- Extracted per-repo README bodies by locating "Repository files navigation" marker (Codeberg: "README.md [auto]") and grepping architecture keywords (Pyodide, stigmergy, ECL/RAG, Camoufox, evolve, GraphRAG, Spaces, blast radius, edges)
+- Pulled deep detail on: stlite mount()/@stlite/browser distributions; BlackHornet swarm/colony dirs + control-center panels; cognee remember/recall/improve/forget ops; MiroFish 4-stage workflow; T3MP3ST verify-claims + status table; repowise benchmark claims; looperators executable-edge model; ego-lite Spaces + code-based tool surface
+- Composed per-repo bullets + TOP 10 mergeable patterns ranked for browser-native/Vercel-stateless/localStorage fit
+
+Stage Summary:
+- stlite: Streamlit entirely in-browser via Pyodide/WASM; 4 distros (Sharing, desktop, react, browser); runtime shipped as static CDN assets, app code passed as string or <streamlit-app> custom element, mount() JS API — zero-backend philosophy validated
+- BlackHornet (Codeberg): Python autonomous AGI colony — PSO ring topology, ABC role-switching, stigmergic comms, semantic/vector/episodic memory, propose-approve-apply self-modification w/ safety gating, immortal daemon, single launcher boots 17 components into one 10-panel control-center UI
+- cognee: AI memory platform (31k stars) — knowledge graph engine; remember/recall/improve/forget; text->entities+relations+chunks, code->symbol graph; session distillation curates accepted lessons into permanent memory; retrieval routes graph/vector/code; works LLM-free for ingest+recall
+- maxkb: enterprise agent platform (22.9k stars) — RAG pipeline (upload/auto-crawl, split, vectorize), agentic workflow engine + function library + MCP tool-use, model-agnostic, multimodal; Vue+Django+LangChain+pgvector (server-bound, pattern portable)
+- agent-reach: CLI giving agents internet eyes (Twitter/Reddit/YouTube/GitHub/Bilibili/XHS); zero API fees; per-platform preferred+fallback multi-backend routing that self-heals; agent-reach doctor diagnostics; cookies local-only; installed by pasting one prompt to the agent
+- HeadlessX: self-hosted undetected scraping platform (Camoufox); operator surfaces (scrape/crawl/map/extract/screenshot/search), queue-backed jobs, proxy mgmt, remote MCP endpoint, dashboard
+- a-evolve: "PyTorch for agentic AI" — Evolver(agent, benchmark).run(cycles) evolves any agent w/ any algorithm; Evo-Harness context-to-harness skill compilation distills noisy single-shot executions into reusable skill harnesses
+- LifeOS: personal AI harness — Current->Ideal state model; installed by prompting agent with URL; persistent memory of sessions/decisions, intelligent routing of intents to workflows, self-improvement; skills library
+- vtm: virtual terminal multiplexer / text-based desktop in single executable; wraps any CLI app, infinite nesting, DirectVT binary SSH protocol, HybridTUI apps — tiling command-center aesthetic
+- T3MP3ST: multi-agent offensive-security meta-harness around your existing signed-in agent (keyless); recon->exploit->report kill chain; browser War Room; npm run verify-claims re-derives 27/27 README claims; honest live/experimental/roadmap status table
+- MiroShark: swarm simulation engine — $1/<10min sims, 100+ agents grounded in 5 layers of real context (real personas/posts/trades, cited); Neo4j + web UI
+- MiroFish: swarm prediction engine — seed materials -> GraphRAG digital world of thousands of persona agents w/ long-term memory -> dual-platform simulation w/ temporal memory updates -> ReportAgent -> chat with any simulated agent; God's-eye variable injection
+- ego-lite: browser for AI agents — each agent gets isolated Space in the SAME browser, user browsing untouched; agent inherits real Chrome logins/cookies; code-based (JS function) tool surface not CLI loops; Snapshot = page as structured text; ships as ego-browser skill
+- terax-ai: 7MB terminal-first AI dev workspace (Tauri2+Rust+React19); WebGL block-based terminal, PTY, CodeMirror editor, git graph, web preview, AI side panel (BYOK/local), plans+sub-agents, project memory via TERAX.md
+- repowise: codebase intelligence — one index of code/dep-graph/git/tests/docs/decisions; cited answers, symbol-level blast radius, diff-driven test selection, 1-10 defect-validated health scores, zero LLM calls for core analysis, same index powers UI+MCP+PR
+- looperators: loop-native agent canvas — agents are nodes, EDGES EXECUTE (carry trigger + context transfer + stopping condition); outputs travel down, conclusions wake upstream; graphs materialize automatically from chat; multi-model debate + code-review rings w/ lap badges; any node opens as live chat mid-run
+- mattpocock/skills: curated composable engineering skills from .agents dir; small model-agnostic files fixing failure modes (/grill-me alignment); install as managed plugin OR editable files via npx skills; setup skill personalizes tracker/labels/doc paths
+- patchy631/ai-engineering-hub: 93+ tutorial AI projects by difficulty (RAG/OCR/agents/fine-tuning) — reference pattern library, not architecture
+- TOP MERGEABLE PATTERNS: (1) looperators executable-edge loop graph (trigger/context/stop-condition on edges, auto-materialized from chat); (2) stlite zero-backend runtime-as-static-assets philosophy; (3) cognee remember/recall/improve/forget hybrid graph+vector memory w/ session distillation; (4) a-evolve context-to-harness skill compilation (self-improvement loop); (5) agent-reach preferred+fallback channel router + doctor health checks; (6) maxkb RAG pipeline + workflow/function-library + MCP nodes; (7) T3MP3ST keyless meta-harness + verify-claims reproducibility + honest status table; (8) BlackHornet stigmergic blackboard + role-switching + gated self-modification + 10-panel control center; (9) ego-lite agent Spaces + structured page Snapshots + code-based tool surface; (10) vtm/terax tiling multiplexer command-center UX + TERAX.md project-memory convention; honorable: repowise single evidence index w/ blast radius, mattpocock modular SKILL.md pattern, LifeOS user-context layer, MiroFish grounded persona society
