@@ -6,7 +6,7 @@ export function Footer() {
         <span>DHASHER LABS FUSION</span>
         <span aria-hidden className="hidden sm:inline">·</span>
         <span className="hidden sm:inline">ZERO-BACKEND · STATELESS SSE · VERCEL-READY</span>
-        <span className="ml-auto">31 REPOS · 8 AGENTS · ONE SYSTEM</span>
+        <span className="ml-auto">34 REPOS · 11 AGENTS · ONE SYSTEM</span>
       </div>
     </footer>
   )

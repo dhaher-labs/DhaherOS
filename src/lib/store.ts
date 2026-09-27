@@ -4,20 +4,28 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import type {
   AgentId,
+  ChannelHealth,
   FeedItem,
   Lesson,
+  LLMChannel,
   MissionContext,
   MissionMode,
   MissionRecord,
   MissionStatus,
+  OrganRecord,
   PhaseId,
 } from './types'
 import { DEFAULT_WEIGHTS } from './agents'
 
-// ── BLACKHORNET NEXUS — State Core ──────────────────────────────────────
-// cognee memory lifecycle over localStorage: remember (archive+lessons),
-// recall (panels), improve (lesson injection), forget (delete actions).
-// No database server — the browser IS the memory substrate (stlite law).
+// ── BLACKHORNET NEXUS — State Core v2 ───────────────────────────────────
+// cognee memory lifecycle over localStorage: remember (archive+lessons+
+// genome), recall (panels), improve (lesson injection), forget (delete).
+// Channels (OmniRoute fusion) + health ledger persist too. No database
+// server — the browser IS the memory substrate (stlite law).
+
+export const DEFAULT_CHANNELS: LLMChannel[] = [
+  { id: 'zai-core', kind: 'zai', label: 'Z-AI CORE', enabled: true, locked: true },
+]
 
 export interface RuntimeMission {
   id: string
@@ -36,7 +44,10 @@ interface NexusStore {
   // ── persisted (memory) ──
   archive: MissionRecord[]
   lessons: Lesson[]
+  genome: OrganRecord[]
   weights: Record<AgentId, number>
+  channels: LLMChannel[]
+  channelHealth: Record<string, ChannelHealth>
   settings: { mode: MissionMode; lessonsEnabled: boolean }
 
   // ── runtime (ephemeral) ──
@@ -49,6 +60,14 @@ interface NexusStore {
   addLessons: (items: { text: string; evidence: string }[]) => void
   forgetLesson: (id: string) => void
   deleteMission: (id: string) => void
+  addOrgan: (organ: OrganRecord) => void
+  removeOrgan: (id: string) => void
+
+  // ── channel actions ──
+  addChannel: (ch: LLMChannel) => void
+  updateChannel: (id: string, patch: Partial<LLMChannel>) => void
+  removeChannel: (id: string) => void
+  recordChannelHealth: (id: string, status: 'ok' | 'fail', error?: string) => void
 
   // ── runtime actions ──
   beginMission: (objective: string, mode: MissionMode, id: string) => void
@@ -69,7 +88,10 @@ export const useNexus = create<NexusStore>()(
     (set, get) => ({
       archive: [],
       lessons: [],
+      genome: [],
       weights: { ...DEFAULT_WEIGHTS },
+      channels: DEFAULT_CHANNELS,
+      channelHealth: {},
       settings: { mode: 'council', lessonsEnabled: true },
       mission: null,
       feed: [],
@@ -94,6 +116,38 @@ export const useNexus = create<NexusStore>()(
       forgetLesson: (id) => set((s) => ({ lessons: s.lessons.filter((l) => l.id !== id) })),
 
       deleteMission: (id) => set((s) => ({ archive: s.archive.filter((m) => m.id !== id) })),
+
+      addOrgan: (organ) => set((s) => ({ genome: [organ, ...s.genome].slice(0, 40) })),
+
+      removeOrgan: (id) => set((s) => ({ genome: s.genome.filter((o) => o.id !== id) })),
+
+      addChannel: (ch) => set((s) => ({ channels: [...s.channels, ch] })),
+
+      updateChannel: (id, patch) =>
+        set((s) => ({ channels: s.channels.map((c) => (c.id === id ? { ...c, ...patch } : c)) })),
+
+      removeChannel: (id) =>
+        set((s) => ({
+          channels: s.channels.filter((c) => c.id !== id || c.locked),
+          channelHealth: Object.fromEntries(Object.entries(s.channelHealth).filter(([k]) => k !== id)),
+        })),
+
+      recordChannelHealth: (id, status, error) =>
+        set((s) => {
+          const h = s.channelHealth[id] ?? { ok: 0, fail: 0, lastStatus: 'unused' as const }
+          return {
+            channelHealth: {
+              ...s.channelHealth,
+              [id]: {
+                ok: h.ok + (status === 'ok' ? 1 : 0),
+                fail: h.fail + (status === 'fail' ? 1 : 0),
+                lastStatus: status,
+                lastError: error,
+                lastUsed: Date.now(),
+              },
+            },
+          }
+        }),
 
       beginMission: (objective, mode, id) =>
         set(() => ({
@@ -154,13 +208,16 @@ export const useNexus = create<NexusStore>()(
       clearFeed: () => set(() => ({ feed: [] })),
     }),
     {
-      name: 'blackhornet-nexus-v1',
-      version: 1,
+      name: 'blackhornet-nexus-v2',
+      version: 2,
       storage: createJSONStorage(() => localStorage),
       partialize: (s) => ({
         archive: s.archive,
         lessons: s.lessons,
+        genome: s.genome,
         weights: s.weights,
+        channels: s.channels,
+        channelHealth: s.channelHealth,
         settings: s.settings,
       }),
     },

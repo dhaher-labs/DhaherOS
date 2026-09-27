@@ -1,4 +1,3 @@
-import ZAI from 'z-ai-web-dev-sdk'
 import { AGENT_MAP } from '@/lib/agents'
 import { MODE_PHASES, PHASES } from '@/lib/phases'
 import {
@@ -12,14 +11,17 @@ import {
   asRecord,
   str,
   sseFrame,
+  chatRouted,
+  parseOrgan,
+  FALLBACK_ZAI_CHANNEL,
   type Send,
 } from '@/lib/server'
 import type { PhasePayload, ReconSource } from '@/lib/types'
 
-// ── BLACKHORNET NEXUS — Stateless Phase Executor ────────────────────────
-// ONE request = ONE phase. The browser owns the mission state machine
-// (stlite law: browser is the runtime); this route only executes a single
-// scoped phase and streams it back as SSE. Scales to zero on Vercel.
+// ── BLACKHORNET NEXUS — Stateless Phase Executor v2 ─────────────────────
+// ONE request = ONE phase. Browser owns the mission state machine (stlite
+// law). LLM calls go through the OmniRoute-fusion channel router: z-ai
+// core + operator BYOK channels, auto-failover on dead/limited routes.
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -48,28 +50,28 @@ export async function POST(req: Request) {
     return Response.json({ error: 'invalid phase or objective' }, { status: 400 })
   }
 
-  let zai: Awaited<ReturnType<typeof ZAI.create>>
-  try {
-    zai = await ZAI.create()
-  } catch (err) {
-    return Response.json(
-      { error: `core offline: ${err instanceof Error ? err.message : String(err)}` },
-      { status: 503 },
-    )
-  }
+  const channels =
+    payload.channels && payload.channels.length > 0 ? payload.channels : [FALLBACK_ZAI_CHANNEL]
 
   const encoder = new TextEncoder()
   let dead = false
 
-  async function chat(sys: string, user: string): Promise<string> {
-    const completion = await zai.chat.completions.create({
-      messages: [
-        { role: 'assistant', content: sys },
-        { role: 'user', content: user },
-      ],
-      thinking: { type: 'disabled' },
+  async function routedChat(sys: string, user: string, send: Send): Promise<string> {
+    const { text } = await chatRouted({
+      channels,
+      sys,
+      user,
+      onAttempt: (a) => {
+        send({
+          t: 'channel',
+          id: a.id,
+          label: a.label,
+          status: a.status,
+          detail: a.status === 'ok' ? `${a.kind} · ${a.ms}ms` : (a.error ?? 'route failed — failing over'),
+        })
+      },
     })
-    return completion.choices[0]?.message?.content ?? ''
+    return text
   }
 
   async function execute(send: Send): Promise<void> {
@@ -95,6 +97,14 @@ export async function POST(req: Request) {
       case 'review':
         await review(send)
         break
+      case 'forge':
+        await forge(send)
+        break
+      case 'evaluate':
+        await evaluate(send)
+        break
+      default:
+        throw new Error(`phase ${phase} executes client-side (sandbox is browser-native)`)
     }
   }
 
@@ -103,12 +113,13 @@ export async function POST(req: Request) {
     send({ t: 'phase', phase: 'briefing', label: 'BRIEFING' })
     const user = [
       `MISSION: ${objective}`,
+      `MODE: ${mode.toUpperCase()}`,
       weightLine(weights, 'commander'),
       lessonsBlock(lessons),
     ]
       .filter(Boolean)
       .join('\n\n')
-    const plan = await chat(AGENT_MAP.commander.system, user)
+    const plan = await routedChat(AGENT_MAP.commander.system, user, send)
     await emitText(send, 'commander', plan)
     send({ t: 'ctx', key: 'plan', value: plan })
     send({ t: 'phase_done', phase: 'briefing', output: plan })
@@ -120,9 +131,10 @@ export async function POST(req: Request) {
 
     // 1 — plan 3 search vectors
     send({ t: 'tool', agent: 'scout', tool: 'query_plan', label: 'query_plan · intel vectors', status: 'running' })
-    const planQ = await chat(
+    const planQ = await routedChat(
       'You produce web search queries. Output ONLY a JSON array of exactly 3 short, precise, diverse search queries for the mission. No commentary, no markdown.',
       `Mission: ${objective}\nPlan excerpt: ${(context.plan ?? '').slice(0, 1200)}`,
+      send,
     )
     let queries: string[] = []
     const parsedQ = extractJson<string[]>(planQ)
@@ -143,7 +155,7 @@ export async function POST(req: Request) {
     for (const q of queries) {
       send({ t: 'tool', agent: 'scout', tool: 'web_search', label: `web_search · ${q.slice(0, 48)}`, status: 'running' })
       try {
-        const res = await zai.functions.invoke('web_search', { query: q, num: 5 })
+        const res = await zaiSearch(q)
         const arr = Array.isArray(res) ? res : []
         for (const r of arr) {
           const rec = asRecord(r)
@@ -194,7 +206,7 @@ export async function POST(req: Request) {
     for (const s of sources.slice(0, 2)) {
       send({ t: 'tool', agent: 'scout', tool: 'page_read', label: `page_read · ${s.host}`, status: 'running' })
       try {
-        const r = await zai.functions.invoke('page_reader', { url: s.url })
+        const r = await zaiRead(s.url)
         const rec = asRecord(r)
         const data = rec ? asRecord(rec.data) : null
         const html = data ? str(data.html) : ''
@@ -226,7 +238,7 @@ export async function POST(req: Request) {
       .join('\n')
       .slice(0, 9000)
 
-    const digest = await chat(
+    const digest = await routedChat(
       AGENT_MAP.scout.system,
       [
         `MISSION: ${objective}`,
@@ -234,6 +246,7 @@ export async function POST(req: Request) {
         lessonsBlock(lessons),
         intel || '(no intel channels returned data — report [UNKNOWN] gaps)',
       ].join('\n\n'),
+      send,
     )
     await emitText(send, 'scout', digest)
     send({ t: 'ctx', key: 'recon', value: { digest, sources } })
@@ -254,13 +267,13 @@ export async function POST(req: Request) {
     ]
       .filter(Boolean)
       .join('\n\n')
-    const out = await chat(AGENT_MAP.analyst.system, user)
+    const out = await routedChat(AGENT_MAP.analyst.system, user, send)
     await emitText(send, 'analyst', out)
     send({ t: 'ctx', key: 'analysis', value: out })
     send({ t: 'phase_done', phase: 'analysis', output: out })
   }
 
-  // ── DEBATE — adversarial council (CoHI: advocate → forced cross-exam) ──
+  // ── DEBATE — adversarial council (CoHI: advocate → skeptic → CTO → CFO) ─
   async function debate(send: Send) {
     send({ t: 'phase', phase: 'debate', label: 'DEBATE' })
     const base = [
@@ -274,23 +287,41 @@ export async function POST(req: Request) {
       .filter(Boolean)
       .join('\n\n')
 
-    const advocate = await chat(AGENT_MAP.strategist.system, `${base}\n\n${weightLine(weights, 'strategist')}`)
+    const advocate = await routedChat(AGENT_MAP.strategist.system, `${base}\n\n${weightLine(weights, 'strategist')}`, send)
     await emitText(send, 'strategist', advocate)
 
-    const skeptic = await chat(
+    const skeptic = await routedChat(
       AGENT_MAP.skeptic.system,
       [`${base}\n\nSTRATEGIST POSITION — CROSS-EXAMINE IT:`, advocate, weightLine(weights, 'skeptic')].join('\n\n'),
+      send,
     )
     await emitText(send, 'skeptic', skeptic)
 
-    send({ t: 'ctx', key: 'debate', value: { advocate, skeptic } })
-    send({ t: 'phase_done', phase: 'debate', output: `${advocate}\n\n---\n\n${skeptic}` })
+    let cto: string | undefined
+    let cfo: string | undefined
+    if (mode === 'council') {
+      cto = await routedChat(
+        AGENT_MAP.cto.system,
+        [`${base}\n\nADVOCATE:`, advocate, `\nADVERSARY:`, skeptic, weightLine(weights, 'cto')].join('\n\n'),
+        send,
+      )
+      await emitText(send, 'cto', cto)
+      cfo = await routedChat(
+        AGENT_MAP.cfo.system,
+        [`${base}\n\nADVOCATE:`, advocate, `\nADVERSARY:`, skeptic, `\nCTO NOTE:`, cto, weightLine(weights, 'cfo')].join('\n\n'),
+        send,
+      )
+      await emitText(send, 'cfo', cfo)
+    }
+
+    send({ t: 'ctx', key: 'debate', value: { advocate, skeptic, cto, cfo } })
+    send({ t: 'phase_done', phase: 'debate', output: [advocate, skeptic, cto, cfo].filter(Boolean).join('\n\n---\n\n') })
   }
 
   // ── CONSENSUS — moderator scores, dissent preserved, never laundered ──
   async function consensus(send: Send) {
     send({ t: 'phase', phase: 'consensus', label: 'CONSENSUS' })
-    const raw = await chat(
+    const raw = await routedChat(
       AGENT_MAP.moderator.system,
       [
         `MISSION: ${objective}`,
@@ -300,8 +331,13 @@ export async function POST(req: Request) {
         context.debate?.advocate ?? '(none)',
         'ADVERSARY (Skeptic):',
         context.debate?.skeptic ?? '(none)',
+        context.debate?.cto ? 'CTO SEAT:' + context.debate.cto : '',
+        context.debate?.cfo ? 'CFO SEAT:' + context.debate.cfo : '',
         weightLine(weights, 'moderator'),
-      ].join('\n\n'),
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+      send,
     )
     const parsed = parseConsensus(raw)
     const clean = raw.replace(/```(?:json)?[\s\S]*?```/gi, '').trim()
@@ -322,18 +358,27 @@ export async function POST(req: Request) {
         : '',
       context.analysis ? `ANALYSIS:\n${context.analysis}` : '',
       context.debate
-        ? `ADVOCATE:\n${context.debate.advocate}\n\nADVERSARY:\n${context.debate.skeptic}`
+        ? `ADVOCATE:\n${context.debate.advocate}\n\nADVERSARY:\n${context.debate.skeptic}${
+            context.debate.cto ? `\n\nCTO NOTE:\n${context.debate.cto}` : ''
+          }${context.debate.cfo ? `\n\nCFO NOTE:\n${context.debate.cfo}` : ''}`
         : '',
       context.consensus
         ? `COUNCIL VERDICT (score ${context.consensus.score}/100): ${context.consensus.verdict}${
             context.consensus.dissent ? `\nPRESERVED DISSENT: ${context.consensus.dissent}` : ''
           }`
         : '',
+      context.forge
+        ? `FORGED ORGAN "${context.forge.name}":\nPURPOSE: ${context.forge.purpose}\nSANDBOX: ${
+            context.sandbox?.ok ? 'PASSED' : `FAILED — ${context.sandbox?.error ?? 'unknown'}`
+          } (logs: ${(context.sandbox?.logs ?? []).slice(0, 5).join(' | ') || 'none'})\nEVALUATION: grade ${
+            context.evaluate?.grade ?? 'n/a'
+          }/100 — ${context.evaluate?.verdict ?? ''}`
+        : '',
       lessonsBlock(lessons),
     ]
       .filter(Boolean)
       .join('\n\n---\n\n')
-    const report = await chat(AGENT_MAP.synthesizer.system, dossier.slice(0, 24000))
+    const report = await routedChat(AGENT_MAP.synthesizer.system, dossier.slice(0, 24000), send)
     await emitText(send, 'synthesizer', report)
     send({ t: 'ctx', key: 'report', value: report })
     send({ t: 'phase_done', phase: 'synthesis', output: report })
@@ -343,17 +388,19 @@ export async function POST(req: Request) {
   async function review(send: Send) {
     send({ t: 'phase', phase: 'review', label: 'EVOLUTION' })
     const outline = MODE_PHASES[mode]?.map((p) => PHASES[p].label).join(' → ') ?? 'n/a'
-    const raw = await chat(
+    const raw = await routedChat(
       AGENT_MAP.evolver.system,
       [
         `MISSION: ${objective}`,
         `PHASE OUTLINE: ${outline}`,
         context.consensus ? `CONSENSUS SCORE: ${context.consensus.score}/100` : '',
+        context.evaluate ? `SANDBOX EVALUATION: grade ${context.evaluate.grade}/100` : '',
         'FINAL REPORT:',
         (context.report ?? '').slice(0, 6000),
       ]
         .filter(Boolean)
         .join('\n\n'),
+      send,
     )
     const parsed = extractJson<{ grade?: number; lessons?: { text?: string; evidence?: string }[] }>(raw)
     const grade = Math.max(0, Math.min(100, Math.round(Number(parsed?.grade ?? 60)) || 0))
@@ -368,6 +415,81 @@ export async function POST(req: Request) {
     )
     send({ t: 'ctx', key: 'review', value: { lessons: distilled, grade } })
     send({ t: 'phase_done', phase: 'review', output: raw })
+  }
+
+  // ── FORGE — architect writes the self-code organ (mue-x doctrine) ──────
+  async function forge(send: Send) {
+    send({ t: 'phase', phase: 'forge', label: 'FORGE' })
+    const fixHint = context.evaluate?.retry ? `\nPREVIOUS ATTEMPT FAILED SANDBOX/REVIEW — FIX IT. Fix hint: ${context.evaluate.fixHint ?? 'see evaluation'}` : ''
+    const raw = await routedChat(
+      AGENT_MAP.architect.system,
+      [
+        `MISSION: ${objective}`,
+        'OPERATIONAL PLAN:',
+        context.plan ?? '(none)',
+        weightLine(weights, 'architect'),
+        lessonsBlock(lessons),
+        fixHint,
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+      send,
+    )
+    const organ = parseOrgan(raw)
+    if (!organ.code) {
+      throw new Error('ARCHITECT produced no parsable ```js block — sandbox aborted')
+    }
+    send({
+      t: 'tool',
+      agent: 'architect',
+      tool: 'organ_forged',
+      label: `organ_forged · ${organ.name}`,
+      status: 'ok',
+      detail: `${organ.code.length} chars — ${organ.purpose.slice(0, 90)}`,
+    })
+    await emitBrief(send, 'architect', `organ "${organ.name}" forged — ${organ.code.length} chars — deploying to sandbox`)
+    send({ t: 'ctx', key: 'forge', value: organ })
+    send({ t: 'phase_done', phase: 'forge', output: raw })
+  }
+
+  // ── EVALUATE — review board grades the sandbox evidence ────────────────
+  async function evaluate(send: Send) {
+    send({ t: 'phase', phase: 'evaluate', label: 'EVALUATE' })
+    const EVAL_SYSTEM = `You are the review board of the BlackHornet Nexus self-build loop. You receive a forged JS organ and its SANDBOX EVIDENCE (console logs, return value or error). Judge honestly: correctness, usefulness for the mission, robustness. If the organ crashed, produced trivial output, or does not serve the mission, grade below 60 and set retry=true with a concrete fixHint. Output ONLY this JSON:
+\`\`\`json
+{"grade": <0-100>, "verdict": "<one or two sentences>", "retry": <true|false>, "fixHint": "<only when retry: concrete fix instruction>"}
+\`\`\``
+    const raw = await routedChat(
+      EVAL_SYSTEM,
+      [
+        `MISSION: ${objective}`,
+        `ORGAN: ${context.forge?.name ?? 'n/a'} — ${context.forge?.purpose ?? ''}`,
+        'CODE:',
+        '```js',
+        (context.forge?.code ?? '').slice(0, 4000),
+        '```',
+        'SANDBOX EVIDENCE:',
+        context.sandbox?.ok
+          ? `PASSED in ${context.sandbox.ms}ms\nLOGS:\n${(context.sandbox.logs ?? []).join('\n').slice(0, 1500)}\nRETURN: ${context.sandbox.result?.slice(0, 800)}`
+          : `FAILED: ${context.sandbox?.error ?? 'unknown'}\nLOGS:\n${(context.sandbox?.logs ?? []).join('\n').slice(0, 1500)}`,
+        `EXPECTATION: ${context.forge?.expect ?? ''}`,
+      ].join('\n'),
+      send,
+    )
+    const parsed = extractJson<{ grade?: number; verdict?: string; retry?: boolean; fixHint?: string }>(raw)
+    const out = {
+      grade: Math.max(0, Math.min(100, Math.round(Number(parsed?.grade ?? (context.sandbox?.ok ? 60 : 20))) || 0)),
+      verdict: (parsed?.verdict ?? 'evaluated').slice(0, 300),
+      retry: !!parsed?.retry,
+      fixHint: (parsed?.fixHint ?? '').slice(0, 250),
+    }
+    await emitBrief(
+      send,
+      'evolver',
+      `organ graded ${out.grade}/100 — ${out.verdict}${out.retry ? ' — RETRY ordered with fix hint' : ' — accepted'}`,
+    )
+    send({ t: 'ctx', key: 'evaluate', value: out })
+    send({ t: 'phase_done', phase: 'evaluate', output: raw })
   }
 
   const stream = new ReadableStream<Uint8Array>({
@@ -406,4 +528,20 @@ export async function POST(req: Request) {
       'X-Accel-Buffering': 'no',
     },
   })
+}
+
+// z-ai native tool channels (web_search / page_reader are z-ai functions)
+import ZAI from 'z-ai-web-dev-sdk'
+let zaiCache: Awaited<ReturnType<typeof ZAI.create>> | null = null
+async function getZai() {
+  if (!zaiCache) zaiCache = await ZAI.create()
+  return zaiCache
+}
+async function zaiSearch(q: string) {
+  const zai = await getZai()
+  return zai.functions.invoke('web_search', { query: q, num: 5 })
+}
+async function zaiRead(url: string) {
+  const zai = await getZai()
+  return zai.functions.invoke('page_reader', { url })
 }

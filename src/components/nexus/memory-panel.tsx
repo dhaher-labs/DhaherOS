@@ -9,9 +9,10 @@ import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { useNexus } from '@/lib/store'
+import { runSandbox } from '@/lib/runner'
 import type { MissionRecord } from '@/lib/types'
 
-const MODE_SHORT: Record<string, string> = { quick: 'STRIKE', deep: 'RECON', council: 'COUNCIL' }
+const MODE_SHORT: Record<string, string> = { quick: 'STRIKE', deep: 'RECON', council: 'COUNCIL', build: 'BUILD' }
 
 function RecordRow({ m }: { m: MissionRecord }) {
   const deleteMission = useNexus((s) => s.deleteMission)
@@ -94,14 +95,27 @@ function RecordRow({ m }: { m: MissionRecord }) {
 export function MemoryPanel() {
   const archive = useNexus((s) => s.archive)
   const lessons = useNexus((s) => s.lessons)
+  const genome = useNexus((s) => s.genome)
   const forgetLesson = useNexus((s) => s.forgetLesson)
+  const removeOrgan = useNexus((s) => s.removeOrgan)
   const [q, setQ] = useState('')
+  const [organOut, setOrganOut] = useState<Record<string, { ok: boolean; text: string }>>({})
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase()
     if (!needle) return archive
     return archive.filter((m) => m.objective.toLowerCase().includes(needle))
   }, [archive, q])
+
+  const runOrgan = async (id: string, code: string) => {
+    setOrganOut((o) => ({ ...o, [id]: { ok: true, text: 'executing…' } }))
+    const r = await runSandbox(code)
+    const text = [
+      ...r.logs.slice(0, 10),
+      r.ok ? `→ ${r.result ?? 'void'} (${r.ms}ms)` : `ERROR: ${r.error}`,
+    ].join('\n')
+    setOrganOut((o) => ({ ...o, [id]: { ok: r.ok, text } }))
+  }
 
   return (
     <section aria-label="Memory core" className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
@@ -111,12 +125,15 @@ export function MemoryPanel() {
       </h2>
 
       <Tabs defaultValue="archive">
-        <TabsList className="grid w-full grid-cols-2 bg-zinc-950">
+        <TabsList className="grid w-full grid-cols-3 bg-zinc-950">
           <TabsTrigger value="archive" className="font-mono text-[10.5px] tracking-widest data-[state=active]:text-amber-300">
             ARCHIVE · {archive.length}
           </TabsTrigger>
           <TabsTrigger value="lessons" className="font-mono text-[10.5px] tracking-widest data-[state=active]:text-fuchsia-300">
             LESSONS · {lessons.length}
+          </TabsTrigger>
+          <TabsTrigger value="genome" className="font-mono text-[10.5px] tracking-widest data-[state=active]:text-purple-300">
+            GENOME · {genome.length}
           </TabsTrigger>
         </TabsList>
 
@@ -164,6 +181,52 @@ export function MemoryPanel() {
                 </div>
                 {l.evidence && <p className="mt-1 pl-4 text-[10px] italic leading-snug text-zinc-600">{l.evidence}</p>}
                 <p className="mt-1 pl-4 font-mono text-[9px] text-zinc-700">{format(new Date(l.createdAt), 'dd MMM HH:mm')}</p>
+              </li>
+            ))}
+          </ul>
+        </TabsContent>
+
+        <TabsContent value="genome" className="mt-3">
+          <ul className="nexus-scroll max-h-[452px] space-y-1.5 overflow-y-auto pr-1">
+            {genome.length === 0 && (
+              <li className="py-8 text-center font-mono text-[11px] tracking-widest text-zinc-600">
+                — genome empty —
+                <br />
+                <span className="text-[10px] text-zinc-700">run SELF-BUILD missions; surviving organs absorb here</span>
+              </li>
+            )}
+            {genome.map((o) => (
+              <li key={o.id} className="rounded-lg border border-zinc-800/80 bg-zinc-950/50 px-2.5 py-2">
+                <div className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] font-bold text-purple-300">{o.name}</span>
+                  <span className="shrink-0 font-mono text-[9px] text-zinc-500">grade {o.grade}</span>
+                  <button
+                    aria-label={`Run organ ${o.name}`}
+                    onClick={() => void runOrgan(o.id, o.code)}
+                    className="shrink-0 rounded border border-purple-400/40 px-1.5 py-0.5 font-mono text-[9px] tracking-widest text-purple-300 hover:bg-purple-400/10"
+                  >
+                    RUN
+                  </button>
+                  <button
+                    aria-label={`Remove organ ${o.name}`}
+                    className="shrink-0 rounded p-0.5 text-zinc-700 hover:text-rose-400"
+                    onClick={() => removeOrgan(o.id)}
+                  >
+                    <Trash2 className="h-3 w-3.5" />
+                  </button>
+                </div>
+                <p className="mt-0.5 truncate text-[10.5px] text-zinc-500">{o.purpose}</p>
+                {organOut[o.id] && (
+                  <pre
+                    className={`nexus-scroll mt-1.5 max-h-32 overflow-y-auto whitespace-pre-wrap break-words rounded border px-2 py-1.5 font-mono text-[10px] ${
+                      organOut[o.id].ok
+                        ? 'border-emerald-400/25 bg-emerald-400/5 text-emerald-200/90'
+                        : 'border-rose-400/30 bg-rose-400/5 text-rose-300'
+                    }`}
+                  >
+                    {organOut[o.id].text}
+                  </pre>
+                )}
               </li>
             ))}
           </ul>

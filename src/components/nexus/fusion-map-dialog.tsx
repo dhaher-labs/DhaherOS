@@ -21,7 +21,7 @@ export function FusionMapDialog({ open, onOpenChange }: FusionMapDialogProps) {
       <DialogContent className="flex max-h-[85vh] max-w-3xl flex-col overflow-hidden border-zinc-800 bg-zinc-950 p-4 text-zinc-100 sm:p-5">
         <DialogHeader>
           <DialogTitle className="font-mono text-sm font-bold tracking-[0.2em] text-amber-400">
-            FUSION MAP — 31 REPOS → ONE SYSTEM
+            FUSION MAP — 34 REPOS → ONE SYSTEM
           </DialogTitle>
           <DialogDescription className="text-[11.5px] text-zinc-500">
             Setiap repo dari direktif dipetakan ke modul aktif di sistem ini. Klik untuk verifikasi sumber.

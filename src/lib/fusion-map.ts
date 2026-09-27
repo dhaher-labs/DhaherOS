@@ -238,6 +238,27 @@ export const FUSION: FusionEntry[] = [
     pattern: 'Kill-chain pipelines + reproducibility verification of every claim',
   },
   {
+    repo: 'diegosouzapw/OmniRoute',
+    name: 'OmniRoute',
+    group: 'KERNEL',
+    module: 'LLM channel router',
+    pattern: 'Never stop: one endpoint across 359 providers — dead/limited channels failover automatically',
+  },
+  {
+    repo: 'mulkymalikuldhrs/AI-MultiColony-Ecosystem',
+    name: 'AI-MultiColony',
+    group: 'COUNCIL',
+    module: 'Colony seats',
+    pattern: 'Multi-agent colony simulation — multiple specialized seats deliberate as one organism',
+  },
+  {
+    repo: 'RightNow-AI/openfang',
+    name: 'openfang',
+    group: 'INTERFACE',
+    module: 'Own terminal + body',
+    pattern: 'Agent Operating System: own shell, own sandbox, own device — the agent has a body',
+  },
+  {
     repo: 'patchy631/ai-engineering-hub',
     name: 'AI Engineering Hub',
     group: 'GOVERNANCE',

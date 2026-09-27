@@ -130,6 +130,18 @@ export function LiveFeed() {
                 </li>
               )
             }
+            if (f.kind === 'channel') {
+              const okStat = f.status === 'ok'
+              return (
+                <li key={f.id} className={`pl-1 ${okStat ? 'text-cyan-100/70' : 'text-rose-300/90'}`}>
+                  <div className="flex items-center gap-1.5">
+                    {okStat ? <Check className="h-3 w-3 shrink-0" /> : <X className="h-3 w-3 shrink-0" />}
+                    <span className="truncate">{f.label}</span>
+                    <span className="truncate text-[10.5px] text-zinc-600">— {f.detail ?? f.text}</span>
+                  </div>
+                </li>
+              )
+            }
             if (f.kind === 'consensus') {
               const m = f.label.match(/(\d+)\/100/)
               const score = m ? Number(m[1]) : 50

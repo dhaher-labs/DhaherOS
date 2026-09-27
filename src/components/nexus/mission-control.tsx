@@ -83,7 +83,7 @@ export function MissionControl() {
         className="resize-none border-zinc-800 bg-zinc-950/80 font-mono text-sm text-zinc-200 placeholder:text-zinc-600 focus-visible:ring-amber-400/40"
       />
 
-      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Mission mode">
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Mission mode">
         {MODE_INFO.map((m) => {
           const active = settings.mode === m.id
           return (

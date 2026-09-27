@@ -8,6 +8,8 @@ import { PhaseStepper } from '@/components/nexus/phase-stepper'
 import { LiveFeed } from '@/components/nexus/live-feed'
 import { ArtifactPanel } from '@/components/nexus/artifact-panel'
 import { AgentRoster } from '@/components/nexus/agent-roster'
+import { ChannelsPanel } from '@/components/nexus/channels-panel'
+import { TerminalPane } from '@/components/nexus/terminal-pane'
 import { MemoryPanel } from '@/components/nexus/memory-panel'
 import { FusionMapDialog } from '@/components/nexus/fusion-map-dialog'
 import { DirectUplink } from '@/components/nexus/direct-uplink'
@@ -35,9 +37,10 @@ export default function Home() {
       <Header onOpenFusion={() => setFusionOpen(true)} onOpenUplink={() => setUplinkOpen(true)} />
 
       <main className="mx-auto grid w-full max-w-[1680px] flex-1 grid-cols-1 gap-4 px-3 py-4 sm:px-6 lg:grid-cols-[300px_minmax(0,1fr)_340px]">
-        {/* left column — roster */}
-        <div className="order-2 lg:order-1">
+        {/* left column — roster + channels */}
+        <div className="order-2 flex flex-col gap-4 lg:order-1">
           <AgentRoster />
+          <ChannelsPanel />
         </div>
 
         {/* center column — mission pipeline */}
@@ -45,6 +48,7 @@ export default function Home() {
           <MissionControl />
           <PhaseStepper />
           <LiveFeed />
+          <TerminalPane />
           <ArtifactPanel />
         </div>
 

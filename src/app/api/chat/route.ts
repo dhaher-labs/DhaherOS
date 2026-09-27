@@ -1,18 +1,17 @@
-import ZAI from 'z-ai-web-dev-sdk'
 import { AGENT_MAP } from '@/lib/agents'
-import { emitText, weightLine, lessonsBlock, sseFrame, type Send } from '@/lib/server'
+import { emitText, weightLine, lessonsBlock, sseFrame, chatRouted, FALLBACK_ZAI_CHANNEL, type Send } from '@/lib/server'
 import type { AgentId, ChatMsg } from '@/lib/types'
 
 // ── BLACKHORNET NEXUS — Direct Uplink ───────────────────────────────────
 // One agent, one stateless request. Persona + Darwinian weight + lessons
-// are injected server-side; the browser keeps the conversation.
+// injected server-side; LLM routed across channels (OmniRoute fusion).
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
 export const dynamic = 'force-dynamic'
 
 export async function POST(req: Request) {
-  let body: { agentId?: AgentId; messages?: ChatMsg[]; lessons?: string[]; weights?: Record<AgentId, number> }
+  let body: { agentId?: AgentId; messages?: ChatMsg[]; lessons?: string[]; weights?: Record<AgentId, number>; channels?: import('@/lib/types').LLMChannel[] }
   try {
     body = await req.json()
   } catch {
@@ -32,25 +31,18 @@ export async function POST(req: Request) {
     'You are now in DIRECT UPLINK mode — conversing with the operator. Stay in persona, be concise.',
   ].join('\n\n')
 
-  let zai: Awaited<ReturnType<typeof ZAI.create>>
   try {
-    zai = await ZAI.create()
-  } catch (err) {
-    return Response.json(
-      { error: `core offline: ${err instanceof Error ? err.message : String(err)}` },
-      { status: 503 },
-    )
-  }
-
-  try {
-    const completion = await zai.chat.completions.create({
-      messages: [
-        { role: 'assistant', content: sys },
-        ...body.messages.slice(-12).map((m) => ({ role: m.role, content: m.content })),
-      ],
-      thinking: { type: 'disabled' },
+    // multi-turn fidelity: flatten history into one routed prompt
+    const history = body.messages
+      .slice(-12)
+      .map((m) => `${m.role === 'user' ? 'OPERATOR' : 'YOU'}: ${m.content}`)
+      .join('\n\n')
+    const routed = await chatRouted({
+      channels: body.channels && body.channels.length > 0 ? body.channels : [FALLBACK_ZAI_CHANNEL],
+      sys,
+      user: history,
     })
-    const text = completion.choices[0]?.message?.content ?? ''
+    const text = routed.text
 
     const encoder = new TextEncoder()
     const stream = new ReadableStream<Uint8Array>({

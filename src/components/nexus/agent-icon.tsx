@@ -1,7 +1,10 @@
 import {
   Binoculars,
+  Coins,
   Compass,
+  Cpu,
   Crown,
+  DraftingCompass,
   Dna,
   Microscope,
   Scale,
@@ -17,7 +20,10 @@ export const AGENT_ICONS: Record<AgentId, LucideIcon> = {
   analyst: Microscope,
   strategist: Compass,
   skeptic: ShieldAlert,
+  cto: Cpu,
+  cfo: Coins,
   moderator: Scale,
   synthesizer: ScrollText,
   evolver: Dna,
+  architect: DraftingCompass,
 }

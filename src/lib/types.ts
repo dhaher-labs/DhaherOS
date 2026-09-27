@@ -1,7 +1,8 @@
-// ── BLACKHORNET NEXUS — Unified type system ─────────────────────────────
-// Fused from: deer-flow (phase pipeline), council-of-high-intelligence
-// (adversarial council), octogent (scoped context), cognee (memory
-// lifecycle), atlas-gic (Darwinian weights), open-multi-agent (run journal)
+// ── BLACKHORNET NEXUS — Unified type system v2 ──────────────────────────
+// Fused from: deer-flow (pipeline), council-of-high-intelligence (council),
+// octogent (scoped context), cognee (memory lifecycle), atlas-gic (weights),
+// OmniRoute (channel router), mue-x + a-evolve (self-code organs),
+// openfang (agent OS / own terminal), AI-MultiColony-Ecosystem (colony seats)
 
 export type AgentId =
   | 'commander'
@@ -9,11 +10,14 @@ export type AgentId =
   | 'analyst'
   | 'strategist'
   | 'skeptic'
+  | 'cto'
+  | 'cfo'
   | 'moderator'
   | 'synthesizer'
   | 'evolver'
+  | 'architect'
 
-export type MissionMode = 'quick' | 'deep' | 'council'
+export type MissionMode = 'quick' | 'deep' | 'council' | 'build'
 
 export type PhaseId =
   | 'briefing'
@@ -23,16 +27,66 @@ export type PhaseId =
   | 'consensus'
   | 'synthesis'
   | 'review'
+  | 'forge'
+  | 'sandbox'
+  | 'evaluate'
 
 export type MissionStatus = 'idle' | 'running' | 'completed' | 'aborted' | 'failed'
 
-export type ContextKey = 'plan' | 'recon' | 'analysis' | 'debate' | 'consensus' | 'report' | 'review'
+export type ContextKey =
+  | 'plan'
+  | 'recon'
+  | 'analysis'
+  | 'debate'
+  | 'consensus'
+  | 'report'
+  | 'review'
+  | 'forge'
+  | 'sandbox'
+  | 'evaluate'
+
+// ── LLM channels (OmniRoute fusion — BYOK, stored browser-side) ─────────
+export type ChannelKind = 'zai' | 'openai' | 'anthropic'
+
+export interface LLMChannel {
+  id: string
+  kind: ChannelKind
+  label: string
+  baseUrl?: string
+  apiKey?: string
+  model?: string
+  enabled: boolean
+  locked?: boolean
+}
+
+export interface ChannelHealth {
+  ok: number
+  fail: number
+  lastStatus: 'ok' | 'fail' | 'unused'
+  lastError?: string
+  lastUsed?: number
+}
 
 export interface ReconSource {
   title: string
   url: string
   snippet: string
   host: string
+}
+
+export interface OrganSpec {
+  name: string
+  purpose: string
+  code: string
+  expect: string
+}
+
+export interface SandboxResult {
+  ok: boolean
+  logs: string[]
+  result?: string
+  error?: string
+  ms: number
 }
 
 // Scoped mission context — octogent pattern: each phase receives a scoped
@@ -42,15 +96,18 @@ export interface MissionContext {
   plan?: string
   recon?: { digest: string; sources: ReconSource[] }
   analysis?: string
-  debate?: { advocate: string; skeptic: string }
+  debate?: { advocate: string; skeptic: string; cto?: string; cfo?: string }
   consensus?: { score: number; verdict: string; dissent: string }
   report?: string
   review?: { lessons: { text: string; evidence: string }[]; grade: number }
+  forge?: OrganSpec
+  sandbox?: SandboxResult
+  evaluate?: { grade: number; verdict: string; retry: boolean; fixHint?: string }
 }
 
 export interface FeedItem {
   id: string
-  kind: 'system' | 'phase' | 'agent' | 'tool' | 'consensus' | 'error'
+  kind: 'system' | 'phase' | 'agent' | 'tool' | 'channel' | 'consensus' | 'error'
   agent?: AgentId
   phase?: PhaseId
   label: string
@@ -81,6 +138,17 @@ export interface Lesson {
   createdAt: number
 }
 
+export interface OrganRecord {
+  id: string
+  name: string
+  purpose: string
+  code: string
+  expect: string
+  grade: number
+  sandboxOk: boolean
+  createdAt: number
+}
+
 export interface ChatMsg {
   role: 'user' | 'assistant'
   content: string
@@ -93,6 +161,7 @@ export type StreamEvent =
   | { t: 'delta'; agent: AgentId; text: string }
   | { t: 'agent_end'; agent: AgentId }
   | { t: 'tool'; agent: AgentId; tool: string; label: string; detail?: string; status: 'running' | 'ok' | 'fail' }
+  | { t: 'channel'; id: string; label: string; status: 'ok' | 'fail'; detail?: string }
   | { t: 'ctx'; key: ContextKey; value: unknown }
   | { t: 'phase_done'; phase: PhaseId; output: string }
   | { t: 'error'; message: string }
@@ -104,4 +173,5 @@ export interface PhasePayload {
   context: MissionContext
   lessons: string[]
   weights: Record<AgentId, number>
+  channels?: LLMChannel[]
 }

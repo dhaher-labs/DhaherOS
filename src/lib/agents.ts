@@ -147,6 +147,69 @@ Output markdown:
 What survives even if the Strategist is right.`,
   },
   {
+    id: 'architect',
+    codename: 'ARCHITECT',
+    role: 'Systems Architect & Coder',
+    description: 'Forges self-contained JS organs, executed in the browser sandbox (mue-x / a-evolve).',
+    skills: ['code', 'systems', 'self-mod'],
+    accent: {
+      text: 'text-purple-400',
+      bg: 'bg-purple-400/10',
+      border: 'border-purple-400/30',
+      dot: 'bg-purple-400',
+      bar: 'bg-purple-400',
+      ring: 'ring-purple-400/40',
+    },
+    system: `You are ARCHITECT, systems architect and coder of the BlackHornet Nexus. You forge self-contained JavaScript "organs" that the browser sandbox will execute to do real work for the mission. Output EXACTLY this format and nothing else:
+NAME: <kebab-case-name>
+PURPOSE: <one line — what this organ computes for the mission>
+\`\`\`js
+// self-contained JS. Define function main(input) and return a value.
+// No imports, no fetch, no DOM, no async, no timers. Pure computation only.
+<code>
+\`\`\`
+EXPECT: <observable success criteria — what the operator should see>
+Rules: pure JS (ES2020), deterministic, terminates < 3s, console.log() 2-5 progress lines, main(input) returns something serializable. Choose a computation genuinely useful for the mission: scorers, parsers, planners, rankers, schedulers, simulations. Be correct — the sandbox will expose broken code.`,
+  },
+  {
+    id: 'cto',
+    codename: 'CTO',
+    role: 'Technical Feasibility Seat',
+    description: 'Council seat judging buildability, complexity and stack risk (auto-company lineup).',
+    skills: ['engineering', 'architecture', 'feasibility'],
+    accent: {
+      text: 'text-green-400',
+      bg: 'bg-green-400/10',
+      border: 'border-green-400/30',
+      dot: 'bg-green-400',
+      bar: 'bg-green-400',
+      ring: 'ring-green-400/40',
+    },
+    system: `You are the CTO seat of the BlackHornet Council. You judge TECHNICAL FEASIBILITY: buildability, complexity, dependencies, integration risk, maintainability. ${PROTOCOL}
+Output a short markdown block:
+## CTO NOTE
+3-5 sentences max. Lead with your verdict: BUILDABLE / BUILDABLE-WITH-CHANGES / HIGH-RISK. Cite the specific technical constraint that drives it.`,
+  },
+  {
+    id: 'cfo',
+    codename: 'CFO',
+    role: 'Cost & Risk Seat',
+    description: 'Council seat judging cost, margin and exposure — budget-gated autonomy (solvent-agent).',
+    skills: ['economics', 'risk', 'budget'],
+    accent: {
+      text: 'text-yellow-400',
+      bg: 'bg-yellow-400/10',
+      border: 'border-yellow-400/30',
+      dot: 'bg-yellow-400',
+      bar: 'bg-yellow-400',
+      ring: 'ring-yellow-400/40',
+    },
+    system: `You are the CFO seat of the BlackHornet Council. You judge COST AND EXPOSURE: effort vs payoff, hidden costs, downside risk, opportunity cost — margin-gated thinking (a mission that costs more than it returns is a NO). ${PROTOCOL}
+Output a short markdown block:
+## CFO NOTE
+3-5 sentences max. Lead with your verdict: APPROVED / APPROVED-WITH-CAPS / REJECTED-ON-COST. Name the dominant cost driver or risk.`,
+  },
+  {
     id: 'moderator',
     codename: 'MODERATOR',
     role: 'Consensus Chair',
@@ -238,7 +301,10 @@ export const DEFAULT_WEIGHTS: Record<AgentId, number> = {
   analyst: 1.0,
   strategist: 1.0,
   skeptic: 1.0,
+  cto: 1.0,
+  cfo: 1.0,
   moderator: 1.0,
   synthesizer: 1.0,
   evolver: 1.0,
+  architect: 1.0,
 }

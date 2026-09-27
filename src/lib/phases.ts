@@ -1,9 +1,10 @@
 import type { MissionMode, PhaseId, AgentId } from './types'
 
-// ── BLACKHORNET NEXUS — Phase Machine ───────────────────────────────────
+// ── BLACKHORNET NEXUS — Phase Machine v2 ────────────────────────────────
 // deer-flow pipeline × council-of-high-intelligence protocol × looperators
-// loop semantics. The machine runs CLIENT-SIDE (stlite principle: browser
-// is the runtime); the server only streams stateless phase executions.
+// loop semantics × mue-x self-code organs. The machine runs CLIENT-SIDE
+// (stlite principle: browser is the runtime); the server only streams
+// stateless phase executions. 'sandbox' executes fully in the browser.
 
 export interface PhaseDef {
   id: PhaseId
@@ -35,7 +36,7 @@ export const PHASES: Record<PhaseId, PhaseDef> = {
     id: 'debate',
     label: 'DEBATE',
     agent: 'strategist',
-    desc: 'Adversarial council: advocate vs. skeptic',
+    desc: 'Adversarial council: advocate vs skeptic vs CTO vs CFO',
   },
   consensus: {
     id: 'consensus',
@@ -55,12 +56,31 @@ export const PHASES: Record<PhaseId, PhaseDef> = {
     agent: 'evolver',
     desc: 'After-action lessons → Darwinian ledger',
   },
+  forge: {
+    id: 'forge',
+    label: 'FORGE',
+    agent: 'architect',
+    desc: 'Self-code organ synthesis for the mission',
+  },
+  sandbox: {
+    id: 'sandbox',
+    label: 'SANDBOX',
+    agent: 'architect',
+    desc: 'Browser-native execution — own device, own body',
+  },
+  evaluate: {
+    id: 'evaluate',
+    label: 'EVALUATE',
+    agent: 'evolver',
+    desc: 'Grade the organ; retry with fix if weak',
+  },
 }
 
 export const MODE_PHASES: Record<MissionMode, PhaseId[]> = {
   quick: ['briefing', 'synthesis'],
   deep: ['briefing', 'recon', 'analysis', 'synthesis'],
   council: ['briefing', 'recon', 'analysis', 'debate', 'consensus', 'synthesis', 'review'],
+  build: ['briefing', 'forge', 'sandbox', 'evaluate', 'synthesis', 'review'],
 }
 
 export interface ModeInfo {
@@ -86,7 +106,13 @@ export const MODE_INFO: ModeInfo[] = [
   {
     id: 'council',
     name: 'FULL COUNCIL',
-    tagline: 'Adversarial council deliberation with consensus scoring & evolution.',
+    tagline: 'Adversarial council with CTO/CFO seats, consensus & evolution.',
     calls: '9+ calls + web',
+  },
+  {
+    id: 'build',
+    name: 'SELF-BUILD',
+    tagline: 'Forge code organs, run them in your own sandbox, evolve them.',
+    calls: '6-9 calls + sandbox',
   },
 ]

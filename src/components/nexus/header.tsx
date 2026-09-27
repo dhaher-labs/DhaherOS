@@ -58,7 +58,7 @@ export function Header({ onOpenFusion, onOpenUplink }: HeaderProps) {
             BLACKHORNET NEXUS
           </h1>
           <p className="hidden truncate text-[10px] font-medium tracking-[0.18em] text-zinc-500 sm:block">
-            UNIFIED AUTONOMOUS COMMAND CENTER · 31 REPOS · ONE SYSTEM
+            UNIFIED AUTONOMOUS COMMAND CENTER · 34 REPOS · ONE SYSTEM
           </p>
         </div>
 

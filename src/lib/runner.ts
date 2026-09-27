@@ -4,17 +4,20 @@ import { useNexus } from './store'
 import { MODE_PHASES, PHASES } from './phases'
 import { AGENT_MAP } from './agents'
 import type {
-  AgentId,
   MissionContext,
   MissionMode,
+  OrganRecord,
   PhaseId,
+  SandboxResult,
   StreamEvent,
 } from './types'
 
-// ── BLACKHORNET NEXUS — Mission Runner ──────────────────────────────────
-// looperators executable-edge semantics, browser-side: the client walks the
-// phase graph, the server streams stateless phase executions back over SSE.
-// open-multi-agent run journal is kept for every mission.
+// ── BLACKHORNET NEXUS — Mission Runner v2 ───────────────────────────────
+// looperators executable-edge semantics, browser-side: the client walks
+// the phase graph, the server streams stateless phase executions over SSE.
+// The SANDBOX phase never touches the server — the browser executes the
+// forged organ in a Web Worker (own device, own body, stlite law).
+// open-multi-agent run journal kept for every mission.
 
 let controller: AbortController | null = null
 
@@ -35,17 +38,83 @@ export function isMissionRunning(): boolean {
   return controller !== null
 }
 
-interface PhaseResult {
-  ctx: Partial<MissionContext>
+// ── BROWSER SANDBOX (openfang / mue-x: own device, own body) ────────────
+
+const WORKER_SRC = `
+self.onmessage = function (e) {
+  var logs = []
+  function fmt(a) { try { return typeof a === 'string' ? a : JSON.stringify(a) } catch (_) { return String(a) } }
+  var cons = {
+    log: function () { logs.push(Array.prototype.map.call(arguments, fmt).join(' ')) },
+    info: function () { logs.push(Array.prototype.map.call(arguments, fmt).join(' ')) },
+    warn: function () { logs.push('[warn] ' + Array.prototype.map.call(arguments, fmt).join(' ')) },
+    error: function () { logs.push('[error] ' + Array.prototype.map.call(arguments, fmt).join(' ')) },
+  }
+  try {
+    var fn = new Function('console', '"use strict";' + e.data.code + '\\nreturn typeof main === "function" ? main(' + JSON.stringify(e.data.input ?? {}) + ') : undefined')
+    var result = fn(cons)
+    var out = undefined
+    if (result !== undefined) {
+      try { out = JSON.stringify(result) } catch (_) { out = String(result) }
+    }
+    self.postMessage({ ok: true, logs: logs, result: out })
+  } catch (err) {
+    self.postMessage({ ok: false, logs: logs, error: String((err && err.message) || err) })
+  }
 }
+`
+
+export function runSandbox(code: string, input: Record<string, unknown> = {}, timeoutMs = 6000): Promise<SandboxResult> {
+  return new Promise((resolve) => {
+    const t0 = Date.now()
+    let worker: Worker | null = null
+    const url = URL.createObjectURL(new Blob([WORKER_SRC], { type: 'application/javascript' }))
+    const timer = setTimeout(() => {
+      worker?.terminate()
+      URL.revokeObjectURL(url)
+      resolve({ ok: false, logs: [], error: `sandbox timeout ${timeoutMs / 1000}s — organ terminated`, ms: Date.now() - t0 })
+    }, timeoutMs)
+
+    try {
+      worker = new Worker(url)
+      worker.onmessage = (e: MessageEvent) => {
+        clearTimeout(timer)
+        worker?.terminate()
+        URL.revokeObjectURL(url)
+        const d = (e.data ?? {}) as { ok?: boolean; logs?: string[]; result?: string; error?: string }
+        resolve({
+          ok: !!d.ok,
+          logs: Array.isArray(d.logs) ? d.logs.slice(0, 30) : [],
+          result: d.result,
+          error: d.error,
+          ms: Date.now() - t0,
+        })
+      }
+      worker.onerror = (e) => {
+        clearTimeout(timer)
+        worker?.terminate()
+        URL.revokeObjectURL(url)
+        resolve({ ok: false, logs: [], error: e.message || 'worker error', ms: Date.now() - t0 })
+      }
+      worker.postMessage({ code, input })
+    } catch (err) {
+      clearTimeout(timer)
+      URL.revokeObjectURL(url)
+      resolve({ ok: false, logs: [], error: `sandbox spawn failed: ${err instanceof Error ? err.message : String(err)}`, ms: Date.now() - t0 })
+    }
+  })
+}
+
+// ── PHASE EXECUTION (server phases over SSE) ────────────────────────────
 
 async function runPhase(
   phase: PhaseId,
   objective: string,
   context: MissionContext,
   signal: AbortSignal,
-): Promise<PhaseResult> {
+): Promise<Partial<MissionContext>> {
   const s = useNexus.getState()
+  const channels = s.channels.filter((c) => c.enabled)
   const res = await fetch('/api/phase', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -56,18 +125,26 @@ async function runPhase(
       context,
       lessons: s.settings.lessonsEnabled ? s.lessons.slice(0, 5).map((l) => l.text) : [],
       weights: s.weights,
+      channels,
     }),
     signal,
   })
 
   if (!res.ok || !res.body) {
-    throw new Error(`CORE BUS rejected phase ${phase} — HTTP ${res.status}`)
+    let detail = `HTTP ${res.status}`
+    try {
+      const j = (await res.json()) as { error?: string }
+      if (j.error) detail = j.error
+    } catch {
+      /* body not json */
+    }
+    throw new Error(`CORE BUS rejected phase ${phase} — ${detail}`)
   }
 
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
   let buf = ''
-  const agentItems = new Map<AgentId, string>()
+  const agentItems = new Map<string, string>()
   const toolItems = new Map<string, string>()
   const ctx: Partial<MissionContext> = {}
 
@@ -109,31 +186,28 @@ async function runPhase(
         if (ev.status === 'running') {
           const id = uid()
           toolItems.set(key, id)
-          st.pushFeed({
-            id,
-            kind: 'tool',
-            agent: ev.agent,
-            label: ev.label,
-            detail: ev.detail,
-            status: ev.status,
-            ts: Date.now(),
-          })
+          st.pushFeed({ id, kind: 'tool', agent: ev.agent, label: ev.label, detail: ev.detail, status: ev.status, ts: Date.now() })
         } else {
           const id = toolItems.get(key)
           if (id) {
             st.updateFeed(id, { status: ev.status, detail: ev.detail ?? undefined })
           } else {
-            st.pushFeed({
-              id: uid(),
-              kind: 'tool',
-              agent: ev.agent,
-              label: ev.label,
-              detail: ev.detail,
-              status: ev.status,
-              ts: Date.now(),
-            })
+            st.pushFeed({ id: uid(), kind: 'tool', agent: ev.agent, label: ev.label, detail: ev.detail, status: ev.status, ts: Date.now() })
           }
         }
+        break
+      }
+      case 'channel': {
+        st.pushFeed({
+          id: uid(),
+          kind: 'channel',
+          label: `⇄ ${ev.label}`,
+          text: ev.status === 'ok' ? 'route ok' : 'route down — failing over',
+          detail: ev.detail,
+          status: ev.status,
+          ts: Date.now(),
+        })
+        st.recordChannelHealth(ev.id, ev.status, ev.status === 'fail' ? ev.detail : undefined)
         break
       }
       case 'ctx': {
@@ -152,6 +226,9 @@ async function runPhase(
           }
         }
         if (ev.key === 'report') st.patchContext({ report: ev.value as string })
+        if (ev.key === 'forge') st.patchContext({ forge: ev.value as MissionContext['forge'] })
+        if (ev.key === 'sandbox') st.patchContext({ sandbox: ev.value as MissionContext['sandbox'] })
+        if (ev.key === 'evaluate') st.patchContext({ evaluate: ev.value as MissionContext['evaluate'] })
         break
       }
       case 'phase_done':
@@ -182,8 +259,44 @@ async function runPhase(
     }
   }
 
-  return { ctx }
+  return ctx
 }
+
+// ── SANDBOX PHASE (pure client — no server involved) ────────────────────
+
+async function runSandboxPhase(): Promise<Partial<MissionContext>> {
+  const st = useNexus.getState()
+  const organ = st.mission?.context.forge
+  if (!organ?.code) throw new Error('no forged organ in scope — sandbox skipped')
+
+  st.pushFeed({
+    id: uid(),
+    kind: 'phase',
+    phase: 'sandbox',
+    label: '▸ SANDBOX — own device, own body',
+    text: `executing organ "${organ.name}" in browser worker (6s ceiling)`,
+    ts: Date.now(),
+  })
+
+  const result = await runSandbox(organ.code)
+  st.pushFeed({
+    id: uid(),
+    kind: 'tool',
+    agent: 'architect',
+    label: `sandbox · ${organ.name}`,
+    status: result.ok ? 'ok' : 'fail',
+    detail: result.ok
+      ? `${result.ms}ms — return: ${(result.result ?? 'void').slice(0, 80)}`
+      : (result.error ?? 'execution failed').slice(0, 120),
+    ts: Date.now(),
+  })
+  for (const line of result.logs.slice(0, 8)) {
+    st.pushFeed({ id: uid(), kind: 'system', label: 'SANDBOX OUT', text: line, ts: Date.now() })
+  }
+  return { sandbox: result }
+}
+
+// ── MISSION LOOP (queue with evolutionary retry — looperators edge) ─────
 
 export async function runMission(objective: string, mode: MissionMode): Promise<void> {
   if (controller) return
@@ -198,19 +311,25 @@ export async function runMission(objective: string, mode: MissionMode): Promise<
     id: uid(),
     kind: 'system',
     label: 'UPLINK ESTABLISHED',
-    text: `Mission accepted — mode ${mode.toUpperCase()} — objective: ${objective.slice(0, 120)}`,
+    text: `Mission accepted — mode ${mode.toUpperCase()} — unit deploying (${store.channels.filter((c) => c.enabled).length} LLM channel(s) armed)`,
     ts: Date.now(),
   })
 
-  const journal: string[] = [`[${iso(t0)}] MISSION ${missionId} start mode=${mode}`, `[${iso(t0)}] objective=${objective}`]
-  const phases = MODE_PHASES[mode]
+  const journal: string[] = [
+    `[${iso(t0)}] MISSION ${missionId} start mode=${mode}`,
+    `[${iso(t0)}] objective=${objective}`,
+  ]
+  const basePhases = MODE_PHASES[mode]
+  const queue: PhaseId[] = [...basePhases]
   const context: MissionContext = {}
   let status: 'completed' | 'aborted' | 'failed' = 'completed'
+  let retried = false
+  let i = 0
 
   try {
-    for (let i = 0; i < phases.length; i++) {
+    while (i < queue.length) {
       if (signal.aborted) throw new DOMException('aborted', 'AbortError')
-      const phaseId = phases[i]
+      const phaseId = queue[i]
       const def = PHASES[phaseId]
       useNexus.getState().setPhase(i, phaseId)
       useNexus.getState().pushFeed({
@@ -223,9 +342,29 @@ export async function runMission(objective: string, mode: MissionMode): Promise<
       })
       journal.push(`[${iso(Date.now())}] phase=${phaseId} agent=${def.agent} start`)
 
-      const out = await runPhase(phaseId, objective, { ...context }, signal)
-      Object.assign(context, out.ctx)
+      const out =
+        phaseId === 'sandbox'
+          ? await runSandboxPhase()
+          : await runPhase(phaseId, objective, { ...context }, signal)
+
+      Object.assign(context, out)
       journal.push(`[${iso(Date.now())}] phase=${phaseId} done`)
+
+      // evolutionary retry: weak organ gets one fix-and-reforge lap (a-evolve)
+      if (phaseId === 'evaluate' && context.evaluate?.retry && !retried) {
+        retried = true
+        queue.splice(i + 1, 0, 'forge', 'sandbox', 'evaluate')
+        useNexus.getState().pushFeed({
+          id: uid(),
+          kind: 'system',
+          label: 'EVOLUTION LAP',
+          text: 'organ rejected — reforge with fix hint (one retry)',
+          ts: Date.now(),
+        })
+        journal.push(`[${iso(Date.now())}] evolution lap: reforge ordered`)
+      }
+
+      i++
     }
     useNexus.getState().pushFeed({
       id: uid(),
@@ -271,22 +410,44 @@ export async function runMission(objective: string, mode: MissionMode): Promise<
         : undefined,
     )
 
+    // ── GENOME: surviving organs enter the body (mue-x self-write doctrine) ──
+    if (status === 'completed' && ctx.forge?.code && ctx.sandbox?.ok) {
+      const organ: OrganRecord = {
+        id: uid(),
+        name: ctx.forge.name,
+        purpose: ctx.forge.purpose,
+        code: ctx.forge.code,
+        expect: ctx.forge.expect,
+        grade: ctx.evaluate?.grade ?? 60,
+        sandboxOk: true,
+        createdAt: Date.now(),
+      }
+      st.addOrgan(organ)
+      st.pushFeed({
+        id: uid(),
+        kind: 'system',
+        label: 'GENOME UPDATED',
+        text: `organ "${organ.name}" (grade ${organ.grade}) absorbed — runnable from MEMORY › GENOME`,
+        ts: Date.now(),
+      })
+    }
+
     // ── EVOLUTION LOOP (atlas-gic Darwinian ledger + a-evolve distillation) ──
     if (status === 'completed') {
       if (ctx.review?.lessons?.length) st.addLessons(ctx.review.lessons)
       const grade = ctx.review?.grade
       const consensus = ctx.consensus
-      // weight delta: mission quality drives the whole council up/down
       let delta = 0
       if (typeof grade === 'number') delta += grade >= 70 ? 0.04 : grade < 40 ? -0.06 : 0
       if (consensus) delta += consensus.score >= 70 ? 0.02 : consensus.score < 40 ? -0.03 : 0
       if (delta !== 0) {
-        for (const p of phases) st.bumpWeight(PHASES[p].agent, delta)
+        const usedAgents = new Set(queue.map((p) => PHASES[p].agent))
+        for (const a of usedAgents) st.bumpWeight(a, delta)
         st.pushFeed({
           id: uid(),
           kind: 'system',
           label: 'DARWINIAN LEDGER UPDATED',
-          text: `Council weights ${delta > 0 ? '+' : ''}${delta.toFixed(2)} — applied to ${phases.length} agents`,
+          text: `Council weights ${delta > 0 ? '+' : ''}${delta.toFixed(2)} — applied to ${usedAgents.size} agents`,
           ts: Date.now(),
         })
       }
