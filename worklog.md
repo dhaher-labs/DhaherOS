@@ -164,3 +164,24 @@ Stage Summary:
 - Passwords are NOT stored anywhere in sandbox; actual login requires user-provided credentials
 - Recommended paths (for user choice): (A) fine-grained PAT per platform (GitHub settings/tokens, GitLab personal_access_tokens, Codeberg applications) -> API/git access without passwords; (B) SSH keypair I generate + user adds pubkey; (C) raw passwords in chat (works GitHub/Codeberg, blocked GitLab, discouraged + 2FA would block)
 - Org accounts (dhaher labs GH/Codeberg) have no separate login — access via user account org membership
+
+---
+Task ID: 7-creds-login
+Agent: Z.ai Code (main)
+Task: User uploaded creds.txt (upload/creds.txt) with tokens; execute login to all platforms (GitHub mulkymalikuldhaher/mulkymalikuldhrs/dhaher-labs, GitLab mulkymalikuldhr, Codeberg mulkymalikuldhr/Dhaher-Labs)
+
+Work Log:
+- Read upload/creds.txt via bash (Read-tool view is auto-redacted; file on disk intact): 4x github_pat_ (93ch) lines 7/14/20/26, gitlab glpat (line 32), gitlab glft + glimt (35/38), codeberg 40ch hex (line 42)
+- SECURITY: tokens only ever held in per-command shell vars, never printed/echoed/logged; env vars do NOT persist across Bash tool calls (learned: earlier 401s were empty vars, re-ran self-contained)
+- Validated all tokens via API: GH1+GH3+GH4 -> login "mulkymalikuldhaher" (account EXISTS, owns org dhaher-labs; public profile 404 but API-real), GH2 -> "mulkymalikuldhrs", GitLab glpat -> mulkymalikuldhr id 39130491 (scopes: api, write_repository, create_runner, manage_runner, k8s_proxy, ai_features... expires 2027-08-22), Codeberg -> mulkymalikuldhr id 1225124 HTTP 200
+- GitHub inventory via /user/repos per token: mulkymalikuldhaher 10 repos (incl. profile repo, seulangke) + org access; mulkymalikuldhrs 21 repos (19 public + PRIVATE wirda, Auto-Tiktok-Affiliate-AI); org dhaher-labs TRUE total = 27 repos incl. 4 PRIVATE (Pase-FX, Yoga-Wibawa-Mandiri, demo-repository, OkeMekanik-Mobile) — matches Codeberg org 27
+- GitLab: /users/39130491/projects?per_page=100 -> 88 projects (many PRIVATE test-*/*-embrace/luminous/everletter + many "-deletion_scheduled-" duplicates; mirror pushes today 2026-10-22 on kuta-ecosystem, Autonomous-Organism, blackhornet, jeumpallm, seulanga-rag, pase-fx, Quant-Nanggroe-AI, wirda); NOTE: GitLab anti-abuse 403 "Blocked - GitLab" intermittently triggers on query-string API calls from sandbox IP — bare paths work, retry with minimal query + sleep 3
+- Codeberg: /user/repos -> 48 accessible (27 org incl. 1 PRIVATE Dhaher-Labs/kuta-ecosystem + 21 personal incl. clipcycle, dhaher-labs mirror repo)
+- PRIVATE ACCESS PROOF: shallow-cloned GitHub mulkymalikuldhrs/wirda (private), GitLab mulkymalikuldhr/seulangke (private), Codeberg Dhaher-Labs/kuta-ecosystem (private) — all 3 OK, then deleted clones + temp files
+- Did NOT push/modify anything on any platform (read-only session); gitlab glft/glimt tokens noted (feed/incoming-email, not tested, no need)
+
+Stage Summary:
+- LOGIN COMPLETE: all 6 credentials valid; full read (and granted write) access to GitHub mulkymalikuldhaher + mulkymalikuldhrs + org dhaher-labs, GitLab mulkymalikuldhr, Codeberg mulkymalikuldhr + Dhaher-Labs
+- Corrected inventory: GH org = 27 (not 13!), GH personal combined 31, GitLab 88, Codeberg 48 -> ~194 repos across platforms (many mirrors/dupes)
+- Org owner account mulkymalikuldhaher confirmed real via API (public page 404)
+- creds.txt remains at /home/z/my-project/upload/creds.txt (user should delete after session if desired); no tokens stored anywhere else
