@@ -1,0 +1,671 @@
+[
+ {
+  "key": "abacusai-bot",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhrs/abacusai-bot"
+  ]
+ },
+ {
+  "key": "agentic-ai-system_old",
+  "action": "needs-sync",
+  "newest": "mulkymalikuldhr/Agentic-AI-System_OLD",
+  "newest_date": "2026-06-19T04:41:47.000+07:00",
+  "targets": [
+   "mulkymalikuldhrs/Agentic-AI-System_OLD"
+  ],
+  "newest_branch": "main"
+ },
+ {
+  "key": "ai-multicolony-ecosystem",
+  "action": "already-synced",
+  "newest": "dhaher-labs/AI-MultiColony-Ecosystem",
+  "copies": [
+   "dhaher-labs/AI-MultiColony-Ecosystem",
+   "mulkymalikuldhaher/ai-multicolony-ecosystem",
+   "mulkymalikuldhrs/AI-MultiColony-Ecosystem",
+   "mulkymalikuldhr/AI-MultiColony-Ecosystem",
+   "mulkymalikuldhr/ai-multicolony-ecosystem",
+   "Dhaher-Labs/AI-MultiColony-Ecosystem"
+  ]
+ },
+ {
+  "key": "ai-trader",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/AI-Trader"
+  ]
+ },
+ {
+  "key": "auto-tiktok-affiliate-ai",
+  "action": "needs-sync",
+  "newest": "mulkymalikuldhr/Auto-Tiktok-Affiliate-AI",
+  "newest_date": "2026-06-19T05:15:43.000+07:00",
+  "targets": [
+   "mulkymalikuldhrs/Auto-Tiktok-Affiliate-AI"
+  ],
+  "newest_branch": "main"
+ },
+ {
+  "key": "autonomous-organism",
+  "action": "already-synced",
+  "newest": "dhaher-labs/Autonomous-Organism",
+  "copies": [
+   "dhaher-labs/Autonomous-Organism",
+   "mulkymalikuldhaher/Autonomous-Organism",
+   "mulkymalikuldhrs/autonomous-organism",
+   "mulkymalikuldhr/Autonomous-Organism",
+   "Dhaher-Labs/autonomous-organism",
+   "mulkymalikuldhr/Autonomous-Organism"
+  ]
+ },
+ {
+  "key": "biowallet",
+  "action": "needs-sync",
+  "newest": "dhaher-labs/BioWallet",
+  "newest_date": "2026-10-21T23:19:10Z",
+  "targets": [
+   "mulkymalikuldhr/biowallet"
+  ],
+  "newest_branch": "main"
+ },
+ {
+  "key": "blackhornet",
+  "action": "needs-sync",
+  "newest": "mulkymalikuldhrs/blackhornet",
+  "newest_date": "2026-07-08T04:19:20Z",
+  "targets": [
+   "dhaher-labs/BlackHornet",
+   "mulkymalikuldhaher/BlackHornet",
+   "mulkymalikuldhr/blackhornet"
+  ],
+  "newest_branch": "main"
+ },
+ {
+  "key": "celestial-embrace",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/celestial-embrace"
+  ]
+ },
+ {
+  "key": "clipcycle",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/clipcycle"
+  ]
+ },
+ {
+  "key": "cto-watchdog",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/cto-watchdog"
+  ]
+ },
+ {
+  "key": "cybershell-x-nexus",
+  "action": "needs-sync",
+  "newest": "mulkymalikuldhr/CyberShell-X-Nexus",
+  "newest_date": "2026-06-15T20:46:46.000+00:00",
+  "targets": [
+   "dhaher-labs/CyberShell-X-Nexus"
+  ],
+  "newest_branch": "main"
+ },
+ {
+  "key": "demo-repository",
+  "action": "single-source",
+  "copies": [
+   "dhaher-labs/demo-repository"
+  ]
+ },
+ {
+  "key": "dhaher-labs",
+  "action": "already-synced",
+  "newest": "mulkymalikuldhr/dhaher-labs",
+  "copies": [
+   "mulkymalikuldhr/dhaher-labs",
+   "mulkymalikuldhr/dhaher-labs"
+  ]
+ },
+ {
+  "key": "dhaher-labs-pages",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/dhaher-labs-pages"
+  ]
+ },
+ {
+  "key": "dot-github",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/dot-github"
+  ]
+ },
+ {
+  "key": "eternal-embrace",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/eternal-embrace"
+  ]
+ },
+ {
+  "key": "everletter-backup",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/everletter-backup"
+  ]
+ },
+ {
+  "key": "everletter-lumina",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/everletter-lumina"
+  ]
+ },
+ {
+  "key": "everletter-universe",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/everletter-universe"
+  ]
+ },
+ {
+  "key": "future-canvas",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/future-canvas"
+  ]
+ },
+ {
+  "key": "g656yyyjh",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/g656yyyjh"
+  ]
+ },
+ {
+  "key": "glowpilot",
+  "action": "already-synced",
+  "newest": "mulkymalikuldhrs/GlowPilot",
+  "copies": [
+   "mulkymalikuldhrs/GlowPilot",
+   "mulkymalikuldhr/GlowPilot",
+   "mulkymalikuldhr/glowpilot",
+   "Dhaher-Labs/GlowPilot"
+  ]
+ },
+ {
+  "key": "glowpilot-ai",
+  "action": "single-source",
+  "copies": [
+   "dhaher-labs/GlowPilot-AI"
+  ]
+ },
+ {
+  "key": "graduation-super",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/graduation-super"
+  ]
+ },
+ {
+  "key": "hadiah-cinta-2026",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/hadiah-cinta-2026"
+  ]
+ },
+ {
+  "key": "jeumpallm",
+  "action": "already-synced",
+  "newest": "mulkymalikuldhaher/jeumpallm",
+  "copies": [
+   "mulkymalikuldhaher/jeumpallm",
+   "mulkymalikuldhrs/jeumpallm",
+   "mulkymalikuldhr/jeumpallm",
+   "Dhaher-Labs/jeumpallm",
+   "mulkymalikuldhr/jeumpallm"
+  ]
+ },
+ {
+  "key": "jeumpallm-need-merge",
+  "action": "single-source",
+  "copies": [
+   "Dhaher-Labs/JeumpaLLM-Need-Merge"
+  ]
+ },
+ {
+  "key": "job-hunter",
+  "action": "single-source",
+  "copies": [
+   "Dhaher-Labs/job-hunter"
+  ]
+ },
+ {
+  "key": "kalen",
+  "action": "already-synced",
+  "newest": "dhaher-labs/kalen",
+  "copies": [
+   "dhaher-labs/kalen",
+   "mulkymalikuldhaher/kalen",
+   "mulkymalikuldhrs/KALEN",
+   "mulkymalikuldhr/kalen",
+   "Dhaher-Labs/kalen",
+   "mulkymalikuldhr/kalen"
+  ]
+ },
+ {
+  "key": "kalen-autonomous-workflow",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/KALEN-Autonomous-Workflow"
+  ]
+ },
+ {
+  "key": "kuta-ecosystem",
+  "action": "already-synced",
+  "newest": "mulkymalikuldhaher/kuta-ecosystem",
+  "copies": [
+   "mulkymalikuldhaher/kuta-ecosystem",
+   "mulkymalikuldhrs/kuta-ecosystem",
+   "mulkymalikuldhr/kuta-ecosystem",
+   "Dhaher-Labs/kuta-ecosystem"
+  ]
+ },
+ {
+  "key": "luminous-embrace",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/luminous-embrace"
+  ]
+ },
+ {
+  "key": "mnemosyne",
+  "action": "already-synced",
+  "newest": "mulkymalikuldhrs/mnemosyne",
+  "copies": [
+   "mulkymalikuldhrs/mnemosyne",
+   "mulkymalikuldhr/mnemosyne",
+   "Dhaher-Labs/mnemosyne",
+   "mulkymalikuldhr/mnemosyne"
+  ]
+ },
+ {
+  "key": "mulkymalikuldhaher",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhaher/mulkymalikuldhaher"
+  ]
+ },
+ {
+  "key": "mulkymalikuldhr",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/mulkymalikuldhr"
+  ]
+ },
+ {
+  "key": "mulkymalikuldhr.gitlab.io",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/mulkymalikuldhr.gitlab.io"
+  ]
+ },
+ {
+  "key": "mulkymalikuldhrs",
+  "action": "needs-sync",
+  "newest": "mulkymalikuldhr/mulkymalikuldhrs",
+  "newest_date": "2026-06-19T05:24:23.000+07:00",
+  "targets": [
+   "mulkymalikuldhrs/mulkymalikuldhrs",
+   "Dhaher-Labs/mulkymalikuldhrs"
+  ],
+  "newest_branch": "main"
+ },
+ {
+  "key": "oke-mekanik-mobile-service",
+  "action": "needs-sync",
+  "newest": "mulkymalikuldhrs/oke-mekanik-mobile-service",
+  "newest_date": "2026-10-21T23:23:19Z",
+  "targets": [
+   "mulkymalikuldhr/oke-mekanik-mobile-service"
+  ],
+  "newest_branch": "main"
+ },
+ {
+  "key": "okemekanik-mobile",
+  "action": "single-source",
+  "copies": [
+   "dhaher-labs/OkeMekanik-Mobile"
+  ]
+ },
+ {
+  "key": "pages",
+  "action": "needs-sync",
+  "newest": "mulkymalikuldhr/pages",
+  "newest_date": "2026-09-04T23:17:29+07:00",
+  "targets": [
+   "Dhaher-Labs/pages"
+  ],
+  "newest_branch": "main"
+ },
+ {
+  "key": "pase-fx",
+  "action": "already-synced",
+  "newest": "dhaher-labs/Pase-FX",
+  "copies": [
+   "dhaher-labs/Pase-FX",
+   "mulkymalikuldhrs/pase-fx",
+   "mulkymalikuldhr/pase-fx",
+   "Dhaher-Labs/pase-fx",
+   "mulkymalikuldhr/pase-fx"
+  ]
+ },
+ {
+  "key": "promptforgeai",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/PromptForgeAI"
+  ]
+ },
+ {
+  "key": "proxygatellm",
+  "action": "single-source",
+  "copies": [
+   "dhaher-labs/ProxyGateLLM"
+  ]
+ },
+ {
+  "key": "quant-nanggroe-ai",
+  "action": "needs-sync",
+  "newest": "Dhaher-Labs/Quant-Nanggroe-AI",
+  "newest_date": "2026-10-20T01:31:54+07:00",
+  "targets": [
+   "mulkymalikuldhr/Quant-Nanggroe-AI",
+   "dhaher-labs/Quant-Nanggroe-AI",
+   "mulkymalikuldhaher/Quant-Nanggroe-AI",
+   "mulkymalikuldhrs/Quant-Nanggroe-AI",
+   "mulkymalikuldhr/Quant-Nanggroe-AI"
+  ],
+  "newest_branch": "master"
+ },
+ {
+  "key": "repopilot",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhrs/RepoPilot"
+  ]
+ },
+ {
+  "key": "secret-midnight-rose",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/secret-midnight-rose"
+  ]
+ },
+ {
+  "key": "seulanga",
+  "action": "single-source",
+  "copies": [
+   "Dhaher-Labs/seulanga"
+  ]
+ },
+ {
+  "key": "seulanga-archive",
+  "action": "single-source",
+  "copies": [
+   "Dhaher-Labs/seulanga-archive"
+  ]
+ },
+ {
+  "key": "seulanga-rag",
+  "action": "already-synced",
+  "newest": "mulkymalikuldhaher/Seulanga-RAG",
+  "copies": [
+   "mulkymalikuldhaher/Seulanga-RAG",
+   "mulkymalikuldhrs/seulanga-rag",
+   "mulkymalikuldhr/seulanga-rag",
+   "mulkymalikuldhr/seulanga-rag",
+   "Dhaher-Labs/seulanga-rag"
+  ]
+ },
+ {
+  "key": "seulanga-rag-archive",
+  "action": "single-source",
+  "copies": [
+   "Dhaher-Labs/seulanga-rag-archive"
+  ]
+ },
+ {
+  "key": "seulangke",
+  "action": "already-synced",
+  "newest": "mulkymalikuldhaher/seulangke",
+  "copies": [
+   "mulkymalikuldhaher/seulangke",
+   "mulkymalikuldhr/seulangke",
+   "Dhaher-Labs/seulangke"
+  ]
+ },
+ {
+  "key": "seulawah-dynamics",
+  "action": "needs-sync",
+  "newest": "mulkymalikuldhr/Seulawah-Dynamics",
+  "newest_date": "2026-06-27T08:39:45Z",
+  "targets": [
+   "Dhaher-Labs/Seulawah-Dynamics"
+  ],
+  "newest_branch": "master"
+ },
+ {
+  "key": "seulawah-framework",
+  "action": "needs-sync",
+  "newest": "Dhaher-Labs/Seulawah-Framework",
+  "newest_date": "2026-07-04T02:44:08Z",
+  "targets": [
+   "mulkymalikuldhr/Seulawah-Framework"
+  ],
+  "newest_branch": "main"
+ },
+ {
+  "key": "solsniperx",
+  "action": "needs-sync",
+  "newest": "mulkymalikuldhrs/SolSniperX",
+  "newest_date": "2026-10-21T23:18:08Z",
+  "targets": [
+   "Dhaher-Labs/SolSniperX",
+   "mulkymalikuldhr/SolSniperX",
+   "dhaher-labs/SolSniperX"
+  ],
+  "newest_branch": "master"
+ },
+ {
+  "key": "test-401-direct",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/test-401-direct"
+  ]
+ },
+ {
+  "key": "test-401-fixed",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/test-401-fixed"
+  ]
+ },
+ {
+  "key": "test-clean-url",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/test-clean-url"
+  ]
+ },
+ {
+  "key": "test-clone-debug",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/test-clone-debug"
+  ]
+ },
+ {
+  "key": "test-clone-p1-dinda",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/test-clone-p1-dinda"
+  ]
+ },
+ {
+  "key": "test-final-fix",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/test-final-fix"
+  ]
+ },
+ {
+  "key": "test-final-v7",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/test-final-v7"
+  ]
+ },
+ {
+  "key": "test-final-v9",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/test-final-v9"
+  ]
+ },
+ {
+  "key": "test-final-verified",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/test-final-verified"
+  ]
+ },
+ {
+  "key": "test-fix-clone",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/test-fix-clone"
+  ]
+ },
+ {
+  "key": "test-fork-diagnostic",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/test-fork-diagnostic"
+  ]
+ },
+ {
+  "key": "test-mirror-repo",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/test-mirror-repo"
+  ]
+ },
+ {
+  "key": "test-server-intercept",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/test-server-intercept"
+  ]
+ },
+ {
+  "key": "test-ui-v12",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/test-ui-v12"
+  ]
+ },
+ {
+  "key": "test-v2-deploy",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/test-v2-deploy"
+  ]
+ },
+ {
+  "key": "test-v3-deploy",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/test-v3-deploy"
+  ]
+ },
+ {
+  "key": "test-v4-deploy",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/test-v4-deploy"
+  ]
+ },
+ {
+  "key": "trading-plan-ai",
+  "action": "needs-sync",
+  "newest": "mulkymalikuldhr/Trading-Plan-AI",
+  "newest_date": "2026-06-15T20:59:19.000+00:00",
+  "targets": [
+   "mulkymalikuldhr/Trading-Plan-AI",
+   "dhaher-labs/Trading-Plan-AI"
+  ],
+  "newest_branch": "main"
+ },
+ {
+  "key": "tradingagents",
+  "action": "needs-sync",
+  "newest": "Dhaher-Labs/TradingAgents",
+  "newest_date": "2026-06-19T04:38:17+07:00",
+  "targets": [
+   "mulkymalikuldhr/TradingAgents",
+   "dhaher-labs/TradingAgents"
+  ],
+  "newest_branch": "main"
+ },
+ {
+  "key": "vibe-trading",
+  "action": "needs-sync",
+  "newest": "mulkymalikuldhr/Vibe-Trading",
+  "newest_date": "2026-06-15T20:59:09.000+00:00",
+  "targets": [
+   "dhaher-labs/Vibe-Trading",
+   "Dhaher-Labs/Vibe-Trading"
+  ],
+  "newest_branch": "main"
+ },
+ {
+  "key": "wedding-invitation-super",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/wedding-invitation-super"
+  ]
+ },
+ {
+  "key": "wedding-super",
+  "action": "single-source",
+  "copies": [
+   "mulkymalikuldhr/wedding-super"
+  ]
+ },
+ {
+  "key": "wirda",
+  "action": "already-synced",
+  "newest": "mulkymalikuldhrs/wirda",
+  "copies": [
+   "mulkymalikuldhrs/wirda",
+   "mulkymalikuldhr/wirda",
+   "Dhaher-Labs/wirda",
+   "mulkymalikuldhr/wirda"
+  ]
+ },
+ {
+  "key": "yoga-wibawa-mandiri",
+  "action": "already-synced",
+  "newest": "dhaher-labs/Yoga-Wibawa-Mandiri",
+  "copies": [
+   "dhaher-labs/Yoga-Wibawa-Mandiri",
+   "mulkymalikuldhrs/yoga-wibawa-mandiri",
+   "mulkymalikuldhr/yoga-wibawa-mandiri",
+   "Dhaher-Labs/yoga-wibawa-mandiri",
+   "mulkymalikuldhr/yoga-wibawa-mandiri"
+  ]
+ }
+]

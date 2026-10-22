@@ -1,0 +1,105 @@
+[
+ {
+  "source": "mulkymalikuldhrs/BioWallet",
+  "target": "mulkymalikuldhr/biowallet",
+  "platform": "codeberg",
+  "mode": "default-branch-only",
+  "before": "0b4fd02066da",
+  "after": "0b4fd02066da",
+  "ok": false,
+  "verified": false,
+  "err": "allet.git\n ! [remote rejected] main -> dependabot/github_actions/actions/checkout-6 (pre-receive hook declined)\nerror: failed to push some refs to 'https://codeberg.org/mulkymalikuldhr/biowallet.git'\n"
+ },
+ {
+  "source": "mulkymalikuldhrs/SolSniperX",
+  "target": "Dhaher-Labs/SolSniperX",
+  "platform": "codeberg",
+  "mode": "default-branch-only",
+  "before": "aa697911b0d2",
+  "after": "857baa1e69f2",
+  "ok": true,
+  "verified": true,
+  "err": null
+ },
+ {
+  "source": "mulkymalikuldhrs/SolSniperX",
+  "target": "mulkymalikuldhr/SolSniperX",
+  "platform": "gitlab",
+  "mode": "default-branch-only",
+  "before": "ab420cd36dd9",
+  "after": "ab420cd36dd9",
+  "ok": false,
+  "verified": false,
+  "err": "ttps://gitlab.com/mulkymalikuldhr/SolSniperX.git\n ! [remote rejected] master -> main (pre-receive hook declined)\nerror: failed to push some refs to 'https://gitlab.com/mulkymalikuldhr/SolSniperX.git'\n"
+ },
+ {
+  "source": "mulkymalikuldhrs/SolSniperX",
+  "target": "dhaher-labs/SolSniperX",
+  "platform": "github",
+  "mode": "default-branch-only",
+  "before": "412bfb2e31b8",
+  "after": "857baa1e69f2",
+  "ok": true,
+  "verified": true,
+  "err": null
+ },
+ {
+  "source": "mulkymalikuldhr/Trading-Plan-AI",
+  "target": "mulkymalikuldhr/Trading-Plan-AI",
+  "platform": "codeberg",
+  "mode": "default-branch-only",
+  "before": "e0c19aa2350a",
+  "after": "e0c19aa2350a",
+  "ok": false,
+  "verified": false,
+  "err": "erg.org/mulkymalikuldhr/Trading-Plan-AI.git\n ! [remote rejected] main -> main (pre-receive hook declined)\nerror: failed to push some refs to 'https://codeberg.org/mulkymalikuldhr/Trading-Plan-AI.git'\n"
+ },
+ {
+  "source": "mulkymalikuldhr/Trading-Plan-AI",
+  "target": "dhaher-labs/Trading-Plan-AI",
+  "platform": "github",
+  "mode": "mirror",
+  "before": "c0f60aa2c8dc",
+  "after": "d3b60388c81b",
+  "ok": true,
+  "verified": true,
+  "err": null
+ },
+ {
+  "source": "Dhaher-Labs/TradingAgents",
+  "target": "mulkymalikuldhr/TradingAgents",
+  "platform": "gitlab",
+  "mode": "default-branch-only",
+  "before": "58f1d2673236",
+  "after": "58f1d2673236",
+  "ok": false,
+  "verified": false,
+  "err": "://gitlab.com/mulkymalikuldhr/TradingAgents.git\n ! [remote rejected] main -> main (pre-receive hook declined)\nerror: failed to push some refs to 'https://gitlab.com/mulkymalikuldhr/TradingAgents.git'\n"
+ },
+ {
+  "source": "Dhaher-Labs/TradingAgents",
+  "target": "dhaher-labs/TradingAgents",
+  "platform": "github",
+  "mode": "mirror",
+  "before": "c9a17a8a8f9f",
+  "after": "6b8e1128399a",
+  "ok": true,
+  "verified": true,
+  "err": null
+ },
+ {
+  "source": "mulkymalikuldhr/Vibe-Trading",
+  "error": "clone-fail"
+ },
+ {
+  "source": "Dhaher-Labs/Seulawah-Framework",
+  "target": "mulkymalikuldhr/Seulawah-Framework",
+  "platform": "gitlab",
+  "mode": "mirror",
+  "before": null,
+  "after": "dcbe23db9fb8",
+  "ok": true,
+  "verified": true,
+  "err": null
+ }
+]

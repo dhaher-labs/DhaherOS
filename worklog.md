@@ -185,3 +185,22 @@ Stage Summary:
 - Corrected inventory: GH org = 27 (not 13!), GH personal combined 31, GitLab 88, Codeberg 48 -> ~194 repos across platforms (many mirrors/dupes)
 - Org owner account mulkymalikuldhaher confirmed real via API (public page 404)
 - creds.txt remains at /home/z/my-project/upload/creds.txt (user should delete after session if desired); no tokens stored anywhere else
+
+---
+Task ID: 8-sync-remotes
+Agent: Z.ai Code (main)
+Task: "sinkron semua repo dengan semua remotes" — sync all user repos across GitHub/GitLab/Codeberg
+
+Work Log:
+- Built sync toolkit (no tokens hardcoded; read at runtime from upload/creds.txt): inventory.py (SHA+date per repo, all platforms, 159 entries w/ sha; 25 GitLab deletion_scheduled skipped), sync.py (group-by-name + mirror-push), refresh_groups.py (targeted re-verify), sync2.py (explicit platform+full targets, GitHub default-branch-only fallback)
+- Platform write-access map discovered: mulkymalikuldhrs/* -> GH2 token; mulkymalikuldhaher/* -> GH3 (GH1 denied personal-write 403); dhaher-labs/* -> GH1; GitLab push OK w/ 25-40s pacing (anti-abuse 403 on bursts); Codeberg HTTPS push OK
+- BUGS found+fixed en route: (1) full-name collision GL/CB "mulkymalikuldhr/X" — next() picked GitLab always -> rewrote with explicit (platform,full); (2) pipe-exit bug swallowed git exit codes in inline commands; (3) GitHub rulesets on QNA repos reject ALL pushes incl. new branch creation; (4) Codeberg pre-receive hooks reject pushes to 4 personal repos; (5) GitLab push rules reject SolSniperX/TradingAgents; (6) GL QNA default=main stale while master had newest -> API PUT default_branch=master (OK)
+- VERIFIED SYNCED (fresh head read): blackhornet 5/6 (GL+GH org+GH2+GH owner aa05e4df8791+CB org); biowallet 4/5 (99f09224bed0); quant-nanggroe-ai 3/6 (CB org+CB personal+GL master c9af14359164); solsniperx 3/4 (857baa1e69f2); trading-plan-ai 2/3 (d3b60388c81b); tradingagents 2/3 (6b8e1128399a); vibe-trading 3/3 (b9746af5a041); seulawah-dynamics 2/2 (main=1b199858ab0b, defaults aligned via PATCH); seulawah-framework 2/2 (dcbe23db9fb8); cybershell-x-nexus 2/2 (930b92ff0c43); mulkymalikuldhrs profile 3/3 (fd389ee786be); oke-mekanik 3/4 (e7d21d33f5d4); pages 2/2 (bdd3164a2431); auto-tiktok GH2 pushed d5bc7ad51eff then repo DELETED mid-session (21->20 repos; newest copy safe on GitLab)
+- BLOCKED BY PLATFORM (not fixable server-side): Codeberg pre-receive hook rejects personal biowallet/blackhornet/Trading-Plan-AI/oke-mekanik-mobile-service; GitHub rulesets reject Quant-Nanggroe-AI on mulkymalikuldhaher+mulkymalikuldhrs+dhaher-labs (even new-branch creation declined); GitLab push rules reject SolSniperX+TradingAgents
+- mulkymalikuldhrs/Agentic-AI-System_OLD archived (read-only) — skipped by design
+- Cleanup: mirrors/ and temp files removed; no tokens logged anywhere
+
+Stage Summary:
+- ~26 verified pushes across 6 remotes; 14 mirror groups brought to newest content where platform policies allowed
+- Residual staleness ONLY where platforms themselves block writes (CB hook x4, GH rulesets x3, GL push rules x2) — all reported to user for manual action
+- Inventory.json + plan.json + manifest.json + manifest2.json remain in /home/z/my-project/sync/ as audit trail (old->new SHA per push)

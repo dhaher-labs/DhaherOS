@@ -1,0 +1,272 @@
+[
+ {
+  "key": "agentic-ai-system_old",
+  "newest": "mulkymalikuldhr/Agentic-AI-System_OLD",
+  "pushes": [
+   {
+    "target": "mulkymalikuldhrs/Agentic-AI-System_OLD",
+    "before": "6d96e837df9e",
+    "after": "6d96e837df9e",
+    "verified": false,
+    "ok": false,
+    "err": "remote: This repository was archived so it is read-only.\nfatal: unable to access 'https://github.com/mulkymalikuldhrs/Agentic-AI-System_OLD.git/': The requested URL returned error: 403\n"
+   }
+  ]
+ },
+ {
+  "key": "auto-tiktok-affiliate-ai",
+  "newest": "mulkymalikuldhr/Auto-Tiktok-Affiliate-AI",
+  "pushes": [
+   {
+    "target": "mulkymalikuldhrs/Auto-Tiktok-Affiliate-AI",
+    "before": "5039acd731bc",
+    "after": "d5bc7ad51eff",
+    "verified": true,
+    "ok": true,
+    "err": null
+   }
+  ]
+ },
+ {
+  "key": "biowallet",
+  "newest": "dhaher-labs/BioWallet",
+  "pushes": [
+   {
+    "target": "mulkymalikuldhr/biowallet",
+    "before": "0b4fd02066da",
+    "after": "0b4fd02066da",
+    "verified": false,
+    "ok": true,
+    "err": null
+   }
+  ]
+ },
+ {
+  "key": "blackhornet",
+  "newest": "mulkymalikuldhr/blackhornet",
+  "pushes": [
+   {
+    "target": "dhaher-labs/BlackHornet",
+    "before": "77e47311b9bc",
+    "after": "aa05e4df8791",
+    "verified": true,
+    "ok": true,
+    "err": null
+   },
+   {
+    "target": "mulkymalikuldhaher/BlackHornet",
+    "before": "77e47311b9bc",
+    "after": "77e47311b9bc",
+    "verified": false,
+    "ok": false,
+    "err": " Permission to mulkymalikuldhaher/BlackHornet.git denied to mulkymalikuldhaher.\nfatal: unable to access 'https://github.com/mulkymalikuldhaher/BlackHornet.git/': The requested URL returned error: 403\n"
+   },
+   {
+    "target": "mulkymalikuldhrs/blackhornet",
+    "before": "77e47311b9bc",
+    "after": "aa05e4df8791",
+    "verified": true,
+    "ok": true,
+    "err": null
+   },
+   {
+    "target": "mulkymalikuldhr/blackhornet",
+    "before": "aa05e4df8791",
+    "after": "aa05e4df8791",
+    "verified": true,
+    "ok": true,
+    "err": null
+   },
+   {
+    "target": "Dhaher-Labs/BlackHornet",
+    "before": "77e47311b9bc",
+    "after": "aa05e4df8791",
+    "verified": true,
+    "ok": true,
+    "err": null
+   }
+  ]
+ },
+ {
+  "key": "cybershell-x-nexus",
+  "newest": "mulkymalikuldhr/CyberShell-X-Nexus",
+  "pushes": [
+   {
+    "target": "dhaher-labs/CyberShell-X-Nexus",
+    "before": "b2b082d5ab33",
+    "after": "930b92ff0c43",
+    "verified": true,
+    "ok": true,
+    "err": null
+   }
+  ]
+ },
+ {
+  "key": "mulkymalikuldhrs",
+  "newest": "mulkymalikuldhr/mulkymalikuldhrs",
+  "pushes": [
+   {
+    "target": "mulkymalikuldhrs/mulkymalikuldhrs",
+    "before": "5d045d3d1994",
+    "after": "fd389ee786be",
+    "verified": true,
+    "ok": true,
+    "err": null
+   },
+   {
+    "target": "Dhaher-Labs/mulkymalikuldhrs",
+    "before": "5d045d3d1994",
+    "after": "fd389ee786be",
+    "verified": true,
+    "ok": true,
+    "err": null
+   }
+  ]
+ },
+ {
+  "key": "oke-mekanik-mobile-service",
+  "newest": "mulkymalikuldhrs/oke-mekanik-mobile-service",
+  "pushes": [
+   {
+    "target": "mulkymalikuldhr/oke-mekanik-mobile-service",
+    "before": "e7d21d33f5d4",
+    "after": "e7d21d33f5d4",
+    "verified": true,
+    "ok": true,
+    "err": null
+   }
+  ]
+ },
+ {
+  "key": "pages",
+  "newest": "mulkymalikuldhr/pages",
+  "pushes": [
+   {
+    "target": "Dhaher-Labs/pages",
+    "before": "7a46821c9250",
+    "after": "bdd3164a2431",
+    "verified": true,
+    "ok": true,
+    "err": null
+   }
+  ]
+ },
+ {
+  "key": "biowallet",
+  "newest": "dhaher-labs/BioWallet",
+  "pushes": [
+   {
+    "target": "mulkymalikuldhr/biowallet",
+    "before": "0b4fd02066da",
+    "after": "0b4fd02066da",
+    "verified": false,
+    "ok": true,
+    "err": null
+   }
+  ]
+ },
+ {
+  "key": "blackhornet",
+  "newest": "mulkymalikuldhrs/blackhornet",
+  "pushes": [
+   {
+    "target": "dhaher-labs/BlackHornet",
+    "before": "77e47311b9bc",
+    "after": null,
+    "verified": false,
+    "ok": true,
+    "err": null
+   },
+   {
+    "target": "mulkymalikuldhaher/BlackHornet",
+    "before": "77e47311b9bc",
+    "after": null,
+    "verified": false,
+    "ok": true,
+    "err": null
+   },
+   {
+    "target": "mulkymalikuldhr/blackhornet",
+    "before": "aa05e4df8791",
+    "after": "aa05e4df8791",
+    "verified": true,
+    "ok": false,
+    "err": "abot/github_actions/actions/stale-11 -> dependabot/github_actions/actions/stale-11\nfatal: unable to access 'https://gitlab.com/mulkymalikuldhr/blackhornet.git/': The requested URL returned error: 403\n"
+   }
+  ]
+ },
+ {
+  "key": "quant-nanggroe-ai",
+  "newest": "Dhaher-Labs/Quant-Nanggroe-AI",
+  "pushes": [
+   {
+    "target": "mulkymalikuldhr/Quant-Nanggroe-AI",
+    "before": "5f1abf7bf841",
+    "after": "5f1abf7bf841",
+    "verified": false,
+    "ok": true,
+    "err": null
+   },
+   {
+    "target": "dhaher-labs/Quant-Nanggroe-AI",
+    "before": "014f07cad3bb",
+    "after": null,
+    "verified": false,
+    "ok": false,
+    "err": "te rejected]   qna-hf-sync-20260723 -> qna-hf-sync-20260723 (push declined due to repository rule violations)\nerror: failed to push some refs to 'https://github.com/dhaher-labs/Quant-Nanggroe-AI.git'\n"
+   },
+   {
+    "target": "mulkymalikuldhaher/Quant-Nanggroe-AI",
+    "before": "014f07cad3bb",
+    "after": null,
+    "verified": false,
+    "ok": false,
+    "err": "cted]   qna-hf-sync-20260723 -> qna-hf-sync-20260723 (push declined due to repository rule violations)\nerror: failed to push some refs to 'https://github.com/mulkymalikuldhaher/Quant-Nanggroe-AI.git'\n"
+   },
+   {
+    "target": "mulkymalikuldhrs/Quant-Nanggroe-AI",
+    "before": "014f07cad3bb",
+    "after": "014f07cad3bb",
+    "verified": false,
+    "ok": false,
+    "err": "jected]   qna-hf-sync-20260723 -> qna-hf-sync-20260723 (push declined due to repository rule violations)\nerror: failed to push some refs to 'https://github.com/mulkymalikuldhrs/Quant-Nanggroe-AI.git'\n"
+   },
+   {
+    "target": "mulkymalikuldhr/Quant-Nanggroe-AI",
+    "before": "5f1abf7bf841",
+    "after": "5f1abf7bf841",
+    "verified": false,
+    "ok": true,
+    "err": null
+   }
+  ]
+ },
+ {
+  "key": "seulawah-dynamics",
+  "newest": "mulkymalikuldhr/Seulawah-Dynamics",
+  "pushes": [
+   {
+    "target": "Dhaher-Labs/Seulawah-Dynamics",
+    "before": "0367256b645f",
+    "after": "1b199858ab0b",
+    "verified": false,
+    "ok": true,
+    "err": null
+   }
+  ]
+ },
+ {
+  "key": "seulawah-framework",
+  "newest": "Dhaher-Labs/Seulawah-Framework",
+  "pushes": [
+   {
+    "target": "mulkymalikuldhr/Seulawah-Framework",
+    "before": "3ebc947d6637",
+    "after": null,
+    "verified": false,
+    "ok": true,
+    "err": null
+   }
+  ]
+ }
+]
