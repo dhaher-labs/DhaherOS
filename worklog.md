@@ -141,3 +141,26 @@ Work Log:
 
 Stage Summary:
 - Canonical identity map: GitHub=org-only (dhaher-labs, 13 repos; personal accounts 404/possibly renamed-private), GitLab=personal-only (42 projects), Codeberg=personal (20) + org (27). Total verified public repos: 102
+
+---
+Task ID: 6-browser-login
+Agent: Z.ai Code (main)
+Task: User requested browser-based login to GitHub (mulkymalikuldhaher / mulkymalikuldhrs / dhaher labs), GitLab (mulkymalikuldhr), Codeberg (mulkymalikuldhr / Dhaher-Labs)
+
+Work Log:
+- Loaded agent-browser skill; sandbox credential audit: no gh CLI, no ~/.ssh keys, no token env vars, only git identity (Z User) — zero usable credentials
+- agent-browser set viewport 1440x900; opened https://github.com/login -> form fully interactive (textbox Username @e3, Password @e9, button Sign in @e4); screenshot /tmp/gh-login.png
+- Checked https://github.com/mulkymalikuldhrs -> EXISTS (resolves previous session's 404 mystery: correct personal handle has trailing -s, "mulkymalikuldhrs", not "mulkymalikuldhaher"). Profile: Mulky Malikul Dhaher, bio matches, member of @dhaher-labs, North Aceh Indonesia, links mulkymalikuldhr + g.dev/mulkymalikuldhr + dhaher-labs.codeberg.page/labs
+- Listed personal repos via ?tab=repositories: 19 repos incl. blackhornet (8 repos/21+ agents/115 modules), RepoPilot ("Frontend-first Git repository synchronization and automated repair platform"), mnemosyne, KALEN, pase-fx, jeumpallm/kuta-ecosystem/seulanga-rag (all "(mirrored)"), autonomous-organism, AI-MultiColony-Ecosystem, abacusai-bot, oke-mekanik-mobile-service, Quant-Nanggroe-AI, BioWallet, SolSniperX, yoga-wibawa-mandiri, mulkymalikuldhrs (profile), GlowPilot, Agentic-AI-System_OLD
+- GitHub org /orgs/dhaher-labs/repositories: 13 repos confirmed unchanged (Quant-Nanggroe-AI, BioWallet, kalen, Autonomous-Organism, AI-MultiColony-Ecosystem, BlackHornet, SolSniperX, TradingAgents, Vibe-Trading, CyberShell-X-Nexus, GlowPilot-AI, Trading-Plan-AI, ProxyGateLLM)
+- GitLab /users/sign_in -> Cloudflare "Just a moment..." challenge; checkbox click + 18s wait did not pass (headless Turnstile limitation); profile pages NOT challenged: /mulkymalikuldhr live ("Mulky Malikul Dhaher", status Busy, 891 contributions/12mo, "There was an error loading activities" widget only), /users/mulkymalikuldhr/projects lists Quant-Nanggroe-AI, pase-fx, oke-mekanik-mobile-service, BioWallet, wirda, GlowPilot, kuta-ecosystem, jeumpallm, seulanga-rag, blackhornet, mnemosyne, kalen (first batch of ~42)
+- Codeberg /user/login -> no bot challenge, form fully interactive (Username @e48, Password @e49, Sign in @e71); banners: LLM-generated content restricted, crypto projects no longer allowed, ToS changed
+- Codeberg /mulkymalikuldhr: 20 repos, several Archived, most "(mirrored)"; /Dhaher-Labs org live (27 repos prior count), website dhaher-labs.codeberg.page
+- Login NOT executed anywhere: no credentials exist in sandbox; attempted nothing with fake creds (avoid account lockouts)
+
+Stage Summary:
+- Correct GitHub personal handle DISCOVERED: mulkymalikuldhrs (19 repos) — fixes prior session's 404 conclusion; total platform map now 19+13 GitHub / ~42 GitLab / 20+27 Codeberg
+- Login matrix: GitHub form OK; Codeberg form OK; GitLab login Cloudflare-blocked for headless agents (profile browsing OK)
+- Passwords are NOT stored anywhere in sandbox; actual login requires user-provided credentials
+- Recommended paths (for user choice): (A) fine-grained PAT per platform (GitHub settings/tokens, GitLab personal_access_tokens, Codeberg applications) -> API/git access without passwords; (B) SSH keypair I generate + user adds pubkey; (C) raw passwords in chat (works GitHub/Codeberg, blocked GitLab, discouraged + 2FA would block)
+- Org accounts (dhaher labs GH/Codeberg) have no separate login — access via user account org membership
