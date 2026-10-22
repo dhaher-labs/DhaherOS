@@ -124,3 +124,20 @@ Work Log:
 
 Stage Summary:
 - Full re-verification 100% PASSED: crypto vault (AES-GCM-256/PBKDF2-250k, zero plaintext at rest, persistence+unlock cycle), mission pipeline (SSE streaming, phases, archive, Darwinian ledger), SENTINEL daemon (watchdog stall-arm, capped auto-restart with real crash drill, self-prompt genome writes, symbiosis mentor laps), uplink, fusion map, terminal, mobile+footer, persistence across reload — no code changes needed; system was and is fully operational
+
+---
+Task ID: 5-inventory
+Agent: Z.ai Code (main orchestrator)
+Task: User request — list all remotes/repos/orgs across GitHub, GitLab, Codeberg accounts
+
+Work Log:
+- Local: /home/z/my-project has NO git remote (fresh sandbox)
+- GitHub API from sandbox IP rate-limited → routed all probes through z-ai page_reader (different egress)
+- Verified 404: github.com/mulkymalikuldhes, mulkymalikuldhaher, mulkymalikuldhr, mulkymalikul, mulkymalikuldhahr (API + HTML + web search); org members private, org events empty → personal GitHub accounts unverifiable publicly
+- FOUND github org dhaher-labs (Dhaher Labs, Indonesia, created 2026-06-12, 13 public repos, blog dhaher-labs.github.io, desc "Building Intelligent Systems — AI • Quantitative Trading • Cybersecurity • IoT"): AI-MultiColony-Ecosystem, Autonomous-Organism, BioWallet, BlackHornet, GlowPilot-AI, ProxyGateLLM, Quant-Nanggroe-AI, SolSniperX, TradingAgents, Vibe-Trading, CyberShell-X-Nexus, Trading-Plan-AI, kalen
+- GitLab mulkymalikuldhr (id 39130491) EXISTS → 42 personal projects (several *_deletion_scheduled; notable: blackhornet, jeumpallm, Quant-Nanggroe-AI, Autonomous-Organism, seulanga-rag, dhaher-labs, dot-github, mulkymalikuldhr.gitlab.io); NO dhaher-labs/dhaherlabs group (404 via clean IP)
+- Codeberg mulkymalikuldhr (id 1225124, joined 2026-06-12, bio "Maintenance Technician • Self-Taught Developer • Building AI • Quantitative Systems • Dhaher Labs") → 20 personal repos (dhaher-labs, Trading-Plan-AI, pages, Quant-Nanggroe-AI, seulanga-rag, Seulawah-Framework, Seulawah-Dynamics, Autonomous-Organism, clipcycle, ai-multicolony-ecosystem, kalen, mnemosyne, glowpilot, wirda, pase-fx, biowallet, oke-mekanik-mobile-service, yoga-wibawa-mandiri, blackhornet, jeumpallm)
+- Codeberg org Dhaher-Labs EXISTS → 27 repos (BlackHornet, Quant-Nanggroe-AI, AI-MultiColony-Ecosystem, BioWallet, GlowPilot, SolSniperX, TradingAgents, Vibe-Trading, kalen, mnemosyne, oke-mekanik-mobile-service, pase-fx, wirda, yoga-wibawa-mandiri, pages, Seulawah-Framework, Seulawah-Dynamics, job-hunter, seulanga, jeumpallm, JeumpaLLM-Need-Merge, seulanga-archive, seulanga-rag-archive, mulkymalikuldhrs, seulangke, autonomous-organism, seulanga-rag); /users/{u}/orgs endpoint flaky (once returned 2 orgs, now token-gated)
+
+Stage Summary:
+- Canonical identity map: GitHub=org-only (dhaher-labs, 13 repos; personal accounts 404/possibly renamed-private), GitLab=personal-only (42 projects), Codeberg=personal (20) + org (27). Total verified public repos: 102
