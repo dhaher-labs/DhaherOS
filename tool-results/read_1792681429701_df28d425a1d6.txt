@@ -1,0 +1,582 @@
+     1→"""Live MT5 broker connector (Exness/Valutrades). Fail-closed: no terminal -> raise, never silent.
+     2→Reuses BrokerConnector ABC + Order/Position from broker_base. Symbol map: BTC-USD -> BTCUSD.
+     3→
+     4→ACTIVE IMPLEMENTATION — This is the broker used by the engine execution layer.
+     5→The exchange-layer adapter at quant_nanggroe/exchange/mt5_broker.py provides
+     6→the ExchangeInterface abstraction (async, Pydantic models) for external consumers.
+     7→"""
+     8→
+     9→import logging as _module_logging
+    10→from typing import List, Optional, Tuple
+    11→
+    12→from quant_nanggroe.connectors.broker_base import BrokerConnector, BrokerType, Order, Position
+    13→from quant_nanggroe.engine.execution.account_type import (
+    14→    AccountType,
+    15→    account_type_from_info,
+    16→)
+    17→from quant_nanggroe.engine.execution.brokers.retcodes import (
+    18→    MT5TradeRefused,
+    19→    classify_retcode,
+    20→    refusal_from_result,
+    21→)
+    22→from quant_nanggroe.engine.magic_registry import UNKNOWN_MAGIC, magic_for_strategy
+    23→
+    24→_module_logger = _module_logging.getLogger(__name__)
+    25→
+    26→# The constructor default. It is registry-assigned to "ensemble", so it must
+    27→# never be applied to an order that carries no strategy name.
+    28→_DEFAULT_MAGIC = 888888
+    29→
+    30→
+    31→def _mt5_symbol(qna_symbol: str) -> str:
+    32→    # ponytail: yfinance BTC-USD -> MT5 BTCUSD; forex EUR-USD -> EURUSD
+    33→    # Keep suffix case (Valetax uses lowercase ".vx", e.g. EURUSD.vx) — .upper()
+    34→    # breaks symbol_select. Only strip dashes and upper-case the base part.
+    35→    s = qna_symbol.replace("-", "")
+    36→    if "." in s:
+    37→        base, ext = s.split(".", 1)
+    38→        return base.upper() + "." + ext  # ext kept as-is (vx, not VX)
+    39→    return s.upper()
+    40→
+    41→
+    42→class MT5Broker(BrokerConnector):
+    43→    def __init__(self, login: int = 0, password: str = "", server: str = "",
+    44→                 magic: int = _DEFAULT_MAGIC, terminal_path: str = ""):
+    45→        self.login = login
+    46→        self.password = password
+    47→        self.server = server
+    48→        self.magic = magic
+    49→        self.terminal_path = terminal_path  # explicit terminal path (multi-terminal copytrade)
+    50→        self._mt5 = None
+    51→        self.connected = False
+    52→        self._available_symbols = {}  # GATE-2: populated at connect
+    53→        # Read from the terminal, never from the caller. `place_order` re-reads
+    54→        # it there, so a broker that was never connected is UNKNOWN, which is
+    55→        # live-equivalent and cannot reach the demo relaxation.
+    56→        self.account_type: AccountType = AccountType.UNKNOWN
+    57→
+    58→    @classmethod
+    59→    def from_terminal_path(cls, terminal_path: str, magic: int = _DEFAULT_MAGIC) -> "MT5Broker":
+    60→        """Construct an MT5Broker bound to a specific terminal path.
+    61→
+    62→        Used by multi-terminal copytrade: each discovered account carries its own
+    63→        ``terminal_path`` (the directory containing its ``terminal64.exe``).
+    64→        The broker will attach to whatever account is already logged into that
+    65→        terminal — no login/password is required or used.
+    66→
+    67→        Args:
+    68→            terminal_path: Directory path containing the MT5 terminal64.exe.
+    69→            magic: Order magic number (default registry ensemble).
+    70→
+    71→        Returns:
+    72→            An unconnected MT5Broker. Call ``connect()`` to attach.
+    73→        """
+    74→        return cls(login=0, password="", server="", magic=magic, terminal_path=str(terminal_path))
+    75→
+    76→    def connect(self) -> bool:
+    77→        try:
+    78→            import MetaTrader5 as mt5  # ponytail: only dep; pip install MetaTrader5
+    79→        except ImportError:
+    80→            raise RuntimeError("MetaTrader5 lib missing — pip install MetaTrader5")
+    81→        self._mt5 = mt5
+    82→        import logging as _logging
+    83→        import os as _os
+    84→        _logger = _logging.getLogger(__name__)
+    85→        # Multi-terminal copytrade: an explicit terminal_path overrides the env
+    86→        # default so each MT5Broker attaches to its own terminal64.exe.
+    87→        # discovered terminal_path may be a directory (from account_discovery),
+    88→        # so append terminal64.exe if it doesn't already look like an exe path.
+    89→        if self.terminal_path:
+    90→            term_path = self.terminal_path
+    91→            if not term_path.lower().endswith(("terminal64.exe", "terminal.exe")):
+    92→                term_path = _os.path.join(term_path, "terminal64.exe")
+    93→        else:
+    94→            term_path = _os.environ.get("MT5_TERMINAL_PATH") or r"C:\Program Files\MetaTrader 5\terminal64.exe"
+    95→        # terminal. Attach to the running session FIRST (no creds) and adopt
+    96→        # the active account; only fall back to a credential login when the
+    97→        # terminal is not already authenticated. Prevents QNA from
+    98→        # switching/logging-into the wrong account (e.g. Exness #999 or the
+    99→        # stale config server name instead of ValetaxIntl-Live2 #372044706).
+   100→        try:
+   101→            if mt5.initialize(path=term_path, timeout=15000):
+   102→                info = mt5.account_info()
+   103→                if info is not None:
+   104→                    identity = self._live_account_identity()
+   105→                    if identity is None:
+   106→                        raise RuntimeError(
+   107→                            "MT5 attached session has no complete login/server/trade_mode identity"
+   108→                        )
+   109→                    self.login, self.server, self.account_type = identity
+   110→                    self.connected = True
+   111→                    self._snapshot_symbols()  # GATE-2: real symbol catalog
+   112→                    _logger.info(
+   113→                        "MT5Broker: attached to ALREADY-LOGGED-IN terminal account "
+   114→                        "login=%s server=%s account_type=%s",
+   115→                        self.login, self.server, self.account_type.value,
+   116→                    )
+   117→                    return True
+   118→                # Initialized but not logged in — fall through to credential login.
+   119→        except Exception as _e:
+   120→            _logger.debug("MT5Broker attach-to-session failed (will try credential login): %s", _e)
+   121→        if not self.login:
+   122→            raise RuntimeError(
+   123→                "MT5 not logged in and no login provided (REAL-ONLY — cannot trade)"
+   124→            )
+   125→        # retry=3 survives transient IPC timeouts; timeout=15000ms bounds each try.
+   126→        for attempt in range(3):
+   127→            try:
+   128→                ok = mt5.initialize(
+   129→                    path=term_path,
+   130→                    login=self.login,
+   131→                    password=self.password,
+   132→                    server=self.server,
+   133→                    timeout=15000,
+   134→                )
+   135→                if ok:
+   136→                    # Bind to the authenticated identity MT5 reports. Refuse
+   137→                    # an initialize result that landed on a different account
+   138→                    # or cannot prove which account is active.
+   139→                    identity = self._live_account_identity()
+   140→                    if identity is None:
+   141→                        raise RuntimeError(
+   142→                            "MT5 credential login succeeded but active account identity is unavailable"
+   143→                        )
+   144→                    live_login, live_server, live_type = identity
+   145→                    if (
+   146→                        live_login != self.login
+   147→                        or live_server.casefold() != self.server.strip().casefold()
+   148→                    ):
+   149→                        raise RuntimeError(
+   150→                            "MT5 credential login resolved to a different account: "
+   151→                            f"requested login={self.login} server={self.server!r}, "
+   152→                            f"active login={live_login} server={live_server!r}"
+   153→                        )
+   154→                    self.login, self.server, self.account_type = identity
+   155→                    self.connected = True
+   156→                    self._snapshot_symbols()  # GATE-2: real symbol catalog
+   157→                    _logger.info(
+   158→                        "MT5Broker: credential login OK login=%s server=%s "
+   159→                        "account_type=%s",
+   160→                        self.login, self.server, self.account_type.value,
+   161→                    )
+   162→                    return True
+   163→                err = mt5.last_error()
+   164→                if isinstance(err, (tuple, list)) and err and err[0] == -10005:
+   165→                    # -10005 IPC timeout — transient, retry after brief pause
+   166→                    import time as _t
+   167→                    _t.sleep(1.5 * (attempt + 1))
+   168→                    continue
+   169→                raise RuntimeError(f"MT5 init failed: {err}")  # ponytail: fail-closed, no silent paper fallback
+   170→            except RuntimeError:
+   171→                raise
+   172→            except Exception as e:  # unexpected — fail closed
+   173→                raise RuntimeError(f"MT5 init exception: {e}")
+   174→        raise RuntimeError("MT5 init failed after retries: IPC timeout")
+   175→
+   176→    # Retcode names used to be matched here as a bare set. The decision now
+   177→    # lives in engine/execution/brokers/retcodes.py, which classifies the
+   178→    # refusal before deciding whether a retry is worthwhile — including for the
+   179→    # codes this set never mentioned (10017 trade disabled, 10018 market
+   180→    # closed), which is how they became invisible.
+   181→    # ── GATE-2: broker suffix auto-detect ────────────────────────────
+   182→    # Instead of hardcoding ".vx" (Valetax) or any broker-specific suffix,
+   183→    # we snapshot the terminal's REAL tradable symbol list once at connect
+   184→    # and resolve every internal symbol against it. Works for any broker:
+   185→    # Valetax (.vx), Exness (bare), IC Markets (.m), Future (.r), etc.
+   186→    def _snapshot_symbols(self) -> None:
+   187→        """Snapshot ALL terminal symbols for suffix auto-detect.
+   188→
+   189→        Stores every symbol the terminal knows about (trade_mode 0 and 4).
+   190→        resolve_symbol() will pick the best match at order time.  This
+   191→        lets us support ANY broker suffix: bare, .vx, .vxc, .m, .r, etc.
+   192→        """
+   193→        try:
+   194→            raw = self._mt5.symbols_get() or []
+   195→            self._available_symbols = {
+   196→                s.name.lower(): (s.name, s.trade_mode)
+   197→                for s in raw
+   198→            }
+   199→        except Exception:
+   200→            self._available_symbols = {}
+   201→
+   202→    def resolve_symbol(self, qna_symbol: str) -> str:
+   203→        """Resolve internal symbol to the terminal's actual tradable name.
+   204→
+   205→        Candidate order: exact → dash-stripped → base-only → suffixed
+   206→        variants of the base. The base is always the symbol WITHOUT any
+   207→        existing suffix (so "EURUSD.vx" probes "EURUSD.vxc", not
+   208→        "EURUSD.vx.vxc"). Only candidates that exist in the terminal's
+   209→        own symbol list are accepted.
+   210→
+   211→        v8.0.12 FIX: MT5 trade_mode semantics:
+   212→          0=DISABLED, 1=LONG_ONLY, 2=SHORT_ONLY, 3=CLOSE_ONLY, 4=FULL
+   213→        The old code PREFERRING trade_mode=0 was fatal — it selected
+   214→        DISABLED symbols over FULL ones. Now prefers HIGHER trade_mode.
+   215→        """
+   216→        avail = getattr(self, "_available_symbols", {}) or {}
+   217→        base = _mt5_symbol(qna_symbol)
+   218→        bare = base.split(".")[0] if "." in base else base
+   219→        candidates = [qna_symbol, qna_symbol.replace("-", ""), base, bare]
+   220→        # suffix probes derived from what this terminal actually hosts
+   221→        suffixes = set()
+   222→        for name, _tm in avail.values():
+   223→            if "." in name:
+   224→                suffixes.add("." + name.rsplit(".", 1)[1])
+   225→        for suf in sorted(suffixes):
+   226→            candidates.append(bare + suf)
+   227→
+   228→        # Collect all hits — prefer HIGHER trade_mode (4=FULL > 0=DISABLED)
+   229→        best_tradeable = None  # best with trade_mode >= 3 (close/full)
+   230→        best_any = None        # any trade_mode > 0
+   231→        for cand in candidates:
+   232→            hit = avail.get(cand.lower())
+   233→            if hit is None:
+   234→                continue
+   235→            name, trade_mode = hit
+   236→            if trade_mode == 0:
+   237→                continue  # skip DISABLED symbols entirely
+   238→            if trade_mode >= 3 and best_tradeable is None:
+   239→                best_tradeable = name
+   240→            if best_any is None:
+   241→                best_any = name
+   242→        result = best_tradeable or best_any or base
+   243→        return result
+   244→
+   245→    def symbol_info(self, qna_symbol: str) -> Optional[object]:
+   246→        """Return the raw ``mt5.SymbolInfo`` for a resolved QNA symbol."""
+   247→        broker_name = self.resolve_symbol(qna_symbol)
+   248→        if broker_name is None:
+   249→            return None
+   250→        return self._mt5.symbol_info(broker_name) if self._mt5 else None
+   251→
+   252→    def symbol_info_tick(
+   253→        self, qna_symbol: str
+   254→    ) -> Optional[Tuple[float, float, float, float]]:
+   255→        """Return ``(bid, ask, last, volume)`` for a resolved QNA symbol.
+   256→
+   257→        Returns ``None`` when the symbol cannot be resolved (fail-closed).
+   258→        """
+   259→        broker_name = self.resolve_symbol(qna_symbol)
+   260→        if broker_name is None or self._mt5 is None:
+   261→            return None
+   262→        tick = self._mt5.symbol_info_tick(broker_name)
+   263→        if tick is None:
+   264→            return None
+   265→        return (tick.bid, tick.ask, tick.last, tick.volume)
+   266→
+   267→    @staticmethod
+   268→    def _clamp_volume(quantity: float, symbol_info) -> float:
+   269→        """Clamp order quantity to broker volume_min/max/step limits.
+   270→
+   271→        Args:
+   272→            quantity: Raw order quantity.
+   273→            symbol_info: MT5 symbol_info object (may be None).
+   274→
+   275→        Returns:
+   276→            Clamped volume respecting broker limits.
+   277→        """
+   278→        if not symbol_info:
+   279→            return quantity
+   280→        vol_step = getattr(symbol_info, "volume_step", 0.01) or 0.01
+   281→        vol_min = getattr(symbol_info, "volume_min", 0.01) or 0.01
+   282→        vol_max = getattr(symbol_info, "volume_max", 100.0) or 100.0
+   283→        clamped = max(vol_min, min(quantity, vol_max))
+   284→        clamped = round(round(clamped / vol_step) * vol_step, 8)
+   285→        if clamped < vol_min:
+   286→            raise RuntimeError(f"volume {quantity} below broker min {vol_min}")
+   287→        return clamped
+   288→
+   289→    def _live_account_identity(self) -> tuple[int, str, AccountType] | None:
+   290→        """Read one coherent identity for the session THIS order would reach.
+   291→
+   292→        Login, server, and trade mode must come from the same MT5 snapshot. A
+   293→        cached DEMO type paired with a newly switched terminal session could
+   294→        otherwise authorize an account other than the one the broker was bound
+   295→        to at connect time. If MT5 cannot provide the snapshot, the caller must
+   296→        refuse the order rather than reuse cached identity.
+   297→        """
+   298→        try:
+   299→            info = self._mt5.account_info() if self._mt5 is not None else None
+   300→        except Exception:  # noqa: BLE001 - a terminal that cannot answer is UNKNOWN
+   301→            info = None
+   302→        if info is None:
+   303→            return None
+   304→
+   305→        login = getattr(info, "login", None)
+   306→        server = getattr(info, "server", None)
+   307→        if isinstance(login, bool) or not isinstance(login, int) or login <= 0:
+   308→            return None
+   309→        if not isinstance(server, str) or not server.strip():
+   310→            return None
+   311→        return login, server.strip(), account_type_from_info(info)
+   312→
+   313→    def _live_account_type(self) -> AccountType:
+   314→        """Return the current type, or UNKNOWN if the terminal cannot answer."""
+   315→        identity = self._live_account_identity()
+   316→        return identity[2] if identity is not None else AccountType.UNKNOWN
+   317→
+   318→    def place_order(self, order: Order) -> str:
+   319→        if not self.connected:
+   320→            raise RuntimeError("not connected")
+   321→
+   322→        # LAST GATE before order_send. builder.py already filters discovered
+   323→        # accounts, but a broker can be constructed directly by any caller, and
+   324→        # `connect()` adopts whatever account the terminal happens to be logged
+   325→        # into — including the funded Elite account, which is analysis-only.
+   326→        # Re-checking here means a future path that skips the builder still
+   327→        # cannot trade it. There is no legitimate reason for this check to be
+   328→        # reachable with a refusal on a correctly configured account.
+   329→        from quant_nanggroe.engine.execution.account_policy import evaluate_account
+   330→        # Read login, server, and trade mode from one live-session snapshot.
+   331→        # The terminal can be switched after connect; combining cached login /
+   332→        # server with a fresh DEMO type would spend one account's verdict on
+   333→        # another account's order.
+   334→        _identity = self._live_account_identity()
+   335→        if _identity is None:
+   336→            raise RuntimeError(
+   337→                "ACCOUNT_IDENTITY_UNAVAILABLE: MT5 did not provide a complete "
+   338→                "login/server/trade_mode snapshot; order refused"
+   339→            )
+   340→        _live_login, _live_server, _acct_type = _identity
+   341→        _bound_login = getattr(self, "login", None)
+   342→        _bound_server = getattr(self, "server", None)
+   343→        if (
+   344→            isinstance(_bound_login, bool)
+   345→            or not isinstance(_bound_login, int)
+   346→            or not isinstance(_bound_server, str)
+   347→            or not _bound_server.strip()
+   348→            or _live_login != _bound_login
+   349→            or _live_server.casefold() != _bound_server.strip().casefold()
+   350→        ):
+   351→            raise RuntimeError(
+   352→                "ACCOUNT_IDENTITY_CHANGED: MT5 session no longer matches the "
+   353→                f"connected broker (bound login={_bound_login!r} "
+   354→                f"server={_bound_server!r}; live login={_live_login} "
+   355→                f"server={_live_server!r}); reconnect before ordering"
+   356→            )
+   357→        _acct = evaluate_account(_live_login, _live_server, _acct_type)
+   358→        if not _acct.may_trade:
+   359→            raise RuntimeError(
+   360→                f"ACCOUNT POLICY REFUSAL: order blocked on login={_live_login} "
+   361→                f"server={_live_server!r} account_type={_acct_type.value} — "
+   362→                f"{_acct.reason}"
+   363→            )
+   364→
+   365→        sym = self.resolve_symbol(order.symbol)
+   366→        avail_entry = (getattr(self, "_available_symbols", {}) or {}).get(sym.lower())
+   367→        tm = avail_entry[1] if avail_entry and isinstance(avail_entry, tuple) else "?"
+   368→        import logging as _log
+   369→        _log.getLogger(__name__).info(
+   370→            "place_order: %s -> resolved=%s (trade_mode=%s, available=%d)",
+   371→            order.symbol, sym, tm, len(getattr(self, "_available_symbols", {})),
+   372→        )
+   373→        if not self._mt5.symbol_select(sym, True):
+   374→            raise RuntimeError(f"MT5 symbol unavailable: {sym}")
+   375→
+   376→        # R5 hotfix (F2): engine OrderSide is an enum ("BUY"/"SELL" uppercase)
+   377→        # while connector Orders carry plain "buy"/"sell". Comparing the enum
+   378→        # against the lowercase literal was always False → EVERY order went
+   379→        # out as ORDER_TYPE_SELL. Normalize via .value first.
+   380→        side_str = getattr(order.side, "value", order.side)
+   381→        side_str = str(side_str).strip().lower()
+   382→        if side_str not in ("buy", "sell"):
+   383→            raise RuntimeError(f"invalid order side: {order.side!r}")
+   384→        is_buy = side_str == "buy"
+   385→
+   386→        # v8.0.12 FIX: filling_mode is a BITMASK, not an enum index.
+   387→        # SYMBOL_FILLING_FOK=1, SYMBOL_FILLING_IOC=2 (MT5 docs).
+   388→        # ORDER_FILLING_FOK=0, ORDER_FILLING_IOC=1, ORDER_FILLING_RETURN=2.
+   389→        # The old code treated bitmask 1 as enum IOC — ALWAYS WRONG.
+   390→        # ValetaxIntl-Live2 .vx symbols: filling_mode=1 (FOK only) →
+   391→        # required ORDER_FILLING_FOK(0), not ORDER_FILLING_IOC(1).
+   392→        _sym_info = self._mt5.symbol_info(sym)
+   393→        _raw_vol = self._clamp_volume(float(order.quantity), _sym_info)
+   394→        _filling = self._mt5.ORDER_FILLING_FOK
+   395→        if _sym_info:
+   396→            fm = getattr(_sym_info, "filling_mode", 0)
+   397→            if fm & 2:   # IOC bit set
+   398→                _filling = self._mt5.ORDER_FILLING_IOC
+   399→            elif fm & 1:  # FOK bit set
+   400→                _filling = self._mt5.ORDER_FILLING_FOK
+   401→            else:         # unknown — safe fallback
+   402→                _filling = self._mt5.ORDER_FILLING_RETURN
+   403→
+   404→        # Attribution must come from the ORDER, not from the connector's
+   405→        # constructor default. `self.magic` is 888888 unless builder.py
+   406→        # overrides it, and 888888 is registry-assigned to "ensemble" — so
+   407→        # every live order was written to the journal as an ensemble trade.
+   408→        # Measured: 706 of 723 journal rows carry it. magic_registry is the
+   409→        # single source of truth and returns a stable per-strategy value for
+   410→        # every name, including unregistered ones, so derive it here.
+   411→        strat = order.strategy if hasattr(order, "strategy") else None
+   412→        if strat is None and hasattr(order, "metadata") and isinstance(order.metadata, dict):
+   413→            strat = (
+   414→                order.metadata.get("strategy_name")
+   415→                or order.metadata.get("strategy")
+   416→                or None
+   417→            )
+   418→        # An order with no strategy must not inherit the 888888 default, which
+   419→        # the registry assigns to "ensemble" — that is a false attribution, not
+   420→        # a neutral one. Fall back to the constructor's magic only when the
+   421→        # caller deliberately set a non-default one; otherwise record the
+   422→        # origin as genuinely unknown.
+   423→        if strat:
+   424→            _magic = magic_for_strategy(strat)
+   425→        elif self.magic != _DEFAULT_MAGIC:
+   426→            _magic = self.magic
+   427→        else:
+   428→            _magic = UNKNOWN_MAGIC
+   429→
+   430→        req = {
+   431→            "action": self._mt5.TRADE_ACTION_DEAL,
+   432→            "symbol": sym,
+   433→            "volume": _raw_vol,
+   434→            "type": self._mt5.ORDER_TYPE_BUY if is_buy else self._mt5.ORDER_TYPE_SELL,
+   435→            "deviation": 20,
+   436→            "magic": _magic,
+   437→            "type_filling": _filling,
+   438→            "type_time": self._mt5.ORDER_TIME_GTC,
+   439→        }
+   440→        # Comment is a human-readable echo only; the magic above is what the
+   441→        # journal keys on. An unattributed order must not claim a strategy.
+   442→        req["comment"] = (str(strat)[:31] if strat else "")
+   443→        if order.stop_loss is not None:
+   444→            req["sl"] = float(order.stop_loss)
+   445→        if order.take_profit is not None:
+   446→            req["tp"] = float(order.take_profit)
+   447→
+   448→        # Fail-closed edge gate: no validated OOS evidence => no new position.
+   449→        from quant_nanggroe.engine.risk.trading_permission import (
+   450→            enforce_trading_permission,
+   451→        )
+   452→        # A close, a stop attach, or a stop tighten must never be refused: the
+   453→        # edge gate governs OPENING new risk only. `order.strategy` resolves
+   454→        # from the metadata dict the adapter now forwards.
+   455→        meta = order.metadata if isinstance(order.metadata, dict) else {}
+   456→        enforce_trading_permission(
+   457→            order.strategy or strat,
+   458→            risk_reducing=bool(meta.get("reduce_only")),
+   459→            account_type=_acct_type,
+   460→        )
+   461→
+   462→        # Refusals are classified before anything is retried. The retry
+   463→        # decision belongs to the error class, not to a hand-maintained tuple
+   464→        # of "probably transient" numbers: a TIMING refusal (market closed)
+   465→        # is worth resubmitting and a HARD denial (trade disabled) is not,
+   466→        # and only the class knows which is which.
+   467→        #
+   468→        # 10017 "Trade disabled" is not transient in any sense. The account or
+   469→        # terminal cannot trade; resubmitting burns broker quota, leaves no
+   470→        # trail for the operator, and can trip the circuit breaker on a
+   471→        # condition that no amount of cooling down will fix. It breaks out on
+   472→        # the first attempt and propagates as MT5TradeRefused so the caller
+   473→        # can see the class rather than a bare retcode inside a message.
+   474→        max_retries = 2
+   475→        last_error = None
+   476→        for attempt in range(max_retries):
+   477→            # Refresh tick price on each attempt (requote = stale price)
+   478→            tick = self._mt5.symbol_info_tick(sym)
+   479→            if tick is None:
+   480→                raise RuntimeError(f"no tick for {sym}")
+   481→            req["price"] = tick.ask if is_buy else tick.bid
+   482→
+   483→            # Re-read immediately before each send attempt. The terminal is a
+   484→            # process-global session and may have changed while symbol, price,
+   485→            # and policy checks were running. Any change requires reconnecting
+   486→            # so this broker's bound identity and the order target stay aligned.
+   487→            _send_identity = self._live_account_identity()
+   488→            if _send_identity is None or _send_identity != _identity:
+   489→                raise RuntimeError(
+   490→                    "ACCOUNT_IDENTITY_CHANGED: MT5 identity changed or became "
+   491→                    "unreadable immediately before order_send; order refused"
+   492→                )
+   493→
+   494→            res = self._mt5.order_send(req)
+   495→            if res.retcode == self._mt5.TRADE_RETCODE_DONE:
+   496→                return str(res.order)
+   497→
+   498→            last_error = res
+   499→            refusal = refusal_from_result(res)
+   500→            if refusal.retryable and attempt < max_retries - 1:
+   501→                import time as _t
+   502→                _t.sleep(1.0 * (attempt + 1))
+   503→                continue
+   504→            raise refusal_from_result(res, "MT5 order refused.")
+   505→
+   506→        # Unreachable in practice: the loop either returns, or raises. Kept as
+   507→        # a hard stop so a subclassed _mt5 that reports a falsy result cannot
+   508→        # fall out of the loop and return an unbound order id.
+   509→        raise MT5TradeRefused(
+   510→            classify_retcode(None, None), "MT5 order refused without a result."
+   511→        )
+   512→
+   513→    def get_positions(self) -> List[Position]:
+   514→        if not self.connected:  # ponytail: fail-closed, consistent with get_balance/place_order
+   515→            raise RuntimeError("not connected")
+   516→        out = []
+   517→        for p in self._mt5.positions_get() or []:
+   518→            out.append(Position(
+   519→                symbol=p.symbol, quantity=p.volume, entry_price=p.price_open,
+   520→                current_price=p.price_current, pnl=p.profit, broker=BrokerType.MT5.value))
+   521→        return out
+   522→
+   523→    def get_balance(self) -> float:
+   524→        if not self.connected:  # ponytail: fail-closed, consistent with get_balance/place_order
+   525→            raise RuntimeError("not connected")
+   526→        acc = self._mt5.account_info()
+   527→        return float(acc.balance) if acc else 0.0
+   528→
+   529→    def history_deals_get(self, from_dt, to_dt):
+   530→        """P0 fix: expose MT5 realized-deal history so RiskManager can read REAL
+   531→        daily/weekly P&L (closes the phantom-veto hole). Returns list of deals
+   532→        with `.profit` attribute.
+   533→
+   534→        R6 hotfix (F3): a read FAILURE must RAISE, not return []. The old
+   535→        swallow made a transient MT5 IPC error indistinguishable from "no
+   536→        deals" — RiskManager then overwrote a real -4% day with 0.00 and the
+   537→        constitutional loss vetoes went blind. Fail-closed at the data layer.
+   538→        """
+   539→        if not self.connected or self._mt5 is None:
+   540→            raise RuntimeError("history_deals_get: broker not connected")
+   541→        deals = self._mt5.history_deals_get(from_dt, to_dt)
+   542→        return list(deals) if deals else []
+   543→
+   544→    def get_rates(self, symbol: str, timeframe: int = None, count: int = 200):
+   545→        """Fetch OHLCV bars via the broker's own MT5 handle.
+   546→
+   547→        Routes through self._mt5 (the session the broker initialized) to avoid
+   548→        the 'copy_rates_from_pos returned exception set' C-API corruption that
+   549→        happens when the cycle imports MetaTrader5 as a second bare module and
+   550→        calls copy_rates after the broker already initialized the terminal.
+   551→        Resolves symbol through resolve_symbol() to handle broker suffixes
+   552→        (.vx, .vxc, .m, etc.) automatically.
+   553→        Returns a list of rate tuples or empty list on failure.
+   554→        """
+   555→        if not self.connected or self._mt5 is None:
+   556→            return []
+   557→        tf = timeframe if timeframe is not None else self._mt5.TIMEFRAME_M15
+   558→        resolved = self.resolve_symbol(symbol)
+   559→        try:
+   560→            raw = self._mt5.copy_rates_from_pos(resolved, tf, 0, count)
+   561→            if raw is None:
+   562→                return []
+   563→            # Return numpy structured array directly — list() destroys dtype
+   564→            # names needed by autonomous._fetch_data for DataFrame construction.
+   565→            import numpy as _np
+   566→            return _np.asarray(raw)
+   567→        except Exception:
+   568→            return []
+   569→
+   570→    def get_equity(self) -> float:
+   571→        """P0 fix: real equity (not balance) for risk/MTM calculations."""
+   572→        if not self.connected:
+   573→            raise RuntimeError("not connected")
+   574→        acc = self._mt5.account_info()
+   575→        return float(acc.equity) if acc else 0.0
+   576→
+   577→    def disconnect(self):
+   578→        if self._mt5:
+   579→            self._mt5.shutdown()
+   580→        self.connected = False
+   581→
+   582→

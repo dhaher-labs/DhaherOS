@@ -1,0 +1,9 @@
+{
+  "name": "yao-hub",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Yao Agents hub - self-hosted multi-agent platform (engine 1.0.0 + bundle 1.7.3), port 5099. Auto-restart loop (engine is a Go binary; no JS hot-reload applicable).",
+  "scripts": {
+    "dev": "cd /home/z/yao/app-root/app && while true; do /home/z/yao/bin/yao start; code=$?; echo \"[yao-hub] engine exited code=$code, restarting in 3s\"; sleep 3; done"
+  }
+}

@@ -1,0 +1,1170 @@
+     1→     1→"""MT5 -> Journal Sync - closes the feedback loop."""
+     2→     2→from __future__ import annotations
+     3→     3→
+     4→     4→import logging
+     5→     5→import sqlite3
+     6→     6→import time
+     7→     7→from datetime import datetime, timedelta, timezone
+     8→     8→from pathlib import Path
+     9→     9→from typing import Any, Dict, Optional
+    10→    10→
+    11→    11→logger = logging.getLogger("QNA.JournalSync")
+    12→    12→_JOURNAL_DB = Path(__file__).resolve().parents[1] / "data" / "qna_trade_journal.db"
+    13→    13→# Public canonical handle. Five modules used to re-derive this path
+    14→    14→# independently and two of them derived the repo-root `data/` copy, which holds
+    15→    15→# a stale 0-row journal. Import this instead of recomputing it.
+    16→    16→JOURNAL_DB = _JOURNAL_DB
+    17→    17→# An exit the broker never reported. Stored with pnl IS NULL and counted
+    18→    18→# separately by every aggregate: a measured 0.0 and an unobserved exit are
+    19→    19→# different facts and must never render as the same number.
+    20→    20→OUTCOME_UNRESOLVED = "unresolved"
+    21→    21→OUTCOME_WIN = "win"
+    22→    22→OUTCOME_LOSS = "loss"
+    23→    23→OUTCOME_BREAKEVEN = "breakeven"
+    24→    24→OUTCOME_OPEN = "open"
+    25→    25→# Outcomes whose pnl is a real observation of the exit. Anything else is
+    26→    26→# excluded from P&L statistics and reported as an unmeasured exit.
+    27→    27→MEASURED_OUTCOMES = (OUTCOME_WIN, OUTCOME_LOSS, OUTCOME_BREAKEVEN)
+    28→    28→_LAST_SYNC_KEY = "last_sync_ts"
+    29→    29→_DEAL_TYPE_BUY = 0
+    30→    30→_DEAL_ENTRY_IN = 0
+    31→    31→_DEAL_ENTRY_OUT = 1
+    32→    32→_DEAL_ENTRY_INOUT = 2
+    33→    33→_DEAL_ENTRY_OUT_BY = 3
+    34→    34→
+    35→    35→# Reverse lookup comes from the canonical registry so a magic stamped at send
+    36→    36→# time and a magic read back at sync time can never disagree. The fixed
+    37→    37→# entries below are the producers that predate the registry and are already
+    38→    38→# present in the journal; derived magics are added lazily by
+    39→    39→# magic_registry.strategy_for_magic.
+    40→    40→import re
+    41→    41→
+    42→    42→from quant_nanggroe.engine.evolution.signal_trade_linkage import (  # noqa: E402
+    43→    43→    DEFAULT_CLOCK_OFFSET,
+    44→    44→    DEFAULT_FILL_WINDOW,
+    45→    45→    DEFAULT_PAST_TOLERANCE,
+    46→    46→    linkage_report,
+    47→    47→    open_time_in_utc,
+    48→    48→    plan_links,
+    49→    49→)
+    50→    50→from quant_nanggroe.engine.magic_registry import (  # noqa: E402
+    51→    51→    UNKNOWN_MAGIC,
+    52→    52→    magic_for_strategy,
+    53→    53→    strategy_for_magic,
+    54→    54→)
+    55→    55→from quant_nanggroe.engine.symbol_meta import (  # noqa: E402
+    56→    56→    DEFAULT_TICKS,
+    57→    57→    _base_symbol,
+    58→    58→    price_tolerance_for,
+    59→    59→    symbols_compatible,
+    60→    60→    tick_size_for,
+    61→    61→)
+    62→    62→
+    63→    63→_KNOWN = [
+    64→    64→    "aroon", "smc", "ensemble", "amdx", "kaufman", "mean_rev",
+    65→    65→    "multi_timeframe", "trend_follow", "momentum", "scalp",
+    66→    66→    "day", "swing", "trailing_stop", "ict", "algebra",
+    67→    67→    "hedge_fund_v3", "hedge_fund_multipair", "exchange_mt5_broker",
+    68→    68→]
+    69→    69→
+    70→    70→# The legacy default magic. 706 of 723 journal rows carry it, so it says
+    71→    71→# "this deal was not tagged" rather than "this deal was ensemble". Resolving it
+    72→    72→# to a strategy name manufactured attribution out of an absent signal.
+    73→    73→_LEGACY_DEFAULT_MAGIC = 888888
+    74→    74→
+    75→    75→# ── The evidence predicate for "this exit was actually observed" ────────────
+    76→    76→#
+    77→    77→# ONE definition, used by the migration, the sync summary and the stats query,
+    78→    78→# so the three can never disagree about which rows are unmeasured. They did:
+    79→    79→# the sync path counted `pnl IS NOT NULL` (722) while the stats path counted the
+    80→    80→# evidence (358), and a comment at the stats site asserted they never could.
+    81→    81→#
+    82→    82→# `exit_price` is the discriminator, not `pnl`. A real exit price with a
+    83→    83→# MEASURED 0.0 is a genuine breakeven and must be preserved -- collapsing that
+    84→    84→# would destroy real information to fix a bookkeeping problem. A zero/zero row
+    85→    85→# is an exit the broker never reported, stored as a fabricated zero.
+    86→    86→_UNMEASURED_EXIT_SQL = (
+    87→    87→    "(pnl IS NULL OR pnl = 0.0) AND (exit_price IS NULL OR exit_price = 0.0)"
+    88→    88→)
+    89→    89→
+    90→    90→# The complement: an exit we actually witnessed. The positive exit price is
+    91→    91→# what makes a zero PnL a breakeven rather than an absence.
+    92→    92→_MEASURED_EXIT_SQL = "NOT " + _UNMEASURED_EXIT_SQL
+    93→    93→
+    94→    94→# Word-boundary match, not substring. The previous `if k in c` matched 'day'
+    95→    95→# inside 'intraday', which was the sole source of the one-row 'day' bucket, and
+    96→    96→# would map 'ict' out of 'strict' or 'predict'.
+    97→    97→_KNOWN_RE = re.compile(
+    98→    98→    r"(?<![a-z0-9])(" + "|".join(sorted(map(re.escape, _KNOWN), key=len, reverse=True)) + r")(?![a-z0-9])"
+    99→    99→)
+   100→   100→
+   101→   101→def _get_db() -> Path:
+   102→   102→    p = _JOURNAL_DB
+   103→   103→    p.parent.mkdir(parents=True, exist_ok=True)
+   104→   104→    return p
+   105→   105→
+   106→   106→
+   107→   107→def read_trades(
+   108→   108→    limit: int = 50,
+   109→   109→    symbol: str | None = None,
+   110→   110→    strategy: str | None = None,
+   111→   111→    closed_only: bool = True,
+   112→   112→    measured_only: bool = False,
+   113→   113→) -> list[dict[str, Any]]:
+   114→   114→    """Read trades from the single canonical journal database.
+   115→   115→
+   116→   116→    The trade journal used to be readable from three different locations
+   117→   117→    (`quant_nanggroe/data/`, repo-root `data/`, and `paper_state/trades.json`),
+   118→   118→    and two of those disagreed by hundreds of rows. Everything that reports
+   119→   119→    P&L must come through here so the dashboard and the risk engine cannot
+   120→   120→    show different trade histories on the same screen.
+   121→   121→
+   122→   122→    Raises sqlite3.Error on an unreadable journal rather than returning []:
+   123→   123→    an empty list is indistinguishable from "no trades yet", which is exactly
+   124→   124→    the failure this function exists to stop.
+   125→   125→    """
+   126→   126→    db = _get_db()
+   127→   127→    if not db.exists():
+   128→   128→        return []
+   129→   129→    clauses: list[str] = []
+   130→   130→    params: list[Any] = []
+   131→   131→    if closed_only:
+   132→   132→        clauses.append("close_time IS NOT NULL")
+   133→   133→    if measured_only:
+   134→   134→        # Rows whose exit was never observed. Aggregating over them is the
+   135→   135→        # defect this schema change exists to stop; listing them is fine,
+   136→   136→        # which is why this is opt-in rather than the default.
+   137→   137→        clauses.append("pnl IS NOT NULL")
+   138→   138→    if symbol:
+   139→   139→        clauses.append("symbol = ?")
+   140→   140→        params.append(symbol)
+   141→   141→    if strategy:
+   142→   142→        clauses.append("strategy = ?")
+   143→   143→        params.append(strategy)
+   144→   144→    sql = "SELECT * FROM trades"
+   145→   145→    if clauses:
+   146→   146→        sql += " WHERE " + " AND ".join(clauses)
+   147→   147→    sql += " ORDER BY COALESCE(close_time, open_time) DESC LIMIT ?"
+   148→   148→    params.append(int(limit))
+   149→   149→
+   150→   150→    con = sqlite3.connect(str(db))
+   151→   151→    try:
+   152→   152→        con.row_factory = sqlite3.Row
+   153→   153→        rows = con.execute(sql, params).fetchall()
+   154→   154→    finally:
+   155→   155→        con.close()
+   156→   156→    return [dict(r) for r in rows]
+   157→   157→
+   158→   158→
+   159→   159→def journal_trade_sum() -> float:
+   160→   160→    """Realised P&L recorded in the journal, or 0.0 when there is no journal.
+   161→   161→
+   162→   162→    Used as a floor for account value: a total that is lower than realised P&L
+   163→   163→    already booked is a reporting bug, not a losing account.
+   164→   164→    """
+   165→   165→    db = _get_db()
+   166→   166→    if not db.exists():
+   167→   167→        return 0.0
+   168→   168→    con = sqlite3.connect(str(db))
+   169→   169→    try:
+   170→   170→        row = con.execute("SELECT SUM(pnl) FROM trades").fetchone()
+   171→   171→    finally:
+   172→   172→        con.close()
+   173→   173→    return float(row[0] or 0.0) if row else 0.0
+   174→   174→
+   175→   175→
+   176→   176→def _ensure_schema(db_path):
+   177→   177→    con = sqlite3.connect(str(db_path))
+   178→   178→    con.execute(
+   179→   179→        "CREATE TABLE IF NOT EXISTS _sync_meta"
+   180→   180→        " (key TEXT PRIMARY KEY, value TEXT)")
+   181→   181→    con.execute("""
+   182→   182→        CREATE TABLE IF NOT EXISTS trades (
+   183→   183→            id INTEGER PRIMARY KEY AUTOINCREMENT,
+   184→   184→            ticket INTEGER UNIQUE,
+   185→   185→            strategy TEXT DEFAULT 'unknown',
+   186→   186→            symbol TEXT NOT NULL,
+   187→   187→            side TEXT DEFAULT 'buy',
+   188→   188→            entry REAL DEFAULT 0.0,
+   189→   189→            sl REAL,
+   190→   190→            tp REAL,
+   191→   191→            confidence REAL DEFAULT 0.0,
+   192→   192→            open_time INTEGER,
+   193→   193→            close_time INTEGER,
+   194→   194→            exit_price REAL,
+   195→   195→            -- NULL means "this exit was never observed", which is a
+   196→   196→            -- different fact from a measured 0.0. See OUTCOME_UNRESOLVED.
+   197→   197→            pnl REAL,
+   198→   198→            outcome TEXT DEFAULT 'unresolved',
+   199→   199→            comment TEXT DEFAULT '',
+   200→   200→            hypothesis TEXT DEFAULT '',
+   201→   201→            setup_ctx TEXT DEFAULT '',
+   202→   202→            close_reason TEXT DEFAULT '',
+   203→   203→            hit_type TEXT DEFAULT '',
+   204→   204→            market_ctx TEXT DEFAULT '',
+   205→   205→            tf_category TEXT DEFAULT 'intraday',
+   206→   206→            -- The INSERT at sync time writes `magic`, so a journal created by
+   207→   207→            -- this DDL must have the column. The real journal carries it via
+   208→   208→            -- an ALTER added after the table was first created; without it
+   209→   209→            -- here every first sync into a fresh journal raised
+   210→   210→            -- "table trades has no column named magic" and wrote nothing.
+   211→   211→            magic INTEGER DEFAULT 888888
+   212→   212→        )
+   213→   213→    """)
+   214→   214→    con.execute("CREATE INDEX IF NOT EXISTS idx_trades_ticket ON trades(ticket)")
+   215→   215→    con.execute("CREATE INDEX IF NOT EXISTS idx_trades_symbol ON trades(symbol)")
+   216→   216→    con.execute("CREATE INDEX IF NOT EXISTS idx_trades_strategy ON trades(strategy)")
+   217→   217→    con.execute("CREATE INDEX IF NOT EXISTS idx_trades_open_time ON trades(open_time)")
+   218→   218→    # Signal context: stores sl/tp/confidence from pipeline, linked to deals via ticket
+   219→   219→    con.execute("""
+   220→   220→        CREATE TABLE IF NOT EXISTS signal_context (
+   221→   221→            id INTEGER PRIMARY KEY AUTOINCREMENT,
+   222→   222→            symbol TEXT NOT NULL,
+   223→   223→            strategy TEXT DEFAULT 'unknown',
+   224→   224→            entry_price REAL DEFAULT 0.0,
+   225→   225→            sl REAL DEFAULT 0.0,
+   226→   226→            tp REAL DEFAULT 0.0,
+   227→   227→            confidence REAL DEFAULT 0.0,
+   228→   228→            atr REAL DEFAULT 0.0,
+   229→   229→            lot_size REAL DEFAULT 0.01,
+   230→   230→            timestamp TEXT NOT NULL,
+   231→   231→            ticket INTEGER,
+   232→   232→            filled INTEGER DEFAULT 0,
+   233→   233→            pnl REAL DEFAULT 0.0,
+   234→   234→            outcome TEXT DEFAULT '',
+   235→   235→            hit_type TEXT DEFAULT '',
+   236→   236→            magic INTEGER DEFAULT 0
+   237→   237→        )
+   238→   238→    """)
+   239→   239→    con.execute("CREATE INDEX IF NOT EXISTS idx_sigctx_symbol ON signal_context(symbol)")
+   240→   240→    con.execute("CREATE INDEX IF NOT EXISTS idx_sigctx_ticket ON signal_context(ticket)")
+   241→   241→    con.execute("CREATE INDEX IF NOT EXISTS idx_sigctx_timestamp ON signal_context(timestamp)")
+   242→   242→    # Idempotent and row-preserving: existing rows keep their ticket, entry
+   243→   243→    # and timestamps. Only pnl/outcome of never-observed exits change.
+   244→   244→    migrated = migrate_unresolved_exits(con)
+   245→   245→    if migrated["reclassified"]:
+   246→   246→        logger.warning(
+   247→   247→            "Journal migration: %d of %d exits were never measured "
+   248→   248→            "(pnl 0.0, no exit price) and are now 'unresolved' with NULL pnl",
+   249→   249→            migrated["reclassified"], migrated["scanned"],
+   250→   250→        )
+   251→   251→    con.commit()
+   252→   252→    con.close()
+   253→   253→
+   254→   254→
+   255→   255→def _trade_columns(con) -> set[str]:
+   256→   256→    return {r[1] for r in con.execute("PRAGMA table_info(trades)")}
+   257→   257→
+   258→   258→
+   259→   259→def migrate_unresolved_exits(con) -> Dict[str, int]:
+   260→   260→    """Re-file exits the broker never observed as `unresolved` with NULL pnl.
+   261→   261→
+   262→   262→    Before this, a position whose close deal MT5 no longer reported was
+   263→   263→    written with `exit_price=0.0, pnl=0.0`, and `_classify_outcome(0.0)`
+   264→   264→    filed it as `loss`. That is an unmeasured exit stored as a measured
+   265→   265→    zero-P&L loss: it drags the win rate down, dilutes expectancy, and is
+   266→   266→    arithmetically invisible to the profit factor (a 0.0 adds 0.0 to both
+   267→   267→    gross legs). The defect is in the counts, not the ratio.
+   268→   268→
+   269→   269→    A row is only unmeasured when the evidence is unanimous:
+   270→   270→
+   271→   271→      * `pnl IS NULL` or `pnl = 0.0`, AND
+   272→   272→      * `exit_price IS NULL` or `exit_price = 0.0`, AND
+   273→   273→      * it is not a live open position.
+   274→   274→
+   275→   275→    A row with a real exit price and a real non-zero pnl keeps its outcome.
+   276→   276→    A row with a real exit price and a MEASURED `pnl = 0.0` is a genuine
+   277→   277→    breakeven and is deliberately left alone -- `pnl = 0.0` alone is not
+   278→   278→    enough evidence, so the exit price is the discriminator.
+   279→   279→
+   280→   280→    Idempotent: rows already `unresolved` match nothing on a second run.
+   281→   281→    """
+   282→   282→    cols = _trade_columns(con)
+   283→   283→    if not {"pnl", "exit_price", "outcome"} <= cols:
+   284→   284→        return {"scanned": 0, "reclassified": 0, "unresolved": 0}
+   285→   285→
+   286→   286→    # `is_open` distinguishes a still-live position (outcome='open', which
+   287→   287→    # legitimately has no exit yet) from a position that was declared closed
+   288→   288→    # with an exit the broker never priced.
+   289→   289→    is_open = "AND COALESCE(outcome, '') != 'open'" if "outcome" in cols else ""
+   290→   290→    # A row with close_time IS NULL never produced a close deal at all. That
+   291→   291→    # is the same unmeasured fact as a vanished position -- the writer filed
+   292→   292→    # both as a fabricated zero -- so both migrate together. Only an explicit
+   293→   293→    # `outcome='open'` marks a position the writer knows is still live, and
+   294→   294→    # only already-`unresolved` rows are excluded, so `rowcount` means "rows
+   295→   295→    # this run actually changed" rather than re-reporting the same rows on
+   296→   296→    # every sync forever.
+   297→   297→    unresolved_pred = (
+   298→   298→        "(pnl IS NULL OR pnl = 0.0)"
+   299→   299→        " AND (exit_price IS NULL OR exit_price = 0.0)"
+   300→   300→        + is_open
+   301→   301→        + " AND COALESCE(outcome, '') != '"
+   302→   302→        + OUTCOME_UNRESOLVED + "'"
+   303→   303→    )
+   304→   304→
+   305→   305→    scanned = int(con.execute(
+   306→   306→        "SELECT COUNT(*) FROM trades").fetchone()[0])
+   307→   307→    # Preserve the close timestamp: the position DID close in the broker's
+   308→   308→    # book, we simply never saw the fill. Clearing close_time would hide the
+   309→   309→    # row from every "closed trades" query and lose that fact too.
+   310→   310→    cur = con.execute(
+   311→   311→        "UPDATE trades SET outcome=?, pnl=NULL WHERE " + unresolved_pred,
+   312→   312→        (OUTCOME_UNRESOLVED,),
+   313→   313→    )
+   314→   314→    con.commit()
+   315→   315→    resolved = int(con.execute(
+   316→   316→        "SELECT COUNT(*) FROM trades WHERE outcome = ?", (OUTCOME_UNRESOLVED,)
+   317→   317→    ).fetchone()[0])
+   318→   318→    return {"scanned": scanned, "reclassified": cur.rowcount,
+   319→   319→            "unresolved": resolved}
+   320→   320→
+   321→   321→
+   322→   322→def record_signal_context(symbol: str, strategy: str, entry_price: float,
+   323→   323→                          sl: float, tp: float, confidence: float,
+   324→   324→                          atr: float = 0.0, lot_size: float = 0.01, magic: int = 0) -> None:
+   325→   325→    """Record signal context (sl/tp/confidence) for later linking to MT5 deals."""
+   326→   326→    # Non-empty strategy guarantee — same "ensemble" fallback convention as
+   327→   327→    # autonomous.py trigger_strategy default.
+   328→   328→    strategy = (strategy.strip() if isinstance(strategy, str) else "") or "ensemble"
+   329→   329→    try:
+   330→   330→        con = sqlite3.connect(str(_get_db()))
+   331→   331→        con.execute(
+   332→   332→            """INSERT INTO signal_context
+   333→   333→               (symbol, strategy, entry_price, sl, tp, confidence, atr, lot_size, timestamp, magic)
+   334→   334→               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+   335→   335→            (_base_symbol(symbol), strategy, entry_price, sl, tp, confidence, atr, lot_size,
+   336→   336→             datetime.now(timezone.utc).isoformat(), magic))
+   337→   337→        con.commit()
+   338→   338→        con.close()
+   339→   339→    except Exception as exc:
+   340→   340→        logger.warning("record_signal_context failed: %s", exc)
+   341→   341→
+   342→   342→
+   343→   343→def link_signal_to_ticket(symbol: str, entry_price: float, ticket: int,
+   344→   344→                          tolerance: Optional[float] = None,
+   345→   345→                          ticks: Optional[float] = None,
+   346→   346→                          max_gap_seconds: Optional[float] = None,
+   347→   347→                          clock_offset_seconds: Optional[float] = None) -> bool:
+   348→   348→    """Link an unlinked signal_context to an MT5 deal ticket, or refuse to.
+   349→   349→
+   350→   350→    The send-time caller (``execution/manager.py:669``) passes the broker
+   351→   351→    ticket the instant a fill returns, which is the only exact attribution
+   352→   352→    path the codebase has. It is also the path the 9 good links in the
+   353→   353→    journal came through.
+   354→   354→
+   355→   355→    That path has three weaknesses, all repaired here:
+   356→   356→
+   357→   357→    1. The signal is recorded AFTER the order is sent
+   358→   358→       (``agentic/autonomous.py:1411`` runs execution, :1463 records the
+   359→   359→       signal). So a fresh fill has no signal row to match yet, and a
+   360→   360→       journal that has not yet synced has no trade row to match against.
+   361→   361→       This function therefore verifies a link and, when nothing has landed
+   362→   362→       yet, records the broker's own claim so the next sync can confirm it
+   363→   363→       against real rows instead of losing it.
+   364→   364→    2. It matched the RAW symbol string, so a bare ``EURUSD`` signal never
+   365→   365→       met the terminal's ``EURUSD.vx`` fill.
+   366→   366→    3. It took the newest unlinked signal inside the price band, with no
+   367→   367→       check that the signal came before the fill and no check that another
+   368→   368→       signal fit equally well. On the live journal that produced 2 wrong
+   369→   369→       links out of 11 -- including one that attributed a July trade to a
+   370→   370→       September signal 57 days later.
+   371→   371→
+   372→   372→    Every condition below is a necessary one. When any of them fails the
+   373→   373→    function returns False and the signal stays unlinked; it is never guessed.
+   374→   374→    """
+   375→   375→    if tolerance is None:
+   376→   376→        tolerance = price_tolerance_for(symbol, DEFAULT_TICKS if ticks is None else ticks)
+   377→   377→    if clock_offset_seconds is None:
+   378→   378→        clock_offset_seconds = DEFAULT_CLOCK_OFFSET.total_seconds()
+   379→   379→    if max_gap_seconds is None:
+   380→   380→        max_gap_seconds = DEFAULT_FILL_WINDOW.total_seconds()
+   381→   381→    try:
+   382→   382→        con = sqlite3.connect(str(_get_db()))
+   383→   383→        con.row_factory = sqlite3.Row
+   384→   384→        candidates = con.execute(
+   385→   385→            """SELECT id, symbol, timestamp FROM signal_context
+   386→   386→               WHERE ticket IS NULL AND entry_price IS NOT NULL
+   387→   387→                 AND ABS(entry_price - ?) < ?
+   388→   388→               ORDER BY timestamp ASC""",
+   389→   389→            (float(entry_price), float(tolerance))).fetchall()
+   390→   390→        compatible = [c for c in candidates
+   391→   391→                      if symbols_compatible(symbol, c["symbol"])]
+   392→   392→
+   393→   393→        # Fresh fill: the signal has not been recorded yet (or the journal
+   394→   394→        # has not synced yet). Nothing can be verified from the journal, so
+   395→   395→        # record what the broker asserted and let the next sync confirm it.
+   396→   396→        if not compatible:
+   397→   397→            return _stage_broker_claim(con, symbol, entry_price, int(ticket))
+   398→   398→
+   399→   399→        earliest = min(datetime.fromisoformat(c["timestamp"]).astimezone(timezone.utc)
+   400→   400→                       for c in compatible)
+   401→   401→        fill_at = _fill_time_hint(con, int(ticket))
+   402→   402→        if fill_at is not None:
+   403→   403→            opened = fill_at + timedelta(seconds=float(clock_offset_seconds))
+   404→   404→            if not (0.0 <= (opened - earliest).total_seconds() <= float(max_gap_seconds)):
+   405→   405→                logger.debug(
+   406→   406→                    "link_signal_to_ticket declined %s: fill at %s is outside the "
+   407→   407→                    "window after the earliest compatible signal at %s",
+   408→   408→                    ticket, opened.isoformat(), earliest.isoformat())
+   409→   409→                con.close()
+   410→   410→                return False
+   411→   411→
+   412→   412→        from quant_nanggroe.engine.evolution.signal_trade_linkage import (
+   413→   413→            apply_links,
+   414→   414→            plan_links,
+   415→   415→        )
+   416→   416→        links, _report = plan_links(
+   417→   417→            con, ticks=(float(tolerance) / tick_size_for(symbol))
+   418→   418→            if tick_size_for(symbol) else DEFAULT_TICKS,
+   419→   419→            offset=timedelta(seconds=clock_offset_seconds),
+   420→   420→        )
+   421→   421→        for link in links:
+   422→   422→            if link.ticket == int(ticket):
+   423→   423→                written = apply_links(con, [link])
+   424→   424→                con.commit()
+   425→   425→                con.close()
+   426→   426→                return bool(written)
+   427→   427→        con.close()
+   428→   428→    except Exception as exc:
+   429→   429→        logger.debug("link_signal_to_ticket(%s, %s, %s) declined: %s",
+   430→   430→                     symbol, entry_price, ticket, exc)
+   431→   431→    return False
+   432→   432→
+   433→   433→
+   434→   434→def _stage_broker_claim(con, symbol: str, entry_price: float,
+   435→   435→                        ticket: int) -> bool:
+   436→   436→    """Hold a broker-confirmed fill whose signal row has not landed yet.
+   437→   437→
+   438→   438→    Written to a separate claim table, never to ``signal_context.ticket``:
+   439→   439→    ``ticket`` means "this signal produced this fill" and nothing else, and
+   440→   440→    assigning it from the broker alone would assert a linkage no signal row
+   441→   441→    supports yet. :func:`confirm_staged_claims` promotes the claim once a
+   442→   442→    signal that genuinely fits appears, and leaves it staged otherwise.
+   443→   443→    """
+   444→   444→    try:
+   445→   445→        con.execute(
+   446→   446→            """CREATE TABLE IF NOT EXISTS broker_ticket_claims (
+   447→   447→                   ticket INTEGER PRIMARY KEY,
+   448→   448→                   symbol TEXT NOT NULL,
+   449→   449→                   entry_price REAL NOT NULL,
+   450→   450→                   claimed_at REAL NOT NULL,
+   451→   451→                   confirmed INTEGER DEFAULT 0,
+   452→   452→                   confirmed_signal_id INTEGER
+   453→   453→               )""")
+   454→   454→        con.execute(
+   455→   455→            """INSERT INTO broker_ticket_claims (ticket, symbol, entry_price, claimed_at)
+   456→   456→               VALUES (?,?,?,?)
+   457→   457→               ON CONFLICT(ticket) DO UPDATE SET
+   458→   458→                   symbol=excluded.symbol, entry_price=excluded.entry_price,
+   459→   459→                   claimed_at=excluded.claimed_at""",
+   460→   460→            (int(ticket), str(symbol), float(entry_price), time.time()))
+   461→   461→        con.commit()
+   462→   462→        return True
+   463→   463→    except sqlite3.Error as exc:
+   464→   464→        logger.warning("could not stage broker claim for %s: %s", ticket, exc)
+   465→   465→        return False
+   466→   466→
+   467→   467→
+   468→   468→def confirm_staged_claims(con, *, ticks: Optional[float] = None,
+   469→   469→                          max_gap_seconds: Optional[float] = None,
+   470→   470→                          clock_offset_seconds: Optional[float] = None) -> Dict[str, int]:
+   471→   471→    """Promote staged broker claims that a real signal now supports.
+   472→   472→
+   473→   473→    A claim is confirmed only when exactly one unlinked signal fits it on
+   474→   474→    instrument, account variant, tick tolerance and time. Claims with no
+   475→   475→    such signal stay staged, and claims with several stay ambiguous -- both
+   476→   476→    are counted and left alone.
+   477→   477→    """
+   478→   478→    ticks = DEFAULT_TICKS if ticks is None else float(ticks)
+   479→   479→    if max_gap_seconds is None:
+   480→   480→        max_gap_seconds = DEFAULT_FILL_WINDOW.total_seconds()
+   481→   481→    if clock_offset_seconds is None:
+   482→   482→        clock_offset_seconds = DEFAULT_CLOCK_OFFSET.total_seconds()
+   483→   483→    summary = {"confirmed": 0, "ambiguous": 0, "unmatched": 0}
+   484→   484→    try:
+   485→   485→        claims = [dict(r) for r in con.execute(
+   486→   486→            "SELECT ticket, symbol, entry_price, claimed_at FROM broker_ticket_claims"
+   487→   487→            " WHERE confirmed=0")]
+   488→   488→    except sqlite3.Error:
+   489→   489→        return summary
+   490→   490→    for claim in claims:
+   491→   491→        tolerance = price_tolerance_for(claim["symbol"], ticks)
+   492→   492→        rows = con.execute(
+   493→   493→            """SELECT id, symbol, timestamp FROM signal_context
+   494→   494→               WHERE ticket IS NULL AND entry_price IS NOT NULL
+   495→   495→                 AND ABS(entry_price - ?) < ?
+   496→   496→               ORDER BY timestamp ASC""",
+   497→   497→            (float(claim["entry_price"]), float(tolerance))).fetchall()
+   498→   498→        fits = []
+   499→   499→        for row in rows:
+   500→   500→            if not symbols_compatible(claim["symbol"], row["symbol"]):
+   501→   501→                continue
+   502→   502→            at = datetime.fromisoformat(row["timestamp"]).astimezone(timezone.utc)
+   503→   503→            gap = (claim["claimed_at"] - at).total_seconds()
+   504→   504→            if 0.0 <= gap <= float(max_gap_seconds):
+   505→   505→                fits.append((int(row["id"]), at))
+   506→   506→        if len(fits) == 1:
+   507→   507→            signal_id, _ = fits[0]
+   508→   508→            con.execute(
+   509→   509→                """UPDATE signal_context SET ticket=?, filled=1 WHERE id=? AND ticket IS NULL""",
+   510→   510→                (int(claim["ticket"]), signal_id))
+   511→   511→            con.execute(
+   512→   512→                """UPDATE broker_ticket_claims SET confirmed=1, confirmed_signal_id=?
+   513→   513→                   WHERE ticket=?""",
+   514→   514→                (signal_id, int(claim["ticket"])))
+   515→   515→            summary["confirmed"] += 1
+   516→   516→        elif len(fits) > 1:
+   517→   517→            summary["ambiguous"] += 1
+   518→   518→        else:
+   519→   519→            summary["unmatched"] += 1
+   520→   520→    con.commit()
+   521→   521→    return summary
+   522→   522→
+   523→   523→
+   524→   524→def _fill_time_hint(con, ticket: int) -> Optional[float]:
+   525→   525→    """Best available UTC instant for a fill, from whichever row has landed.
+   526→   526→
+   527→   527→    On the send-time path the trade has usually not reached the journal yet,
+   528→   528→    so this returns None and the time check is skipped rather than guessed.
+   529→   529→    Once the row exists, ``open_time`` is the broker's own epoch and
+   530→   530→    :func:`open_time_in_utc` puts it on the same timeline as the signal.
+   531→   531→    """
+   532→   532→    row = con.execute(
+   533→   533→        "SELECT open_time FROM trades WHERE ticket=? ORDER BY open_time LIMIT 1",
+   534→   534→        (int(ticket),)).fetchone()
+   535→   535→    if row and row[0] is not None:
+   536→   536→        return open_time_in_utc(row[0], DEFAULT_CLOCK_OFFSET)
+   537→   537→    claim = con.execute(
+   538→   538→        "SELECT claimed_at FROM broker_ticket_claims WHERE ticket=?",
+   539→   539→        (int(ticket),)).fetchone()
+   540→   540→    if claim and claim[0] is not None:
+   541→   541→        return datetime.fromtimestamp(float(claim[0]), tz=timezone.utc)
+   542→   542→    return None
+   543→   543→
+   544→   544→
+   545→   545→def _match_signal_context(con, *, symbol: str, entry_price: float,
+   546→   546→                          fill_at: datetime, ticket: int,
+   547→   547→                          ticks: Optional[float] = None,
+   548→   548→                          max_gap_seconds: Optional[float] = None,
+   549→   549→                          past_gap_seconds: Optional[float] = None):
+   550→   550→    """The one signal->deal rule, or ``None`` when the evidence is insufficient.
+   551→   551→
+   552→   552→    A deal is attributed to a signal only when ALL of these hold:
+   553→   553→
+   554→   554→    1. Same instrument. ``EURUSD`` and ``EURUSD.vx`` are one instrument --
+   555→   555→       the terminal alone knows its own suffix -- so they match.
+   556→   556→       ``XAUUSD.vx`` and ``XAUUSD.vxc`` are two account variants whose
+   557→   557→       price ranges do not overlap and must never be merged. A synthetic or
+   558→   558→       misspelled symbol shares no instrument name with a real one and so
+   559→   559→       matches nothing.
+   560→   560→    2. Price within the instrument's own tick tolerance. Never a fixed
+   561→   561→       absolute epsilon: 0.001 is a tenth of a gold tick, and at ~81,000 it
+   562→   562→       is 10,000x below one bitcoin tick.
+   563→   563→    3. The fill falls inside the causal interval, on a UTC-corrected clock:
+   564→   564→       within ``past_gap_seconds`` before the signal row (which is written
+   565→   565→       after the order, so it can legitimately land just after the fill) and
+   566→   566→       no further ahead than ``max_gap_seconds``. Measured against the 9
+   567→   567→       provably-correct links, the gap runs -16.9 min to +13.3 min.
+   568→   568→       ``fill_at`` must already be on the UTC timeline.
+   569→   569→    4. No competing signal fits this deal equally well.
+   570→   570→
+   571→   571→    Returns the ``signal_context`` row, or ``None``. ``None`` is a real
+   572→   572→    outcome and is the common one: it is the difference between "this signal
+   573→   573→    produced no attributable trade" and a fabricated attribution.
+   574→   574→    """
+   575→   575→    ticks = DEFAULT_TICKS if ticks is None else float(ticks)
+   576→   576→    if max_gap_seconds is None:
+   577→   577→        max_gap_seconds = DEFAULT_FILL_WINDOW.total_seconds()
+   578→   578→    if past_gap_seconds is None:
+   579→   579→        past_gap_seconds = DEFAULT_PAST_TOLERANCE.total_seconds()
+   580→   580→    tolerance = price_tolerance_for(symbol, ticks)
+   581→   581→    # An entry at 0.0 is an unreported price, not a real quote. Matching it
+   582→   582→    # would pair the deal with any signal whose price is also near zero.
+   583→   583→    if not entry_price:
+   584→   584→        return None
+   585→   585→
+   586→   586→    rows = con.execute(
+   587→   587→        """SELECT rowid, symbol, entry_price, timestamp, sl, tp, confidence,
+   588→   588→                  atr, lot_size
+   589→   589→           FROM signal_context
+   590→   590→           WHERE ticket IS NULL AND entry_price IS NOT NULL
+   591→   591→             AND ABS(entry_price - ?) < ?
+   592→   592→           ORDER BY timestamp ASC""",
+   593→   593→        (float(entry_price), float(tolerance))).fetchall()
+   594→   594→
+   595→   595→    fits = []
+   596→   596→    for row in rows:
+   597→   597→        if not symbols_compatible(symbol, row["symbol"]):
+   598→   598→            continue
+   599→   599→        at = datetime.fromisoformat(row["timestamp"]).astimezone(timezone.utc)
+   600→   600→        gap = (fill_at - at).total_seconds()
+   601→   601→        if -float(past_gap_seconds) <= gap <= float(max_gap_seconds):
+   602→   602→            fits.append(row)
+   603→   603→
+   604→   604→    if len(fits) != 1:
+   605→   605→        if len(fits) > 1:
+   606→   606→            logger.debug(
+   607→   607→                "deal %s (%s @ %s): %d signals fit equally well; leaving "
+   608→   608→                "unlinked rather than picking one", ticket, symbol, entry_price,
+   609→   609→                len(fits))
+   610→   610→        return None
+   611→   611→    return fits[0]
+   612→   612→
+   613→   613→
+   614→   614→def get_signal_context_by_ticket(ticket: int) -> dict | None:
+   615→   615→    """Retrieve signal context for a given MT5 ticket."""
+   616→   616→    try:
+   617→   617→        con = sqlite3.connect(str(_get_db()))
+   618→   618→        con.row_factory = sqlite3.Row
+   619→   619→        row = con.execute(
+   620→   620→            "SELECT * FROM signal_context WHERE ticket=?", (ticket,)).fetchone()
+   621→   621→        con.close()
+   622→   622→        return dict(row) if row else None
+   623→   623→    except Exception:
+   624→   624→        return None
+   625→   625→
+   626→   626→
+   627→   627→def _read_last_sync(con):
+   628→   628→    try:
+   629→   629→        r = con.execute(
+   630→   630→            "SELECT value FROM _sync_meta WHERE key=?",
+   631→   631→            (_LAST_SYNC_KEY,)).fetchone()
+   632→   632→        return float(r[0]) if r else 0.0
+   633→   633→    except Exception:
+   634→   634→        return 0.0
+   635→   635→
+   636→   636→
+   637→   637→def _write_last_sync(con, ts):
+   638→   638→    con.execute(
+   639→   639→        "INSERT OR REPLACE INTO _sync_meta VALUES (?,?)",
+   640→   640→        (_LAST_SYNC_KEY, str(ts)))
+   641→   641→    con.commit()
+   642→   642→
+   643→   643→
+   644→   644→def _classify_outcome(pnl):
+   645→   645→    """Label a realised P&L. `None` means the exit was never measured.
+   646→   646→
+   647→   647→    The unresolved branch is the whole point: calling this with a fabricated
+   648→   648→    0.0 for a missing close is what produced rows that read as measured
+   649→   649→    zero-P&L losses.
+   650→   650→    """
+   651→   651→    if pnl is None:
+   652→   652→        return OUTCOME_UNRESOLVED
+   653→   653→    if pnl > 0:
+   654→   654→        return OUTCOME_WIN
+   655→   655→    if pnl < 0:
+   656→   656→        return OUTCOME_LOSS
+   657→   657→    return OUTCOME_BREAKEVEN
+   658→   658→
+   659→   659→
+   660→   660→def _detect_hit_type(close_reason, pnl):
+   661→   661→    # An explicit tag in the broker's own comment is direct evidence about
+   662→   662→    # which level was hit, and it survives a missing P&L. Only the pnl-sign
+   663→   663→    # fallback needs a measurement, so that is the part that is gated.
+   664→   664→    cr = close_reason.lower()
+   665→   665→    if "take_profit" in cr or "[tp]" in cr:
+   666→   666→        return "tp"
+   667→   667→    if "stop_loss" in cr or "[sl]" in cr:
+   668→   668→        return "sl"
+   669→   669→    if "trailing" in cr:
+   670→   670→        return "trail"
+   671→   671→    if pnl is None:
+   672→   672→        # Without an exit price or a P&L, which level was hit is unknown.
+   673→   673→        return "unknown"
+   674→   674→    if pnl > 0:
+   675→   675→        return "tp"
+   676→   676→    if pnl < 0:
+   677→   677→        return "sl"
+   678→   678→    return "unknown"
+   679→   679→
+   680→   680→
+   681→   681→
+   682→   682→def _attribute_strategy(magic, comment, symbol):
+   683→   683→    # Evidence is RANKED, not simply ordered.
+   684→   684→    #
+   685→   685→    # 1. A SPECIFIC magic identifies one strategy by construction (either a
+   686→   686→    #    fixed assignment or the sha256 derivation), and outranks a comment
+   687→   687→    #    naming a different strategy.
+   688→   688→    # 2. The legacy DEFAULT magic 888888 carries no identity -- it was the
+   689→   689→    #    silent fallback for 706 of 723 journal rows -- so a comment that
+   690→   690→    #    names a strategy wins over it.
+   691→   691→    # 3. Failing both, admitted_for_symbol can disambiguate when exactly one
+   692→   692→    #    strategy is admitted for the symbol.
+   693→   693→    specific = strategy_for_magic(magic)
+   694→   694→    if specific and magic != _LEGACY_DEFAULT_MAGIC:
+   695→   695→        return specific
+   696→   696→
+   697→   697→    if comment and len(comment) > 2:
+   698→   698→        m = _KNOWN_RE.search(comment.strip().lower())
+   699→   699→        if m:
+   700→   700→            return m.group(1)
+   701→   701→
+   702→   702→    try:
+   703→   703→        from quant_nanggroe.engine.strategy_allocation import (
+   704→   704→            admitted_for_symbol,
+   705→   705→        )
+   706→   706→        admitted = admitted_for_symbol(symbol)
+   707→   707→        if admitted and len(admitted) == 1:
+   708→   708→            return admitted[0]
+   709→   709→    except Exception:
+   710→   710→        pass
+   711→   711→    return "unknown"
+   712→   712→
+   713→   713→
+   714→   714→def sync_mt5_deals(backfill_days: int = 0, deals=None) -> Dict[str, Any]:
+   715→   715→    """Pull closed deals from active MT5 terminal into the trade journal.
+   716→   716→
+   717→   717→    v8.0.11 FIX: Accept optional ``deals`` parameter to avoid calling
+   718→   718→    MT5 C-API from daemon threads (not thread-safe). Caller in
+   719→   719→    CandleScheduler's asyncio loop fetches deals on the main thread
+   720→   720→    and passes them here.
+   721→   721→
+   722→   722→    Args:
+   723→   723→        backfill_days: If >0, override last-sync and look back this many days.
+   724→   724→        deals: Pre-fetched MT5 deal objects. If None, fetch via mt5 module.
+   725→   725→    """
+   726→   726→    db_path = _get_db()
+   727→   727→    _ensure_schema(db_path)
+   728→   728→
+   729→   729→    if deals is None:
+   730→   730→        try:
+   731→   731→            import MetaTrader5 as mt5
+   732→   732→        except ImportError:
+   733→   733→            logger.error("MetaTrader5 lib missing - cannot sync")
+   734→   734→            return {"synced": 0, "inserted": 0, "updated": 0, "total_pnl": 0.0,
+   735→   735→                    "errors": ["MetaTrader5 not installed"]}
+   736→   736→
+   737→   737→        if not mt5.initialize():
+   738→   738→            err = mt5.last_error()
+   739→   739→            logger.error("MT5 initialize failed: %s", err)
+   740→   740→            return {"synced": 0, "inserted": 0, "updated": 0, "total_pnl": 0.0,
+   741→   741→                    "errors": [f"MT5 init failed: {err}"]}
+   742→   742→        acct = mt5.account_info()
+   743→   743→        if acct:
+   744→   744→            logger.info("Journal sync on account %s (%s)", acct.login, acct.server)
+   745→   745→
+   746→   746→        con = sqlite3.connect(str(db_path))
+   747→   747→        con.row_factory = sqlite3.Row
+   748→   748→
+   749→   749→        now = time.time()
+   750→   750→        last_sync = _read_last_sync(con)
+   751→   751→        if backfill_days > 0:
+   752→   752→            from_dt = datetime.now(timezone.utc) - timedelta(days=backfill_days)
+   753→   753→        elif last_sync > 0:
+   754→   754→            from_dt = datetime.fromtimestamp(last_sync, tz=timezone.utc) - timedelta(hours=1)
+   755→   755→        else:
+   756→   756→            from_dt = datetime.now(timezone.utc) - timedelta(days=365)
+   757→   757→
+   758→   758→        to_dt = datetime.now(timezone.utc)
+   759→   759→
+   760→   760→        try:
+   761→   761→            deals = mt5.history_deals_get(from_dt, to_dt)
+   762→   762→        except Exception as e:
+   763→   763→            logger.error("history_deals_get failed: %s", e)
+   764→   764→            con.close()
+   765→   765→            return {"synced": 0, "inserted": 0, "updated": 0, "total_pnl": 0.0,
+   766→   766→                    "errors": [str(e)]}
+   767→   767→
+   768→   768→        if not deals:
+   769→   769→            logger.info("No new MT5 deals found (%s to %s)", from_dt.date(), to_dt.date())
+   770→   770→            _write_last_sync(con, now)
+   771→   771→            con.close()
+   772→   772→            return {"synced": 0, "inserted": 0, "updated": 0, "total_pnl": 0.0,
+   773→   773→                    "errors": []}
+   774→   774→    else:
+   775→   775→        con = sqlite3.connect(str(db_path))
+   776→   776→        con.row_factory = sqlite3.Row
+   777→   777→        now = time.time()
+   778→   778→        logger.info("Journal sync using %d pre-fetched deals", len(deals))
+   779→   779→
+   780→   780→    # Group by position_id: pair open+close
+   781→   781→    position_map = {}
+   782→   782→    for d in deals:
+   783→   783→        pid = getattr(d, "position_id", 0) or getattr(d, "order", 0)
+   784→   784→        if pid:
+   785→   785→            position_map.setdefault(pid, []).append(d)
+   786→   786→
+   787→   787→    inserted = 0
+   788→   788→    updated = 0
+   789→   789→    total_pnl = 0.0
+   790→   790→    errors = []
+   791→   791→
+   792→   792→    for pid, pos_deals in position_map.items():
+   793→   793→        try:
+   794→   794→            opens = [d for d in pos_deals if d.entry == _DEAL_ENTRY_IN]
+   795→   795→            closes = [d for d in pos_deals if d.entry in (_DEAL_ENTRY_OUT, _DEAL_ENTRY_INOUT, _DEAL_ENTRY_OUT_BY)]
+   796→   796→            if not opens:
+   797→   797→                continue
+   798→   798→            open_deal = opens[0]
+   799→   799→            close_deal = closes[-1] if closes else None
+   800→   800→
+   801→   801→            # KEY ON THE OPEN DEAL'S TICKET, ALWAYS.
+   802→   802→            #
+   803→   803→            # This was `close_deal.ticket if close_deal else
+   804→   804→            # open_deal.ticket`, which made the row's primary key CHANGE when
+   805→   805→            # the close arrived. The lookup below (`WHERE ticket=?`) then
+   806→   806→            # missed the row inserted by the open deal, the code fell through
+   807→   807→            # to the INSERT branch, and a SECOND row was created for the same
+   808→   808→            # position. The original open row kept close_time=NULL forever.
+   809→   809→            #
+   810→   810→            # This is not 225 individually-bad trades -- it is one key-change
+   811→   811→            # bug producing 225 immortal rows. Measured against the real
+   812→   812→            # journal: 201 groups share (symbol, side, entry, open_time); 197
+   813→   813→            # of them have the never-closed ticket strictly BELOW the closed
+   814→   814→            # twin, with ZERO exceptions in the other direction. 212 of the
+   815→   815→            # 225 never-closed rows sit in such a group. On 2026-09-04 the
+   816→   816→            # close/never pattern is NCNCNCNC... with a longest run of 1 --
+   817→   817→            # positions opened at the identical second, one closing and one
+   818→   818→            # not.
+   819→   819→            #
+   820→   820→            # The open ticket is the stable identity of the position; the
+   821→   821→            # close deal's ticket is a different deal, not a different trade.
+   822→   822→            ticket = getattr(open_deal, "ticket", None)
+   823→   823→            if ticket is None:
+   824→   824→                # The open deal should always carry a ticket, but the sibling
+   825→   825→                # reads below (`magic`, `comment`) are all `getattr` with a
+   826→   826→                # default for exactly this reason. Fall back to the close
+   827→   827→                # deal's ticket rather than raising, so a malformed deal
+   828→   828→                # degrades to the old key instead of aborting the whole sync
+   829→   829→                # and losing every other deal in the batch.
+   830→   830→                ticket = getattr(close_deal, "ticket", 0) if close_deal else 0
+   831→   831→            symbol = open_deal.symbol
+   832→   832→            side = "buy" if open_deal.type == _DEAL_TYPE_BUY else "sell"
+   833→   833→            entry_price = open_deal.price
+   834→   834→            open_ts = open_deal.time
+   835→   835→            magic = getattr(open_deal, "magic", 888888)
+   836→   836→            comment = getattr(open_deal, "comment", "") or ""
+   837→   837→
+   838→   838→            if close_deal:
+   839→   839→                exit_price = close_deal.price
+   840→   840→                close_ts = close_deal.time
+   841→   841→                pnl = (getattr(close_deal, "profit", 0.0)
+   842→   842→                       + getattr(close_deal, "commission", 0.0)
+   843→   843→                       + getattr(close_deal, "swap", 0.0))
+   844→   844→                close_reason = getattr(close_deal, "comment", "") or ""
+   845→   845→            else:
+   846→   846→                # No close deal: the exit was never observed. Store NULL, not
+   847→   847→                # 0.0. A fabricated zero here is what filed these rows as
+   848→   848→                # `loss` and dragged every count that included them.
+   849→   849→                exit_price = None
+   850→   850→                close_ts = None
+   851→   851→                pnl = None
+   852→   852→                close_reason = ""
+   853→   853→
+   854→   854→            # `pnl` is None only when the exit was never measured, so it adds
+   855→   855→            # nothing to realised P&L. It is never folded in as 0.0.
+   856→   856→            if pnl is not None:
+   857→   857→                total_pnl += pnl
+   858→   858→            outcome = _classify_outcome(pnl)
+   859→   859→            hit_type = (_detect_hit_type(close_reason, pnl)
+   860→   860→                        if close_deal else "")
+   861→   861→            strategy = _attribute_strategy(magic, comment, symbol)
+   862→   862→
+   863→   863→            existing = con.execute(
+   864→   864→                "SELECT ticket, pnl FROM trades WHERE ticket=?", (ticket,)
+   865→   865→            ).fetchone()
+   866→   866→
+   867→   867→            # Look up the signal context that produced this deal.
+   868→   868→            #
+   869→   869→            # This used to be a raw-string symbol match inside a hardcoded
+   870→   870→            # `ABS(entry_price - ?) < 0.002`, taking the newest row it found.
+   871→   871→            # Three defects, all measured against the live journal:
+   872→   872→            #
+   873→   873→            #  * bare `EURUSD` signals never met the terminal's `EURUSD.vx`
+   874→   874→            #    deals -- 2,360 of 2,375 signal rows were invisible;
+   875→   875→            #  * 0.002 is a tenth of a gold tick and 10,000x below one bitcoin
+   876→   876→            #    tick, so it could not mean "the same price" on either;
+   877→   877→            #  * "newest row it found" is not attribution. It produced two
+   878→   878→            #    demonstrably wrong links (a 2026-07-22 deal attributed to a
+   879→   879→            #    2026-09-17 signal, 57 days later) and it claims the same
+   880→   880→            #    signal for a trade that a different signal fits equally well.
+   881→   881→            #
+   882→   882→            # `_match_signal_context` applies the one agreed rule: same
+   883→   883→            # instrument (and account variant), inside the instrument's tick
+   884→   884→            # tolerance, decided at or before the fill and inside the window
+   885→   885→            # on a UTC-corrected clock, with no competing fit. It returns
+   886→   886→            # None when the evidence does not support a link, and the row is
+   887→   887→            # then left unlinked and counted rather than approximated.
+   888→   888→            sig_row = _match_signal_context(
+   889→   889→                con, symbol=symbol, entry_price=entry_price,
+   890→   890→                fill_at=open_time_in_utc(open_ts, DEFAULT_CLOCK_OFFSET),
+   891→   891→                ticket=int(ticket))
+   892→   892→            sig_ctx = None
+   893→   893→            if sig_row is not None:
+   894→   894→                sig_ctx = {"sl": sig_row["sl"], "tp": sig_row["tp"],
+   895→   895→                           "confidence": sig_row["confidence"],
+   896→   896→                           "atr": sig_row["atr"], "lot_size": sig_row["lot_size"]}
+   897→   897→                con.execute(
+   898→   898→                    "UPDATE signal_context SET ticket=?, filled=1, pnl=?, outcome=?, hit_type=? WHERE rowid=?",
+   899→   899→                    (ticket, pnl, outcome, hit_type, sig_row["rowid"]))
+   900→   900→
+   901→   901→            _sl = sig_ctx["sl"] if sig_ctx else None
+   902→   902→            _tp = sig_ctx["tp"] if sig_ctx else None
+   903→   903→            _conf = sig_ctx["confidence"] if sig_ctx else 0.0
+   904→   904→
+   905→   905→            if existing:
+   906→   906→                if existing["pnl"] is None or existing["pnl"] == 0.0:
+   907→   907→                    con.execute(
+   908→   908→                        """UPDATE trades SET close_time=?, exit_price=?,
+   909→   909→                           pnl=?, outcome=?, close_reason=?, hit_type=?,
+   910→   910→                           sl=?, tp=?, confidence=?, magic=?
+   911→   911→                           WHERE ticket=?""",
+   912→   912→                        (close_ts, exit_price, pnl, outcome, close_reason, hit_type,
+   913→   913→                         _sl, _tp, _conf, magic, ticket))
+   914→   914→                    updated += 1
+   915→   915→                    # Wire to strategy_evaluator for auto-disable tracking
+   916→   916→                    if close_deal:
+   917→   917→                        try:
+   918→   918→                            from quant_nanggroe.engine.agentic.strategy_evaluator import StrategyEvaluator
+   919→   919→                            StrategyEvaluator().record_outcome(ticket, exit_price, pnl, strategy, symbol)
+   920→   920→                            # B1 fallback: entry side records the MT5 *position*
+   921→   921→                            # ticket (not the close-deal ticket); also close by
+   922→   922→                            # position_id so the evaluator join can match.
+   923→   923→                            if pid and pid != ticket:
+   924→   924→                                StrategyEvaluator().record_outcome(pid, exit_price, pnl, strategy, symbol)
+   925→   925→                        except Exception:
+   926→   926→                            pass
+   927→   927→            else:
+   928→   928→                con.execute(
+   929→   929→                    """INSERT INTO trades (ticket, strategy, symbol, side, entry,
+   930→   930→                       sl, tp, confidence, open_time, close_time, exit_price,
+   931→   931→                       pnl, outcome, comment, hypothesis, setup_ctx,
+   932→   932→                       close_reason, hit_type, market_ctx, tf_category, magic)
+   933→   933→                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+   934→   934→                    (ticket, strategy, symbol, side, entry_price,
+   935→   935→                     _sl, _tp, _conf, open_ts, close_ts, exit_price,
+   936→   936→                     pnl, outcome, comment, f"magic={magic}", "",
+   937→   937→                     close_reason, hit_type, "", "intraday", magic))
+   938→   938→                inserted += 1
+   939→   939→                # Wire to strategy_evaluator for auto-disable tracking
+   940→   940→                if close_deal:
+   941→   941→                    try:
+   942→   942→                        from quant_nanggroe.engine.agentic.strategy_evaluator import StrategyEvaluator
+   943→   943→                        StrategyEvaluator().record_outcome(ticket, exit_price, pnl, strategy, symbol)
+   944→   944→                        # B1 fallback (see above): also close by position_id.
+   945→   945→                        if pid and pid != ticket:
+   946→   946→                            StrategyEvaluator().record_outcome(pid, exit_price, pnl, strategy, symbol)
+   947→   947→                    except Exception:
+   948→   948→                                            pass
+   949→   949→        except Exception as exc:
+   950→   950→            errors.append(f"deal {pid}: {exc}")
+   951→   951→            logger.warning("Deal %s sync error: %s", pid, exc)
+   952→   952→
+   953→   953→    _write_last_sync(con, now)
+   954→   954→    con.commit()
+   955→   955→
+   956→   956→    # summary stats
+   957→   957→    total_count = con.execute("SELECT COUNT(*) FROM trades").fetchone()[0]
+   958→   958→    # SUM ignores NULL, so unresolved exits contribute nothing -- which is
+   959→   959→    # correct. COALESCE covers the degenerate all-NULL journal, where SUM
+   960→   960→    # returns NULL and round(None) would raise.
+   961→   961→    net_pnl = con.execute(
+   962→   962→        "SELECT ROUND(COALESCE(SUM(pnl), 0.0), 2) FROM trades").fetchone()[0]
+   963→   963→    unresolved = con.execute(
+   964→   964→        "SELECT COUNT(*) FROM trades WHERE outcome = ?",
+   965→   965→        (OUTCOME_UNRESOLVED,)).fetchone()[0]
+   966→   966→    # Same predicate as get_journal_stats. `pnl IS NOT NULL` counted a
+   967→   967→    # pnl=0.0/exit_price=0.0 row as measured, which is precisely an unobserved
+   968→   968→    # exit stored as a fabricated zero -- so the sync summary reported 722
+   969→   969→    # measured exits while the stats query reported 358, on the same file, in
+   970→   970→    # the same second.
+   971→   971→    measured = con.execute(
+   972→   972→        f"SELECT COUNT(*) FROM trades WHERE NOT ({_UNMEASURED_EXIT_SQL})"
+   973→   973→    ).fetchone()[0]
+   974→   974→    con.close()
+   975→   975→
+   976→   976→    result = {
+   977→   977→        "synced": len(position_map),
+   978→   978→        "inserted": inserted,
+   979→   979→        "updated": updated,
+   980→   980→        "total_pnl": round(total_pnl, 2),
+   981→   981→        "journal_total_trades": total_count,
+   982→   982→        "journal_measured_exits": measured,
+   983→   983→        "journal_unresolved_exits": unresolved,
+   984→   984→        "journal_net_pnl": round(net_pnl, 2),
+   985→   985→        "errors": errors,
+   986→   986→    }
+   987→   987→    logger.info(
+   988→   988→        "Journal sync: %d positions, +%d new, ~%d updated, "
+   989→   989→        "session PnL=%.2f, journal total=%d trades (%d measured, "
+   990→   990→        "%d unresolved) PnL=%.2f",
+   991→   991→        len(position_map), inserted, updated, total_pnl, total_count,
+   992→   992→        measured, unresolved, net_pnl,
+   993→   993→    )
+   994→   994→    return result
+   995→   995→
+   996→   996→
+   997→   997→def journal_row_count(db_path: Path | str | None = None) -> int:
+   998→   998→    """Rows in `db_path` (canonical journal by default). 0 when unreadable.
+   999→   999→
+  1000→  1000→    Exists so the G-17 split-brain guard can compare a candidate journal
+  1001→  1001→    against the canonical one without opening the candidate for writing.
+  1002→  1002→    """
+  1003→  1003→    p = Path(db_path) if db_path is not None else _get_db()
+  1004→  1004→    if not p.exists():
+  1005→  1005→        return 0
+  1006→  1006→    try:
+  1007→  1007→        con = sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True)
+  1008→  1008→        try:
+  1009→  1009→            return int(con.execute("SELECT COUNT(*) FROM trades").fetchone()[0])
+  1010→  1010→        finally:
+  1011→  1011→            con.close()
+  1012→  1012→    except sqlite3.Error:
+  1013→  1013→        return 0
+  1014→  1014→
+  1015→  1015→
+  1016→  1016→def get_journal_stats() -> Dict[str, Any]:
+  1017→  1017→    """Quick journal health check for dashboard /health endpoint."""
+  1018→  1018→    db_path = _get_db()
+  1019→  1019→    if not db_path.exists():
+  1020→  1020→        return {"exists": False}
+  1021→  1021→    con = sqlite3.connect(str(db_path))
+  1022→  1022→    try:
+  1023→  1023→        total = con.execute("SELECT COUNT(*) FROM trades").fetchone()[0]
+  1024→  1024→        # SUM ignores NULL by definition; COALESCE keeps the all-NULL journal
+  1025→  1025→        # from raising on round(None).
+  1026→  1026→        net_pnl = con.execute(
+  1027→  1027→            "SELECT ROUND(COALESCE(SUM(pnl), 0.0), 2) FROM trades").fetchone()[0]
+  1028→  1028→        wins = con.execute("SELECT COUNT(*) FROM trades WHERE pnl > 0").fetchone()[0]
+  1029→  1029→        losses = con.execute("SELECT COUNT(*) FROM trades WHERE pnl < 0").fetchone()[0]
+  1030→  1030→        # A breakeven requires EVIDENCE of a flat close: a zero PnL that also
+  1031→  1031→        # carries a real exit price. Without the evidence test this swept in
+  1032→  1032→        # every exit the broker never reported -- measured 364 on the canonical
+  1033→  1033→        # journal, where the genuine count is 0. Those rows are unobserved
+  1034→  1034→        # exits, not flat outcomes, and are counted as `unmeasured_exits`
+  1035→  1035→        # below so they stop being invisible.
+  1036→  1036→        breakeven = con.execute(
+  1037→  1037→            "SELECT COUNT(*) FROM trades"
+  1038→  1038→            " WHERE pnl = 0.0 AND exit_price IS NOT NULL AND exit_price > 0"
+  1039→  1039→        ).fetchone()[0]
+  1040→  1040→        # Exits the broker never reported. They are neither wins nor losses
+  1041→  1041→        # and must not enter the win-rate denominator.
+  1042→  1042→        unresolved = con.execute(
+  1043→  1043→            "SELECT COUNT(*) FROM trades WHERE outcome = ?",
+  1044→  1044→            (OUTCOME_UNRESOLVED,)).fetchone()[0]
+  1045→  1045→        # The `outcome` label is a MIGRATION, not an invariant. It is applied by
+  1046→  1046→        # `migrate_unresolved_exits`, which runs inside `_ensure_schema`, which
+  1047→  1047→        # runs only inside `sync_mt5_deals`. A journal that has not been synced
+  1048→  1048→        # since that code shipped still carries the old labels -- and it did:
+  1049→  1049→        # the canonical journal reads `breakeven 224 / loss 140` where the
+  1050→  1050→        # migration would reclassify 364 rows.
+  1051→  1051→        #
+  1052→  1052→        # Counting `outcome = 'unresolved'` therefore under-counts on any
+  1053→  1053→        # un-migrated journal, and `measured = total - unresolved` then absorbs
+  1054→  1054→        # every unmeasured exit into the win-rate denominator. Measured on the
+  1055→  1055→        # real journal: reported win_rate 0.1867 against a true 0.3771.
+  1056→  1056→        #
+  1057→  1057→        # Derive the denominator from the EVIDENCE instead of the label. These
+  1058→  1058→        # are the same predicate `migrate_unresolved_exits` matches on, so the
+  1059→  1059→        # two can never disagree about which rows are unmeasured.
+  1060→  1060→        unmeasured = con.execute(
+  1061→  1061→            f"SELECT COUNT(*) FROM trades WHERE {_UNMEASURED_EXIT_SQL}"
+  1062→  1062→        ).fetchone()[0]
+  1063→  1063→        measured = total - unmeasured
+  1064→  1064→        # Drift = rows the evidence says are unmeasured but whose `outcome`
+  1065→  1065→        # label does not yet say so. Positive means the migration has not run
+  1066→  1066→        # over these rows. Reported so an operator can see that the labels and
+  1067→  1067→        # the evidence disagree, rather than silently trusting whichever one
+  1068→  1068→        # they happened to read. On the canonical journal this is 364.
+  1069→  1069→        unmigrated = max(0, unmeasured - unresolved)
+  1070→  1070→        # 'ensemble' here is the COLLAPSED BUCKET, not a strategy.
+  1071→  1071→        #
+  1072→  1072→        # This comment previously asserted the opposite — "'ensemble' is a
+  1073→  1073→        # real, profitable strategy - NOT an attribution failure" — which
+  1074→  1074→        # contradicted strategy_scorecard.py, where the same table produces
+  1075→  1075→        # "341 of 358 measured rows carry the historical default magic 888888;
+  1076→  1076→        # the per-strategy split cannot be trusted". Both read the same 723
+  1077→  1077→        # rows, so they could not both be right.
+  1078→  1078→        #
+  1079→  1079→        # Measured, and the scorecard is correct: 523 of 523 rows in this
+  1080→  1080→        # bucket carry magic 888888. 100%. Not "almost entirely" — entirely.
+  1081→  1081→        # That magic was the fallback of `_magic_map.get(name, 888888)` for
+  1082→  1082→        # every strategy with no explicit entry, which was 81 of 85 registered
+  1083→  1083→        # strategies. There is no subset of this bucket that is distinguishable
+  1084→  1084→        # as a genuine 'ensemble' trade.
+  1085→  1085→        #
+  1086→  1086→        # Reporting it as a real strategy is the defect this repo rule names:
+  1087→  1087→        # presenting an unmeasured value as measured. The row is not an
+  1088→  1088→        # ensemble result; it is the absence of a result.
+  1089→  1089→        #
+  1090→  1090→        # Both counts are still returned separately, so nothing is hidden —
+  1091→  1091→        # but neither is presented as a strategy finding.
+  1092→  1092→        # Rows the sync could not attribute at all. Distinct from the collapsed
+  1093→  1093→        # bucket: these carry no name whatsoever, where the collapsed rows
+  1094→  1094→        # carry a name that means "many strategies shared one magic".
+  1095→  1095→        unknown_attr = con.execute(
+  1096→  1096→            "SELECT COUNT(*) FROM trades WHERE strategy = 'unknown'").fetchone()[0]
+  1097→  1097→        collapsed_attr = con.execute(
+  1098→  1098→            "SELECT COUNT(*) FROM trades WHERE strategy = 'ensemble'").fetchone()[0]
+  1099→  1099→        last_sync = _read_last_sync(con)
+  1100→  1100→        return {
+  1101→  1101→            "exists": True, "total_trades": total, "net_pnl": round(net_pnl, 2),
+  1102→  1102→            "wins": wins, "losses": losses, "breakeven": breakeven,
+  1103→  1103→            # Measured exits only. A denominator that silently absorbed the
+  1104→  1104→            # unresolved rows reported a win rate of 18.66% for a book whose
+  1105→  1105→            # measured win rate is 37.71%.
+  1106→  1106→            "measured_exits": measured,
+  1107→  1107→            # `unresolved_exits` is the EVIDENCE-derived count, not the label
+  1108→  1108→            # count. A journal whose `outcome` labels predate the migration
+  1109→  1109→            # under-reports that count, and the old denominator then absorbed
+  1110→  1110→            # every unmeasured exit. `outcome_labels_unmigrated` exposes the
+  1111→  1111→            # drift so both are visible rather than one quietly winning.
+  1112→  1112→            "unresolved_exits": unmeasured,
+  1113→  1113→            "outcome_labels_unmigrated": unmigrated,
+  1114→  1114→            "win_rate": round(wins / measured, 4) if measured else None,
+  1115→  1115→            "unknown_attribution": unknown_attr,
+  1116→  1116→            "unknown_pct": round(unknown_attr / max(total, 1), 4),
+  1117→  1117→            # NAMED, not "ensemble_trades". The key name is load-bearing: a
+  1118→  1118→            # consumer reading `ensemble_trades` takes it for a strategy
+  1119→  1119→            # finding. The value is the collapsed bucket.
+  1120→  1120→            "collapsed_attribution": collapsed_attr,
+  1121→  1121→            "collapsed_pct": round(collapsed_attr / max(total, 1), 4),
+  1122→  1122→            # Rows whose strategy is individually established — i.e. neither
+  1123→  1123→            # the collapsed bucket nor the unknown bucket. The previous
+  1124→  1124→            # `attributed_trades = total - unknown_attribution` counted all
+  1125→  1125→            # 523 collapsed rows as attributed, so this reported 556/723
+  1126→  1126→            # (76.9%) attributable for a book where only 33 rows (4.6%) carry
+  1127→  1127→            # a genuine strategy name.
+  1128→  1128→            "attributed_trades": total - unknown_attr - collapsed_attr,
+  1129→  1129→            # Attributability is about whether the BOOK can be split by
+  1130→  1130→            # strategy, not whether one row somewhere has a name. Deriving it
+  1131→  1131→            # from `attributed_trades > 0` reported True for a book where
+  1132→  1132→            # 72.3% of the rows are the collapsed bucket — a flag reading
+  1133→  1133→            # "trustworthy" on the very data the scorecard refuses to trust.
+  1134→  1134→            # The bar is a majority, matching the scorecard's own rule that a
+  1135→  1135→            # portfolio cannot be more attributable than its least
+  1136→  1136→            # attributable part.
+  1137→  1137→            "attributable": (
+  1138→  1138→                total - unknown_attr - collapsed_attr
+  1139→  1139→            ) > total / 2,
+  1140→  1140→            "last_sync_ts": last_sync,
+  1141→  1141→        }
+  1142→  1142→    finally:
+  1143→  1143→        con.close()
+  1144→  1144→
+  1145→  1145→
+  1146→  1146→async def async_sync_mt5_deals(backfill_days: int = 0) -> Dict[str, Any]:
+  1147→  1147→    """Async wrapper: fetch deals via broker's MT5 handle (thread-safe),
+  1148→  1148→    then pass to sync_mt5_deals for DB persistence.
+  1149→  1149→
+  1150→  1150→    v8.0.11: Runs inside CandleScheduler's asyncio event loop where MT5
+  1151→  1151→    is already initialized on the scheduler thread.
+  1152→  1152→    """
+  1153→  1153→    try:
+  1154→  1154→        from datetime import datetime as _dt
+  1155→  1155→        from datetime import timedelta as _td
+  1156→  1156→        from datetime import timezone as _tz
+  1157→  1157→
+  1158→  1158→        import MetaTrader5 as _mt5
+  1159→  1159→        now = _dt.now(_tz.utc)
+  1160→  1160→        from_dt = (now - _td(days=backfill_days)) if backfill_days > 0 else (now - _td(days=365))
+  1161→  1161→        deals = _mt5.history_deals_get(from_dt, now)
+  1162→  1162→        if deals is None:
+  1163→  1163→            deals = []
+  1164→  1164→    except Exception as exc:
+  1165→  1165→        logger.error("async_sync: MT5 fetch failed: %s", exc)
+  1166→  1166→        return {"synced": 0, "inserted": 0, "updated": 0, "total_pnl": 0.0,
+  1167→  1167→                "errors": [str(exc)]}
+  1168→  1168→
+  1169→  1169→    return sync_mt5_deals(backfill_days=backfill_days, deals=deals)
+  1170→  1170→

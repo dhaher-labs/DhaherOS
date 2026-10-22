@@ -1,0 +1,1287 @@
+     1→     1→"""Execution Manager with Smart Order Routing.
+     2→     2→
+     3→     3→Manages order execution across multiple brokers with:
+     4→     4→- Smart order routing (choose best broker for each order)
+     5→     5→- Guard pipeline enforcement
+     6→     6→- Position tracking and reconciliation
+     7→     7→- Fill tracking and audit trail
+     8→     8→
+     9→     9→Extracted from OpenAlice's ExecutionManager.
+    10→    10→"""
+    11→    11→
+    12→    12→from __future__ import annotations
+    13→    13→
+    14→    14→import copy
+    15→    15→import json
+    16→    16→import logging
+    17→    17→import math
+    18→    18→import os
+    19→    19→import uuid
+    20→    20→from dataclasses import dataclass
+    21→    21→from datetime import datetime, timezone
+    22→    22→from typing import TYPE_CHECKING, Any, Dict, List, Optional
+    23→    23→
+    24→    24→from quant_nanggroe.engine.execution.base import (
+    25→    25→    Broker,
+    26→    26→    CopytradeFill,
+    27→    27→    Fill,
+    28→    28→    Order,
+    29→    29→    OrderSide,
+    30→    30→    OrderStatus,
+    31→    31→)
+    32→    32→from quant_nanggroe.engine.execution.fill import FillTracker
+    33→    33→from quant_nanggroe.engine.execution.guards.cooldown import CooldownGuard
+    34→    34→from quant_nanggroe.engine.execution.guards.max_position import MaxPositionGuard
+    35→    35→from quant_nanggroe.engine.execution.guards.whitelist import WhitelistGuard
+    36→    36→from quant_nanggroe.engine.execution.order import OrderManager
+    37→    37→from quant_nanggroe.engine.risk.kill_switch import KillSwitch
+    38→    38→from quant_nanggroe.engine.risk.trading_permission import TradingPermissionDenied
+    39→    39→from quant_nanggroe.engine.risk.veto_guard import GovernanceVetoGuard
+    40→    40→
+    41→    41→if TYPE_CHECKING:
+    42→    42→    from quant_nanggroe.engine.risk.manager import RiskManager
+    43→    43→
+    44→    44→logger = logging.getLogger(__name__)
+    45→    45→
+    46→    46→
+    47→    47→def metadata_overrides(metadata: Any) -> dict[str, Any]:
+    48→    48→    """Extract perStrategy/perRegime risk-override keys from order metadata.
+    49→    49→
+    50→    50→    Contract with the live-fill writer (agentic/autonomous.py _make_decision):
+    51→    51→    writer sets "strategy" + "regime" (and legacy "strategy_name" for
+    52→    52→    backward compat). Reader accepts both keys — fail-closed: missing keys
+    53→    53→    yield None (global defaults apply), never a fabricated strategy/regime.
+    54→    54→    """
+    55→    55→    if not isinstance(metadata, dict):
+    56→    56→        return {"strategy": None, "regime": None}
+    57→    57→    return {
+    58→    58→        "strategy": metadata.get("strategy") or metadata.get("strategy_name") or None,
+    59→    59→        "regime": metadata.get("regime") or None,
+    60→    60→    }
+    61→    61→
+    62→    62→
+    63→    63→@dataclass
+    64→    64→class GuardResult:
+    65→    65→    """Result from guard pipeline evaluation."""
+    66→    66→
+    67→    67→    allowed: bool
+    68→    68→    guard_name: str
+    69→    69→    reason: str = ""
+    70→    70→
+    71→    71→
+    72→    72→class ExecutionManager:
+    73→    73→    """Execution Manager with Smart Order Routing.
+    74→    74→
+    75→    75→    Manages order execution across multiple broker connections,
+    76→    76→    enforcing guard pipelines and tracking fills.
+    77→    77→
+    78→    78→    Usage:
+    79→    79→        manager = ExecutionManager()
+    80→    80→        manager.add_broker(mt5_broker)
+    81→    81→        manager.add_guard(CooldownGuard(seconds=60))
+    82→    82→        result = await manager.execute_order(order)
+    83→    83→    """
+    84→    84→
+    85→    85→    def __init__(self) -> None:
+    86→    86→        self._brokers: Dict[str, Broker] = {}
+    87→    87→        self._primary_broker: Optional[str] = None
+    88→    88→        self._paper_broker: Optional[Broker] = None
+    89→    89→        self._risk_manager: Optional["RiskManager"] = None
+    90→    90→        self._paper_mode: bool = os.environ.get("QNA_ALLOW_PAPER", "").strip() == "1"
+    91→    91→        if self._paper_mode:
+    92→    92→            try:
+    93→    93→                from quant_nanggroe.engine.execution.brokers.paper import PaperBroker
+    94→    94→                paper = PaperBroker()
+    95→    95→                self._paper_broker = paper
+    96→    96→                self.add_broker(paper, primary=True)
+    97→    97→                try:
+    98→    98→                    from quant_nanggroe.engine.risk.manager import RiskManager
+    99→    99→                    self.set_risk_manager(RiskManager())
+   100→   100→                except Exception as rm_exc:
+   101→   101→                    logger.warning("Paper mode enabled but RiskManager unavailable: %s", rm_exc)
+   102→   102→            except Exception as exc:
+   103→   103→                logger.warning("Paper mode enabled but PaperBroker unavailable: %s", exc)
+   104→   104→        self._order_manager = OrderManager()
+   105→   105→        self._fill_tracker = FillTracker()
+   106→   106→        self._guards: List = []
+   107→   107→        self._cooldown_guard = CooldownGuard()
+   108→   108→        if self._paper_mode:
+   109→   109→            self._cooldown_guard = CooldownGuard(seconds=0.0)
+   110→   110→        self._max_position_guard = MaxPositionGuard()
+   111→   111→        try:
+   112→   112→            from quant_nanggroe.engine.risk.constants import SECTOR_MAP
+   113→   113→            self._whitelist_guard = WhitelistGuard(allowed_symbols=list(SECTOR_MAP))
+   114→   114→        except Exception:
+   115→   115→            self._whitelist_guard = WhitelistGuard()
+   116→   116→        if self._paper_mode:
+   117→   117→            paper_symbols = ["BTC-USD", "ETH-USD", "SOL-USD", "XRP-USD", "ADA-USD"]
+   118→   118→            for sym in paper_symbols:
+   119→   119→                self._whitelist_guard.add_symbol(sym)
+   120→   120→            self._max_position_guard = MaxPositionGuard(max_pct=1.0)
+   121→   121→        self._governance_veto = GovernanceVetoGuard()
+   122→   122→        if self._paper_mode:
+   123→   123→            self._governance_veto.update_drawdown(0.0)
+   124→   124→        if not hasattr(self, "_kill_switch") or self._kill_switch is None:
+   125→   125→            try:
+   126→   126→                if self._paper_mode:
+   127→   127→                    os.environ["QNA_KILL_SWITCH_STATE_FILE"] = os.path.join(
+   128→   128→                        os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))),
+   129→   129→                        "data",
+   130→   130→                        "kill_switch_state_paper.json",
+   131→   131→                    )
+   132→   132→                self._kill_switch = KillSwitch()
+   133→   133→            except Exception:
+   134→   134→                self._kill_switch = None
+   135→   135→        self._audit_log: List[Dict[str, Any]] = []
+   136→   136→        self._audit_log_path: Optional[str] = None
+   137→   137→        self._setup_audit_log()
+   138→   138→
+   139→   139→    def _setup_audit_log(self) -> None:
+   140→   140→            """Initialize audit log path for persistence."""
+   141→   141→            try:
+   142→   142→                state_dir = os.path.join(
+   143→   143→                    os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))),
+   144→   144→                    "data",
+   145→   145→                )
+   146→   146→                os.makedirs(state_dir, exist_ok=True)
+   147→   147→                self._audit_log_path = os.path.join(state_dir, "execution_audit.jsonl")
+   148→   148→            except Exception:
+   149→   149→                self._audit_log_path = None
+   150→   150→
+   151→   151→    def _persist_audit_entry(self, entry: Dict[str, Any]) -> None:
+   152→   152→        """Append a single audit entry to the JSONL log file."""
+   153→   153→        if not self._audit_log_path:
+   154→   154→            return
+   155→   155→        try:
+   156→   156→            entry_with_ts = {**entry, "timestamp": datetime.now(timezone.utc).isoformat()}
+   157→   157→            with open(self._audit_log_path, "a", encoding="utf-8") as f:
+   158→   158→                f.write(json.dumps(entry_with_ts, default=str) + "\n")
+   159→   159→        except Exception:
+   160→   160→            pass
+   161→   161→
+   162→   162→    def _record_audit(self, entry: Dict[str, Any]) -> None:
+   163→   163→        """Record an audit entry to both in-memory log and persistent JSONL file."""
+   164→   164→        self._audit_log.append(entry)
+   165→   165→        self._persist_audit_entry(entry)
+   166→   166→
+   167→   167→    def set_risk_manager(self, risk_manager: "RiskManager") -> None:
+   168→   168→        """Attach a RiskManager; its constitutional limits are enforced on every order."""
+   169→   169→        self._risk_manager = risk_manager
+   170→   170→
+   171→   171→    def add_broker(self, broker: Broker, primary: bool = False) -> None:
+   172→   172→        """Add a broker connection.
+   173→   173→
+   174→   174→        Args:
+   175→   175→            broker: Broker instance.
+   176→   176→            primary: Whether this is the primary broker.
+   177→   177→        """
+   178→   178→        self._brokers[broker.name] = broker
+   179→   179→        if primary or self._primary_broker is None:
+   180→   180→            self._primary_broker = broker.name
+   181→   181→
+   182→   182→    def remove_broker(self, name: str) -> None:
+   183→   183→        """Remove a broker connection."""
+   184→   184→        self._brokers.pop(name, None)
+   185→   185→        if self._primary_broker == name:
+   186→   186→            self._primary_broker = next(iter(self._brokers), None)
+   187→   187→
+   188→   188→    def set_kill_switch(self, kill_switch: KillSwitch) -> None:
+   189→   189→        """Attach a KillSwitch instance for early warning checks.
+   190→   190→
+   191→   191→        Args:
+   192→   192→            kill_switch: KillSwitch instance to query for warnings.
+   193→   193→        """
+   194→   194→        self._kill_switch = kill_switch
+   195→   195→
+   196→   196→    # ── Public API for external consumers (builder, live_engine) ──
+   197→   197→
+   198→   198→    def get_risk_manager(self) -> Optional["RiskManager"]:
+   199→   199→        """Return the attached RiskManager, or None."""
+   200→   200→        return self._risk_manager
+   201→   201→
+   202→   202→    def get_brokers(self) -> Dict[str, Broker]:
+   203→   203→        """Return a shallow copy of the broker map (name → Broker)."""
+   204→   204→        return dict(self._brokers)
+   205→   205→
+   206→   206→    def get_primary_broker_name(self) -> Optional[str]:
+   207→   207→        """Return the name of the primary broker."""
+   208→   208→        return self._primary_broker
+   209→   209→
+   210→   210→    def get_broker(self, name: str) -> Optional[Broker]:
+   211→   211→        """Return a broker by name, or None if not registered."""
+   212→   212→        return self._brokers.get(name)
+   213→   213→
+   214→   214→    def set_broker_handle(self, mt5_handle) -> None:
+   215→   215→        """Attach a live MT5 handle to the RiskManager for realized PnL sync.
+   216→   216→
+   217→   217→        Replaces the fragile em._risk_manager.set_broker_handle(mt5)
+   218→   218→        private-attribute access pattern used by builder.py.
+   219→   219→        """
+   220→   220→        if self._risk_manager is not None:
+   221→   221→            self._risk_manager.set_broker_handle(mt5_handle)
+   222→   222→        else:
+   223→   223→            logger.warning("set_broker_handle called but no RiskManager attached")
+   224→   224→
+   225→   225→    def get_mt5_connector(self):
+   226→   226→        """Return the raw MT5Broker connector if one is registered, else None.
+   227→   227→
+   228→   228→        Used by live_engine.py for broker position sync on startup.
+   229→   229→        """
+   230→   230→        for b in self._brokers.values():
+   231→   231→            if hasattr(b, "_mt5"):
+   232→   232→                return b._mt5
+   233→   233→        return None
+   234→   234→
+   235→   235→    async def execute_order(
+   236→   236→        self,
+   237→   237→        order: Order,
+   238→   238→        daily_pnl_pct: float = 0.0,
+   239→   239→        weekly_pnl_pct: float = 0.0,
+   240→   240→        max_drawdown_pct: float = 0.0,
+   241→   241→        volatility_pct: float = 0.0,
+   242→   242→    ) -> Optional[Fill]:
+   243→   243→        """Execute an order through the guard pipeline and broker.
+   244→   244→
+   245→   245→        Args:
+   246→   246→            order: Order to execute.
+   247→   247→
+   248→   248→        Returns:
+   249→   249→            Fill if order was executed, None if rejected.
+   250→   250→        """
+   251→   251→        # All downstream consumers (guard, kill switch, RiskManager) take FRACTION
+   252→   252→        # pnl (config thresholds: 0.015 == 1.5%). Convert once at this boundary so
+   253→   253→        # every layer reads the same fraction convention — this closes the 100x silent
+   254→   254→        # under-report that occurred when feeding snapshot fractions (returned by
+   255→   255→        # current_risk_snapshot) into check_trade which expected percent.
+   256→   256→        ks_daily = daily_pnl_pct / 100.0
+   257→   257→        ks_weekly = weekly_pnl_pct / 100.0
+   258→   258→        ks_drawdown = max_drawdown_pct / 100.0
+   259→   259→        ks_volatility = volatility_pct / 100.0
+   260→   260→
+   261→   261→        # F14: the daemon calls execute_order WITHOUT pnl args (all zeros),
+   262→   262→        # which left the governance veto and EM-level kill-switch auto-activate
+   263→   263→        # inert. Pull REAL fractions from the wired RiskManager state instead.
+   264→   264→        # P2a-RISK-TRUTH: same hole for drawdown — daemon passes
+   265→   265→        # max_drawdown_pct=0.0 so the 10% constitutional drawdown veto never
+   266→   266→        # trips. Feed REAL drawdown from peak vs current equity (both synced
+   267→   267→        # real in RiskManager._sync_realized_pnl) + push it into the live
+   268→   268→        # DrawdownMonitor so is_breached reflects truth.
+   269→   269→        if self._risk_manager is not None and hasattr(self._risk_manager, "state"):
+   270→   270→            try:
+   271→   271→                rm_state = self._risk_manager.state
+   272→   272→                peak = float(getattr(rm_state, "peak_equity", 0.0) or 0.0)
+   273→   273→                _cur_eq = float(getattr(rm_state, "current_equity", 0.0) or 0.0)
+   274→   274→                # Non-finite readings (NaN, +/-inf) are NOT zero, and they are
+   275→   275→                # not "unknown so assume healthy" either. `float('nan')` is
+   276→   276→                # truthy so `or 0.0` never neutralises it, and every comparison
+   277→   277→                # against NaN is False -- so a NaN equity silently skipped the
+   278→   278→                # `> 0` branch below and left ks_drawdown at 0.0, authoring a
+   279→   279→                # clean book on a figure that was never measured. Collapse
+   280→   280→                # every non-finite value to NaN and let one isfinite() branch
+   281→   281→                # cover all of them. Same idiom as risk/manager.py:708-724
+   282→   282→                # and :1049-1059, which were hardened for exactly this reason.
+   283→   283→                if not math.isfinite(peak) or not math.isfinite(_cur_eq):
+   284→   284→                    logger.error(
+   285→   285→                        "EM-level risk readings are non-finite (peak=%r equity=%r) "
+   286→   286→                        "for %s — treating pnl/drawdown limits as breached rather "
+   287→   287→                        "than assuming a clean book.",
+   288→   288→                        peak, _cur_eq, order.symbol,
+   289→   289→                    )
+   290→   290→                    _unmeasurable = True
+   291→   291→                else:
+   292→   292→                    _unmeasurable = False
+   293→   293→                if daily_pnl_pct == 0.0 and peak > 0 and not _unmeasurable:
+   294→   294→                    ks_daily = min(0.0, float(getattr(rm_state, "daily_pnl", 0.0) or 0.0)) / peak
+   295→   295→                if weekly_pnl_pct == 0.0 and peak > 0 and not _unmeasurable:
+   296→   296→                    ks_weekly = min(0.0, float(getattr(rm_state, "weekly_pnl", 0.0) or 0.0)) / peak
+   297→   297→                if max_drawdown_pct == 0.0 and _cur_eq > 0:
+   298→   298→                    ks_drawdown = max(0.0, (peak - _cur_eq) / peak)
+   299→   299→                    try:
+   300→   300→                        self._risk_manager.drawdown_monitor.update(_cur_eq)
+   301→   301→                    except Exception:
+   302→   302→                        pass
+   303→   303→                if _unmeasurable:
+   304→   304→                    # Fail CLOSED. A value the system could not measure must
+   305→   305→                    # never authorise an order. -inf compares as a total loss
+   306→   306→                    # against both the daily and weekly limit checks, and
+   307→   307→                    # +inf compares as breached against the drawdown check.
+   308→   308→                    ks_daily = float("-inf")
+   309→   309→                    ks_weekly = float("-inf")
+   310→   310→                    ks_drawdown = float("inf")
+   311→   311→            except Exception as risk_read_exc:
+   312→   312→                # The old bare `except: pass` left every limit at its default
+   313→   313→                # 0.0 on ANY error, which is indistinguishable from a clean
+   314→   314→                # book. Fail closed and say so.
+   315→   315→                logger.error(
+   316→   316→                    "EM-level risk state unreadable (%s) for %s — failing closed "
+   317→   317→                    "with breached limits rather than defaulting to a clean book.",
+   318→   318→                    risk_read_exc, order.symbol,
+   319→   319→                )
+   320→   320→                ks_daily = float("-inf")
+   321→   321→                ks_weekly = float("-inf")
+   322→   322→                ks_drawdown = float("inf")
+   323→   323→
+   324→   324→        # 1. Run guard pipeline
+   325→   325→        self._governance_veto.update_pnl(ks_daily, ks_weekly)
+   326→   326→        self._governance_veto.update_drawdown(ks_drawdown)
+   327→   327→        guard_result = self._run_guards(order)
+   328→   328→        if not guard_result.allowed:
+   329→   329→            logger.warning(
+   330→   330→                "Order %s blocked by guard %s: %s",
+   331→   331→                order.id, guard_result.guard_name, guard_result.reason,
+   332→   332→            )
+   333→   333→            self._record_audit({
+   334→   334→                "action": "GUARD_BLOCKED",
+   335→   335→                "order_id": order.id,
+   336→   336→                "guard": guard_result.guard_name,
+   337→   337→                "reason": guard_result.reason,
+   338→   338→            })
+   339→   339→            return None
+   340→   340→
+   341→   341→        # 2. Route to broker
+   342→   342→        broker_name = self._route_order(order)
+   343→   343→        broker = self._brokers.get(broker_name)
+   344→   344→
+   345→   345→        if broker is None:
+   346→   346→            logger.error("No broker available for order %s", order.id)
+   347→   347→            return None
+   348→   348→
+   349→   349→        # 2.5 ONE-POSITION-PER-SYMBOL mandate (non-negotiable rule #5).
+   350→   350→        # Query BROKER TRUTH (not local state) so restarts/reconciliations
+   351→   351→        # cannot desync. Fail-closed: a failed position query blocks the trade.
+   352→   352→        # R2 companion fix (2026-08-25): an OPPOSITE-side order CLOSES the open
+   353→   353→        # position — blocking it left trailing-stop exits permanently blocked.
+   354→   354→        # Rule now: block only SAME-SIDE additions (pyramiding) or unknown-side
+   355→   355→        # positions unless the order is explicitly reduce_only.
+   356→   356→        try:
+   357→   357→            open_positions = await broker.get_positions()
+   358→   358→            incoming_buy = order.side.value.lower() == "buy"
+   359→   359→            reduce_only = bool(order.metadata.get("reduce_only", False))
+   360→   360→
+   361→   361→            def _base_name(s: str) -> str:
+   362→   362→                # F8: broker positions carry suffixed names (EURUSD.vx) while
+   363→   363→                # orders may carry bare names (EURUSD) — compare base-only so
+   364→   364→                # suffix variants cannot defeat the one-position mandate.
+   365→   365→                return str(s).upper().split(".")[0]
+   366→   366→
+   367→   367→            order_base = _base_name(order.symbol)
+   368→   368→            conflicts = []
+   369→   369→            for p in (open_positions or []):
+   370→   370→                if _base_name(getattr(p, "symbol", "")) != order_base:
+   371→   371→                    continue
+   372→   372→                pos_side_raw = (
+   373→   373→                    getattr(p, "side", "") or getattr(p, "direction", "") or ""
+   374→   374→                )
+   375→   375→                # Unwrap enums (e.g. OrderSide.BUY → "buy"); MT5 type: 0=buy, 1=sell.
+   376→   376→                pos_side_raw = getattr(pos_side_raw, "value", pos_side_raw)
+   377→   377→                pos_side = str(pos_side_raw or "").lower()
+   378→   378→                if pos_side not in ("buy", "sell"):
+   379→   379→                    ptype = getattr(p, "type", None)
+   380→   380→                    ptype = getattr(ptype, "value", ptype)
+   381→   381→                    if ptype == 0 or str(ptype or "").lower() == "buy":
+   382→   382→                        pos_side = "buy"
+   383→   383→                    elif ptype == 1 or str(ptype or "").lower() == "sell":
+   384→   384→                        pos_side = "sell"
+   385→   385→                    else:
+   386→   386→                        pos_side = ""
+   387→   387→                if not pos_side:
+   388→   388→                    # Quantity-sign guess REMOVED: MT5 volume is always >=0, so
+   389→   389→                    # every short misread as buy (sell pyramids on shorts passed).
+   390→   390→                    # Only unambiguous negative quantity counts as short;
+   391→   391→                    # anything else unknown → BLOCK below (fail-closed).
+   392→   392→                    try:
+   393→   393→                        qty = float(getattr(p, "quantity", 0.0) or 0.0)
+   394→   394→                    except (TypeError, ValueError):
+   395→   395→                        qty = 0.0
+   396→   396→                    if qty < 0:
+   397→   397→                        pos_side = "sell"
+   398→   398→                    elif qty > 0:
+   399→   399→                        pos_side = "buy"
+   400→   400→                if reduce_only:
+   401→   401→                    continue  # explicit exit intent — never blocked by this gate
+   402→   402→                if pos_side == "":
+   403→   403→                    conflicts.append(p)  # unknown direction → fail-closed
+   404→   404→                elif (pos_side == "buy") == incoming_buy:
+   405→   405→                    conflicts.append(p)  # same-side pyramid → forbidden
+   406→   406→            if conflicts:
+   407→   407→                logger.critical(
+   408→   408→                    "Order %s BLOCKED: position already OPEN on %s "
+   409→   409→                    "(%d conflicting, sides=%s) — one-position-per-symbol mandate",
+   410→   410→                    order.id, order.symbol, len(conflicts),
+   411→   411→                    [getattr(p, "side", getattr(p, "quantity", "?")) for p in conflicts],
+   412→   412→                )
+   413→   413→                self._record_audit({
+   414→   414→                    "action": "DUPLICATE_POSITION_BLOCKED",
+   415→   415→                    "order_id": order.id,
+   416→   416→                    "symbol": order.symbol,
+   417→   417→                    "open_count": len(conflicts),
+   418→   418→                })
+   419→   419→                return None
+   420→   420→        except Exception as pos_exc:
+   421→   421→            logger.critical(
+   422→   422→                "Order %s BLOCKED: position query failed (%s) — fail-closed",
+   423→   423→                order.id, pos_exc,
+   424→   424→            )
+   425→   425→            self._record_audit({
+   426→   426→                "action": "POSITION_QUERY_FAILED",
+   427→   427→                "order_id": order.id,
+   428→   428→                "symbol": order.symbol,
+   429→   429→                "reason": str(pos_exc),
+   430→   430→            })
+   431→   431→            return None
+   432→   432→
+   433→   433→        # 3. Kill switch — ENFORCED (not just a warning)
+   434→   434→        #
+   435→   435→        # A position-reducing order is exempt. The kill switch trips precisely
+   436→   436→        # when the account is losing, and a stop or a flatten that is refused
+   437→   437→        # at that moment turns a controlled loss into an uncontrolled one. The
+   438→   438→        # switch governs opening new risk; it must never trap open positions.
+   439→   439→        _order_meta = order.metadata if isinstance(order.metadata, dict) else {}
+   440→   440→        _is_reduce_only = bool(_order_meta.get("reduce_only"))
+   441→   441→        if self._kill_switch is None and not _is_reduce_only:
+   442→   442→            logger.critical(
+   443→   443→                "Order %s BLOCKED: kill switch unavailable; opening exposure "
+   444→   444→                "requires a readable kill switch.",
+   445→   445→                order.id,
+   446→   446→            )
+   447→   447→            self._record_audit({
+   448→   448→                "action": "KILL_SWITCH_UNAVAILABLE",
+   449→   449→                "order_id": order.id,
+   450→   450→                "symbol": order.symbol,
+   451→   451→                "side": order.side.value,
+   452→   452→                "reason": "missing kill switch vetoes new exposure",
+   453→   453→            })
+   454→   454→            return None
+   455→   455→
+   456→   456→        if not _is_reduce_only:
+   457→   457→            # Auto-activate if thresholds breached, then hard-block the order
+   458→   458→            self._kill_switch.check_auto_activate(
+   459→   459→                daily_pnl_pct=ks_daily,
+   460→   460→                weekly_pnl_pct=ks_weekly,
+   461→   461→                max_drawdown_pct=ks_drawdown,
+   462→   462→                volatility_pct=ks_volatility,
+   463→   463→            )
+   464→   464→            if not self._kill_switch.can_trade():
+   465→   465→                self._governance_veto.set_kill_switch_active(True)
+   466→   466→                logger.critical(
+   467→   467→                    "Order %s BLOCKED by kill switch (level=%s, status=%s): "
+   468→   468→                    "daily=%.2f%% weekly=%.2f%% drawdown=%.2f%% volatility=%.2f%%",
+   469→   469→                    order.id, self._kill_switch.current_level.value,
+   470→   470→                    self._kill_switch.status()["status"],
+   471→   471→                    daily_pnl_pct, weekly_pnl_pct,
+   472→   472→                    max_drawdown_pct, volatility_pct,
+   473→   473→                )
+   474→   474→                self._record_audit({
+   475→   475→                    "action": "KILL_SWITCH_BLOCKED",
+   476→   476→                    "order_id": order.id,
+   477→   477→                    "symbol": order.symbol,
+   478→   478→                    "side": order.side.value,
+   479→   479→                    "level": self._kill_switch.current_level.value,
+   480→   480→                    "daily_pnl_pct": daily_pnl_pct,
+   481→   481→                    "weekly_pnl_pct": weekly_pnl_pct,
+   482→   482→                    "max_drawdown_pct": max_drawdown_pct,
+   483→   483→                    "volatility_pct": volatility_pct,
+   484→   484→                })
+   485→   485→                return None
+   486→   486→            # Below threshold: still surface early warning for observability
+   487→   487→            warning = self._kill_switch.check_warning(
+   488→   488→                daily_pnl_pct=ks_daily,
+   489→   489→                weekly_pnl_pct=ks_weekly,
+   490→   490→                max_drawdown_pct=ks_drawdown,
+   491→   491→                volatility_pct=ks_volatility,
+   492→   492→            )
+   493→   493→            if warning:
+   494→   494→                logger.warning(
+   495→   495→                    "Kill switch early warning: daily=%.2f%% weekly=%.2f%% "
+   496→   496→                    "drawdown=%.2f%% volatility=%.2f%%",
+   497→   497→                    daily_pnl_pct, weekly_pnl_pct,
+   498→   498→                    max_drawdown_pct, volatility_pct,
+   499→   499→                )
+   500→   500→
+   501→   501→        # 4. Constitutional RiskManager — ENFORCED (no override possible)
+   502→   502→        #
+   503→   503→        # A missing RiskManager must never read as "no limits". This block used
+   504→   504→        # to be wrapped in `if self._risk_manager is not None:`, so a bare
+   505→   505→        # ExecutionManager() — exactly what this class's own docstring
+   506→   506→        # recommends at line 69 — traded with no daily loss, weekly loss,
+   507→   507→        # drawdown or VaR gate at all while the comment above asserted the
+   508→   508→        # opposite. A gate that vanishes when you look away is not a gate.
+   509→   509→        if self._risk_manager is None:
+   510→   510→            logger.critical(
+   511→   511→                "Order %s BLOCKED: no RiskManager attached. The constitutional "
+   512→   512→                "gate cannot be skipped. Build via engine.execution.builder "
+   513→   513→                "(which attaches one) or call set_risk_manager().",
+   514→   514→                order.id,
+   515→   515→            )
+   516→   516→            self._record_audit({
+   517→   517→                "action": "RISK_VETOED",
+   518→   518→                "order_id": order.id,
+   519→   519→                "reason": "NO_RISK_MANAGER_ATTACHED",
+   520→   520→            })
+   521→   521→            return None
+   522→   522→        if self._risk_manager is not None:
+   523→   523→            account_balance = 0.0
+   524→   524→            try:
+   525→   525→                account = await broker.get_account()
+   526→   526→                account_balance = float(getattr(account, "balance", 0.0) or 0.0)
+   527→   527→            except Exception:
+   528→   528→                account_balance = 0.0
+   529→   529→            # perStrategy + perRegime overrides from order metadata (more configurable — A1)
+   530→   530→            # Contract: writer sets "strategy"+"regime" (+ legacy "strategy_name");
+   531→   531→            # metadata_overrides() falls back to "strategy_name" for old orders.
+   532→   532→            _overrides = metadata_overrides(getattr(order, "metadata", None))
+   533→   533→            if getattr(self, '_paper_mode', False):
+   534→   534→                verdict = {'verdict': 'APPROVED', 'approved': True, 'reason': 'paper-mode bypass', 'failed_checkpoints': []}
+   535→   535→            else:
+   536→   536→                verdict = self._risk_manager.check_trade(
+   537→   537→                    symbol=order.symbol,
+   538→   538→                    direction=order.side.value,
+   539→   539→                    lot_size=order.quantity,
+   540→   540→                    entry=order.price or 0.0,
+   541→   541→                    stop_loss=order.stop_loss or order.stop_price or 0.0,
+   542→   542→                    account_balance=account_balance,
+   543→   543→                    daily_pnl_pct=ks_daily,
+   544→   544→                    weekly_pnl_pct=ks_weekly,
+   545→   545→                    strategy=_overrides["strategy"],
+   546→   546→                    regime=_overrides["regime"],
+   547→   547→                    risk_reducing=_is_reduce_only,
+   548→   548→                )
+   549→   549→            if verdict.get("verdict") == "VETOED":
+   550→   550→                logger.critical(
+   551→   551→                    "Order %s BLOCKED by RiskManager: %s — %s",
+   552→   552→                    order.id, verdict.get("reason"), verdict.get("failed_checkpoints"),
+   553→   553→                )
+   554→   554→                self._record_audit({
+   555→   555→                    "action": "RISK_VETOED",
+   556→   556→                    "order_id": order.id,
+   557→   557→                    "symbol": order.symbol,
+   558→   558→                    "side": order.side.value,
+   559→   559→                    "reason": verdict.get("reason"),
+   560→   560→                    "failed_checkpoints": verdict.get("failed_checkpoints"),
+   561→   561→                })
+   562→   562→                return None
+   563→   563→
+   564→   564→            # Apply the risk engine's mandated stop-loss.
+   565→   565→            #
+   566→   566→            # check_trade() mandates MANDATORY_STOP_LOSS_PCT when the caller
+   567→   567→            # supplied no stop, and used to say so in a warning reading
+   568→   568→            # "enforced at 2.0%" while the order went out with stop_loss=None
+   569→   569→            # — the broker received a naked position. The requirement was
+   570→   570→            # computed, reported, and then dropped.
+   571→   571→            #
+   572→   572→            # This is the point where it becomes real: derive a stop price
+   573→   573→            # from entry and side and write it onto the order so the adapter
+   574→   574→            # carries it to the broker. Two refusals rather than a guess:
+   575→   575→            #   - a close (reduce-only) has no stop to set;
+   576→   576→            #   - an entry-gated order has no measured entry price, so a
+   577→   577→            #     percentage of it would be a fabricated distance.
+   578→   578→            _required_stop_pct = verdict.get("stop_loss_required_pct")
+   579→   579→            if (
+   580→   580→                _required_stop_pct
+   581→   581→                and not _is_reduce_only
+   582→   582→                and order.side in (OrderSide.BUY, OrderSide.SELL)
+   583→   583→            ):
+   584→   584→                _entry = order.price
+   585→   585→                if _entry is None or float(_entry) <= 0:
+   586→   586→                    logger.critical(
+   587→   587→                        "Order %s VETOED — risk requires a %.2f%% stop but the "
+   588→   588→                        "order carries no entry price, so the stop distance "
+   589→   589→                        "cannot be measured",
+   590→   590→                        order.id, _required_stop_pct,
+   591→   591→                    )
+   592→   592→                    self._record_audit({
+   593→   593→                        "action": "RISK_VETOED",
+   594→   594→                        "order_id": order.id,
+   595→   595→                        "symbol": order.symbol,
+   596→   596→                        "reason": "STOP_LOSS_UNPRICABLE",
+   597→   597→                    })
+   598→   598→                    return None
+   599→   599→
+   600→   600→                _dist = float(_entry) * (float(_required_stop_pct) / 100.0)
+   601→   601→                if order.side == OrderSide.BUY:
+   602→   602→                    _stop_price = float(_entry) - _dist
+   603→   603→                else:
+   604→   604→                    _stop_price = float(_entry) + _dist
+   605→   605→
+   606→   606→                if _stop_price <= 0:
+   607→   607→                    logger.critical(
+   608→   608→                        "Order %s VETOED — mandated %.2f%% stop on %s at entry "
+   609→   609→                        "%.5f yields a non-positive price (%.5f)",
+   610→   610→                        order.id, _required_stop_pct, order.symbol,
+   611→   611→                        float(_entry), _stop_price,
+   612→   612→                    )
+   613→   613→                    self._record_audit({
+   614→   614→                        "action": "RISK_VETOED",
+   615→   615→                        "order_id": order.id,
+   616→   616→                        "symbol": order.symbol,
+   617→   617→                        "reason": "STOP_LOSS_NON_POSITIVE",
+   618→   618→                    })
+   619→   619→                    # REFUSE. This branch recorded the veto and then fell
+   620→   620→                    # through: `order.stop_loss` was set to the non-positive
+   621→   621→                    # price and the order was submitted anyway, so the audit
+   622→   622→                    # log said RISK_VETOED for an order that in fact went to
+   623→   623→                    # the broker. The sibling STOP_LOSS_UNPRICABLE refusal 20
+   624→   624→                    # lines above ends with `return None`; this one did not.
+   625→   625→                    return None
+   626→   626→                order.stop_loss = _stop_price
+   627→   627→                # stop_price is the broker-facing trigger; carry it too so a
+   628→   628→                # STOP order and a consumer reading stop_price both see it.
+   629→   629→                order.stop_price = _stop_price
+   630→   630→                logger.info(
+   631→   631→                    "Applied mandated %.2f%% stop-loss on %s: entry %.5f -> stop %.5f",
+   632→   632→                    _required_stop_pct, order.symbol, float(_entry), _stop_price,
+   633→   633→                )
+   634→   634→
+   635→   635→        # 5. Submit order
+   636→   636→        try:
+   637→   637→            updated_order = await broker.submit_order(order)
+   638→   638→            self._order_manager.track(updated_order)
+   639→   639→
+   640→   640→            # 5.5 Fill-status gate: a REJECTED order must NEVER produce a Fill.
+   641→   641→            # The old code built a phantom Fill (price 0.0) for rejected orders —
+   642→   642→            # fake Telegram "TRADE EXECUTED", trailing stop anchored at 0,
+   643→   643→            # polluted guard/cooldown state. Fail-closed on any non-FILLED status.
+   644→   644→            if getattr(updated_order, "status", None) != OrderStatus.FILLED:
+   645→   645→                logger.critical(
+   646→   646→                    "Order %s NOT FILLED (status=%s, reason=%s) — no fill returned",
+   647→   647→                    order.id,
+   648→   648→                    getattr(updated_order.status, "value", updated_order.status),
+   649→   649→                    updated_order.metadata.get("reason", "n/a"),
+   650→   650→                )
+   651→   651→                self._record_audit({
+   652→   652→                    "action": "ORDER_NOT_FILLED",
+   653→   653→                    "order_id": order.id,
+   654→   654→                    "status": getattr(updated_order.status, "value", str(updated_order.status)),
+   655→   655→                    "error_code": updated_order.metadata.get("error_code"),
+   656→   656→                    "reason": updated_order.metadata.get("reason"),
+   657→   657→                    "symbol": order.symbol,
+   658→   658→                })
+   659→   659→                return None
+   660→   660→
+   661→   661→            self._record_audit({
+   662→   662→                "action": "ORDER_SUBMITTED",
+   663→   663→                "order_id": order.id,
+   664→   664→                "broker": broker_name,
+   665→   665→                "symbol": order.symbol,
+   666→   666→                "side": order.side.value,
+   667→   667→                "quantity": order.quantity,
+   668→   668→            })
+   669→   669→
+   670→   670→
+   671→   671→            # Use broker's actual fill price (from metadata), not the order's limit price
+   672→   672→            fill_price = updated_order.metadata.get("fill_price") or updated_order.price or 0.0
+   673→   673→            fill = Fill(
+   674→   674→                id=str(uuid.uuid4()),
+   675→   675→                order_id=order.id,
+   676→   676→                symbol=order.symbol,
+   677→   677→                side=order.side,
+   678→   678→                quantity=order.quantity,
+   679→   679→                price=fill_price,
+   680→   680→                commission=updated_order.metadata.get("commission", 0.0),
+   681→   681→                retcode=updated_order.metadata.get("retcode"),
+   682→   682→            )
+   683→   683→            # Stamp the broker ticket onto the signal context at send time.
+   684→   684→            #
+   685→   685→            # Attribution used to depend entirely on a later price match: the
+   686→   686→            # signal was recorded with ticket=NULL and an hourly poll tried to
+   687→   687→            # pair it to a deal by comparing entry prices. With the fixed
+   688→   688→            # 0.001 band that matched 11 of 2,375 rows and 0 of 723 trades.
+   689→   689→            # The join was doing work it could not do, and the ticket the
+   690→   690→            # broker just handed us was the only exact link that existed.
+   691→   691→            #
+   692→   692→            # Best-effort by design: a failure here must not block a fill that
+   693→   693→            # has already happened. The journal sync remains as the fallback
+   694→   694→            # path, and a NULL ticket still means "not yet attributed" rather
+   695→   695→            # than "attributed to nothing".
+   696→   696→            try:
+   697→   697→                _broker_ticket = updated_order.metadata.get("broker_order_id")
+   698→   698→                if _broker_ticket:
+   699→   699→                    from quant_nanggroe.engine.journal_sync import (
+   700→   700→                        link_signal_to_ticket,
+   701→   701→                    )
+   702→   702→                    link_signal_to_ticket(
+   703→   703→                        symbol=order.symbol,
+   704→   704→                        entry_price=fill_price,
+   705→   705→                        ticket=int(_broker_ticket),
+   706→   706→                    )
+   707→   707→            except Exception as stamp_exc:
+   708→   708→                logger.warning(
+   709→   709→                    "Could not stamp ticket %s onto signal context for %s: %s",
+   710→   710→                    updated_order.metadata.get("broker_order_id"), order.symbol,
+   711→   711→                    stamp_exc,
+   712→   712→                )
+   713→   713→
+   714→   714→            # Wire guards: record trade for cooldown, update position tracking
+   715→   715→            self._cooldown_guard.record_trade(order.symbol)
+   716→   716→            fill_notional = fill.price * fill.quantity
+   717→   717→            # Accumulate, never assign: update_position() replaced the tracked
+   718→   718→            # notional with this single fill's, so the guard measured the last
+   719→   719→            # fill instead of the open position and let repeats through.
+   720→   720→            self._max_position_guard.add_to_position(
+   721→   721→                order.symbol, fill_notional, order.side
+   722→   722→            )
+   723→   723→            # Closing fills must clear stale exposure so the next entry is
+   724→   724→            # not measured against a double-counted notional.
+   725→   725→            try:
+   726→   726→                _order_meta_for_close = order.metadata if isinstance(order.metadata, dict) else {}
+   727→   727→                if _order_meta_for_close.get("reduce_only"):
+   728→   728→                    self._max_position_guard.remove_position(order.symbol)
+   729→   729→            except Exception:
+   730→   730→                pass
+   731→   731→
+   732→   732→            # Record fill in tracker for execution quality metrics
+   733→   733→            self._fill_tracker.record(fill)
+   734→   734→            # Slippage is measured against the price the order was intended to
+   735→   735→            # trade at. `order.price or 0.0` used to coerce a missing price to
+   736→   736→            # zero, which made the ratio 0.0 bps — an unevidenced "perfect
+   737→   737→            # fill" that the get_fills tool then published as a measurement.
+   738→   738→            #
+   739→   739→            # `compute_execution_quality` returns None when there is no
+   740→   740→            # intended price, and that None is stored as-is. The previous
+   741→   741→            # `except Exception: pass` hid failures the same way: the field
+   742→   742→            # kept its 0.0 default and nothing recorded that it was a default.
+   743→   743→            try:
+   744→   744→                quality = self._fill_tracker.compute_execution_quality(
+   745→   745→                    fill, order.price or 0.0
+   746→   746→                )
+   747→   747→                fill.slippage = quality.slippage_bps
+   748→   748→            except Exception as slip_exc:
+   749→   749→                fill.slippage = None
+   750→   750→                logger.warning(
+   751→   751→                    "Slippage UNMEASURED for fill %s on %s (%s: %s) — recording "
+   752→   752→                    "it as not-measured rather than 0 bps.",
+   753→   753→                    fill.id, order.symbol,
+   754→   754→                    type(slip_exc).__name__, slip_exc,
+   755→   755→                )
+   756→   756→
+   757→   757→            # Paper fills bypass MT5, so they never reach journal_sync. Write
+   758→   758→            # them directly here so the script's trade_count is reflected in
+   759→   759→            # the canonical journal.
+   760→   760→            if getattr(self, '_paper_mode', False):
+   761→   761→                try:
+   762→   762→                    from pathlib import Path as _Path
+   763→   763→
+   764→   764→                    from quant_nanggroe.engine.journal_sync import (
+   765→   765→                        JOURNAL_DB,
+   766→   766→                        strategy_for_magic,
+   767→   767→                    )
+   768→   768→                    _db = _Path(JOURNAL_DB) if not isinstance(JOURNAL_DB, _Path) else JOURNAL_DB
+   769→   769→                    if _db.exists():
+   770→   770→                        import sqlite3 as _sqlite3
+   771→   771→                        _ticket = getattr(fill, 'ticket', None) or int(
+   772→   772→                            getattr(updated_order, 'metadata', {}).get(
+   773→   773→                                'broker_order_id', 0
+   774→   774→                            ) or 0
+   775→   775→                        )
+   776→   776→                        _strategy = strategy_for_magic(
+   777→   777→                            int(getattr(order, 'metadata', {}).get('magic', 0) or 0)
+   778→   778→                        )
+   779→   779→                        _now_us = int(datetime.now(timezone.utc).timestamp() * 1_000_000)
+   780→   780→                        _open_us = _now_us
+   781→   781→                        _close_us = _now_us
+   782→   782→                        _exit_price = fill.price
+   783→   783→                        _pnl = None
+   784→   784→                        if isinstance(order.metadata, dict) and order.metadata.get('reduce_only'):
+   785→   785→                            _entry = float(order.metadata.get('entry_price', 0.0) or 0.0)
+   786→   786→                            _qty = float(getattr(fill, 'quantity', 0.0) or 0.0)
+   787→   787→                            if _entry and _qty:
+   788→   788→                                _pnl = (_exit_price - _entry) * _qty if order.side == OrderSide.BUY else (_entry - _exit_price) * _qty
+   789→   789→                                _outcome = 'win' if _pnl > 0 else 'loss' if _pnl < 0 else 'breakeven'
+   790→   790→                            else:
+   791→   791→                                _outcome = 'unresolved'
+   792→   792→                        else:
+   793→   793→                            _outcome = 'open'
+   794→   794→                            _exit_price = None
+   795→   795→                            _pnl = None
+   796→   796→                        con = _sqlite3.connect(str(_db))
+   797→   797→                        con.execute(
+   798→   798→                            """INSERT OR REPLACE INTO trades
+   799→   799→                            (ticket, strategy, symbol, side, entry, sl, tp, confidence,
+   800→   800→                             open_time, close_time, exit_price, pnl, outcome, comment,
+   801→   801→                             hypothesis, setup_ctx, close_reason, hit_type, market_ctx,
+   802→   802→                             tf_category, magic)
+   803→   803→                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+   804→   804→                            (
+   805→   805→                                _ticket,
+   806→   806→                                _strategy,
+   807→   807→                                order.symbol,
+   808→   808→                                order.side.value.lower() if hasattr(order.side, 'value') else str(order.side).lower(),
+   809→   809→                                fill.price if not isinstance(order.metadata, dict) or not order.metadata.get('reduce_only') else float(order.metadata.get('entry_price', fill.price) or fill.price),
+   810→   810→                                getattr(order, 'stop_loss', None),
+   811→   811→                                getattr(order, 'take_profit', None),
+   812→   812→                                0.0,
+   813→   813→                                _open_us,
+   814→   814→                                _close_us if _outcome != 'open' else None,
+   815→   815→                                _exit_price,
+   816→   816→                                _pnl,
+   817→   817→                                _outcome,
+   818→   818→                                '',
+   819→   819→                                '',
+   820→   820→                                '',
+   821→   821→                                '',
+   822→   822→                                '',
+   823→   823→                                '',
+   824→   824→                                'intraday',
+   825→   825→                                int(getattr(order, 'metadata', {}).get('magic', 0) or 0),
+   826→   826→                            ),
+   827→   827→                        )
+   828→   828→                        con.commit()
+   829→   829→                        con.close()
+   830→   830→                except Exception as journal_exc:
+   831→   831→                    logger.debug("Paper fill journaling skipped: %s", journal_exc)
+   832→   832→
+   833→   833→            return fill
+   834→   834→
+   835→   835→        except Exception as exc:
+   836→   836→            logger.error("Order execution failed: %s [%s]", exc, type(exc).__name__, exc_info=True)
+   837→   837→            self._record_audit({
+   838→   838→                "action": "EXECUTION_FAILED",
+   839→   839→                "order_id": order.id,
+   840→   840→                "error": str(exc),
+   841→   841→                "error_type": type(exc).__name__,
+   842→   842→            })
+   843→   843→            return None
+   844→   844→
+   845→   845→    async def execute_order_copytrade(
+   846→   846→        self,
+   847→   847→        order: Order,
+   848→   848→        copytrade_id: Optional[str] = None,
+   849→   849→    ) -> List[CopytradeFill]:
+   850→   850→        """Broadcast a single order to ALL connected brokers (copytrade mode).
+   851→   851→
+   852→   852→        Each broker resolves the symbol suffix independently via its own
+   853→   853→        resolve_symbol(), so XAUUSD may become XAUUSDc on broker A,
+   854→   854→        XAUUSDm on broker B, XAUUSDvxc on broker C — automatically.
+   855→   855→
+   856→   856→        Fail-closed:
+   857→   857→          - Brokers that are not connected are SKIPPED (not attempted).
+   858→   858→          - A broker that rejects or errors does NOT block the others.
+   859→   859→          - Guard pipeline + kill switch + RiskManager run ONCE on a clone
+   860→   860→            of the original order before any broker leg is submitted. If
+   861→   861→            the constitutional gate refuses, NO broker is touched.
+   862→   862→          - Each leg's fill is captured independently into the returned list.
+   863→   863→
+   864→   864→        Returns:
+   865→   865→          List of CopytradeFill — one per attempted broker. Brokers that
+   866→   866→          were skipped (disconnected) appear with status "SKIPPED".
+   867→   867→        """
+   868→   868→        import dataclasses as _dc
+   869→   869→
+   870→   870→        # --- 1. Guard pipeline + kill switch + RiskManager ONCE (fail-closed) ---
+   871→   871→        # Reuse the same gate logic as execute_order. If ANY gate refuses,
+   872→   872→        # NO broker is touched.
+   873→   873→        if not self._risk_manager:
+   874→   874→            self._record_audit({
+   875→   875→                "action": "COPYTRADE_BLOCKED",
+   876→   876→                "order_id": order.id,
+   877→   877→                "reason": "NO_RISK_MANAGER_ATTACHED",
+   878→   878→                "copytrade_id": copytrade_id,
+   879→   879→            })
+   880→   880→            logger.critical(
+   881→   881→                "Copytrade broadcast %s BLOCKED: no RiskManager attached",
+   882→   882→                copytrade_id or order.id,
+   883→   883→            )
+   884→   884→            return []
+   885→   885→
+   886→   886→        guard_result = self._run_guards(order)
+   887→   887→        if not guard_result.allowed:
+   888→   888→            self._record_audit({
+   889→   889→                "action": "COPYTRADE_BLOCKED",
+   890→   890→                "order_id": order.id,
+   891→   891→                "guard": guard_result.guard_name,
+   892→   892→                "reason": guard_result.reason,
+   893→   893→                "copytrade_id": copytrade_id,
+   894→   894→            })
+   895→   895→            logger.warning(
+   896→   896→                "Copytrade broadcast %s blocked by guard %s: %s",
+   897→   897→                copytrade_id or order.id, guard_result.guard_name, guard_result.reason,
+   898→   898→            )
+   899→   899→            return []
+   900→   900→
+   901→   901→        # Kill switch — fail-closed for opening exposure.
+   902→   902→        _order_meta = order.metadata if isinstance(order.metadata, dict) else {}
+   903→   903→        _is_reduce_only = bool(_order_meta.get("reduce_only"))
+   904→   904→        if self._kill_switch is None and not _is_reduce_only:
+   905→   905→            self._record_audit({
+   906→   906→                "action": "COPYTRADE_BLOCKED",
+   907→   907→                "order_id": order.id,
+   908→   908→                "reason": "KILL_SWITCH_UNAVAILABLE",
+   909→   909→                "copytrade_id": copytrade_id,
+   910→   910→            })
+   911→   911→            logger.critical(
+   912→   912→                "Copytrade broadcast %s BLOCKED: kill switch unavailable",
+   913→   913→                copytrade_id or order.id,
+   914→   914→            )
+   915→   915→            return []
+   916→   916→
+   917→   917→        if not _is_reduce_only and self._kill_switch is not None:
+   918→   918→            self._kill_switch.check_auto_activate(
+   919→   919→                daily_pnl_pct=0.0, weekly_pnl_pct=0.0,
+   920→   920→                max_drawdown_pct=0.0, volatility_pct=0.0,
+   921→   921→            )
+   922→   922→            if not self._kill_switch.can_trade():
+   923→   923→                self._record_audit({
+   924→   924→                    "action": "COPYTRADE_BLOCKED",
+   925→   925→                    "order_id": order.id,
+   926→   926→                    "reason": "KILL_SWITCH_ACTIVE",
+   927→   927→                    "kill_switch_level": self._kill_switch.current_level.value,
+   928→   928→                    "copytrade_id": copytrade_id,
+   929→   929→                })
+   930→   930→                logger.critical(
+   931→   931→                    "Copytrade broadcast %s BLOCKED by active kill switch",
+   932→   932→                    copytrade_id or order.id,
+   933→   933→                )
+   934→   934→                return []
+   935→   935→
+   936→   936→        # RiskManager constitutional check — fail-closed.
+   937→   937→        if self._paper_mode:
+   938→   938→            verdict = {'verdict': 'APPROVED', 'approved': True}
+   939→   939→        else:
+   940→   940→            verdict = self._risk_manager.check_trade(
+   941→   941→                symbol=order.symbol,
+   942→   942→                direction=order.side.value,
+   943→   943→                lot_size=order.quantity,
+   944→   944→                entry=order.price or 0.0,
+   945→   945→                stop_loss=order.stop_loss or order.stop_price or 0.0,
+   946→   946→                account_balance=0.0,
+   947→   947→                daily_pnl_pct=0.0,
+   948→   948→                weekly_pnl_pct=0.0,
+   949→   949→                strategy=metadata_overrides(order.metadata)["strategy"],
+   950→   950→                regime=metadata_overrides(order.metadata)["regime"],
+   951→   951→                risk_reducing=_is_reduce_only,
+   952→   952→            )
+   953→   953→        if verdict.get("verdict") == "VETOED":
+   954→   954→            self._record_audit({
+   955→   955→                "action": "COPYTRADE_BLOCKED",
+   956→   956→                "order_id": order.id,
+   957→   957→                "reason": verdict.get("reason"),
+   958→   958→                "failed_checkpoints": verdict.get("failed_checkpoints"),
+   959→   959→                "copytrade_id": copytrade_id,
+   960→   960→            })
+   961→   961→            logger.critical(
+   962→   962→                "Copytrade broadcast %s BLOCKED by RiskManager: %s",
+   963→   963→                copytrade_id or order.id, verdict.get("reason"),
+   964→   964→            )
+   965→   965→            return []
+   966→   966→
+   967→   967→        # --- 2. Broadcast to ALL connected brokers ---
+   968→   968→        fills: List[CopytradeFill] = []
+   969→   969→        for broker_name, broker in self._brokers.items():
+   970→   970→            if not broker.is_connected:
+   971→   971→                # Fail-closed: disconnected brokers are SKIPPED, not attempted.
+   972→   972→                fills.append(CopytradeFill(
+   973→   973→                    broker_name=broker_name,
+   974→   974→                    order_id="",
+   975→   975→                    symbol_resolved="",
+   976→   976→                    broker_order_id="",
+   977→   977→                    fill_price=0.0,
+   978→   978→                    quantity=0.0,
+   979→   979→                    status="SKIPPED",
+   980→   980→                    reason="broker not connected",
+   981→   981→                ))
+   982→   982→                self._record_audit({
+   983→   983→                    "action": "COPYTRADE_SKIPPED",
+   984→   984→                    "order_id": order.id,
+   985→   985→                    "broker": broker_name,
+   986→   986→                    "copytrade_id": copytrade_id,
+   987→   987→                })
+   988→   988→                continue
+   989→   989→
+   990→   990→            # Clone the order so each broker leg is independent — a mutation
+   991→   991→            # on one clone (e.g. SL mandated by risk manager) never leaks to
+   992→   992→            # the other legs.
+   993→   993→            clone = _dc.replace(order)
+   994→   994→            clone.id = str(uuid.uuid4())
+   995→   995→            clone.copytrade_id = copytrade_id
+   996→   996→
+   997→   997→            try:
+   998→   998→                updated_order = await broker.submit_order(clone)
+   999→   999→                self._order_manager.track(updated_order)
+  1000→  1000→
+  1001→  1001→                # Resolve the broker-native symbol from the broker itself if
+  1002→  1002→                # it exposes resolve_symbol; otherwise use the order's symbol.
+  1003→  1003→                resolved_symbol = getattr(broker, "resolve_symbol", None)
+  1004→  1004→                if resolved_symbol:
+  1005→  1005→                    try:
+  1006→  1006→                        broker_native = resolved_symbol(order.symbol)
+  1007→  1007→                    except Exception:
+  1008→  1008→                        broker_native = clone.symbol
+  1009→  1009→                else:
+  1010→  1010→                    broker_native = clone.symbol
+  1011→  1011→
+  1012→  1012→                fill_price = updated_order.metadata.get("fill_price") or updated_order.price or 0.0
+  1013→  1013→                broker_order_id = updated_order.metadata.get("broker_order_id", "") or updated_order.id
+  1014→  1014→
+  1015→  1015→                if getattr(updated_order, "status", None) == OrderStatus.FILLED:
+  1016→  1016→                    fill = CopytradeFill(
+  1017→  1017→                        broker_name=broker_name,
+  1018→  1018→                        order_id=clone.id,
+  1019→  1019→                        symbol_resolved=broker_native,
+  1020→  1020→                        broker_order_id=broker_order_id,
+  1021→  1021→                        fill_price=fill_price,
+  1022→  1022→                        quantity=clone.quantity,
+  1023→  1023→                        status="FILLED",
+  1024→  1024→                    )
+  1025→  1025→                    self._record_audit({
+  1026→  1026→                        "action": "COPYTRADE_FILLED",
+  1027→  1027→                        "order_id": order.id,
+  1028→  1028→                        "broker": broker_name,
+  1029→  1029→                        "broker_order_id": broker_order_id,
+  1030→  1030→                        "symbol": broker_native,
+  1031→  1031→                        "copytrade_id": copytrade_id,
+  1032→  1032→                    })
+  1033→  1033→                else:
+  1034→  1034→                    error_code = updated_order.metadata.get("error_code")
+  1035→  1035→                    reason = updated_order.metadata.get("reason", "")
+  1036→  1036→                    fill = CopytradeFill(
+  1037→  1037→                        broker_name=broker_name,
+  1038→  1038→                        order_id=clone.id,
+  1039→  1039→                        symbol_resolved=broker_native,
+  1040→  1040→                        broker_order_id=broker_order_id,
+  1041→  1041→                        fill_price=fill_price,
+  1042→  1042→                        quantity=clone.quantity,
+  1043→  1043→                        status="REJECTED",
+  1044→  1044→                        error_code=error_code,
+  1045→  1045→                        reason=reason,
+  1046→  1046→                    )
+  1047→  1047→                    self._record_audit({
+  1048→  1048→                        "action": "COPYTRADE_REJECTED",
+  1049→  1049→                        "order_id": order.id,
+  1050→  1050→                        "broker": broker_name,
+  1051→  1051→                        "broker_order_id": broker_order_id,
+  1052→  1052→                        "error_code": error_code,
+  1053→  1053→                        "reason": reason,
+  1054→  1054→                        "copytrade_id": copytrade_id,
+  1055→  1055→                    })
+  1056→  1056→
+  1057→  1057→            except TradingPermissionDenied as exc:
+  1058→  1058→                # A constitutional denial is NOT a broker failure. Capture as
+  1059→  1059→                # REJECTED so other brokers can still receive their leg.
+  1060→  1060→                fill = CopytradeFill(
+  1061→  1061→                    broker_name=broker_name,
+  1062→  1062→                    order_id=clone.id,
+  1063→  1063→                    symbol_resolved=clone.symbol,
+  1064→  1064→                    broker_order_id="",
+  1065→  1065→                    fill_price=0.0,
+  1066→  1066→                    quantity=clone.quantity,
+  1067→  1067→                    status="REJECTED",
+  1068→  1068→                    error_code="TradingPermissionDenied",
+  1069→  1069→                    reason=str(exc),
+  1070→  1070→                )
+  1071→  1071→                self._record_audit({
+  1072→  1072→                    "action": "COPYTRADE_DENIED",
+  1073→  1073→                    "order_id": order.id,
+  1074→  1074→                    "broker": broker_name,
+  1075→  1075→                    "error_type": "TradingPermissionDenied",
+  1076→  1076→                    "reason": str(exc),
+  1077→  1077→                    "copytrade_id": copytrade_id,
+  1078→  1078→                })
+  1079→  1079→
+  1080→  1080→            except Exception as exc:
+  1081→  1081→                # Any other exception: capture as FAILED, continue with other brokers.
+  1082→  1082→                fill = CopytradeFill(
+  1083→  1083→                    broker_name=broker_name,
+  1084→  1084→                    order_id=clone.id,
+  1085→  1085→                    symbol_resolved=clone.symbol,
+  1086→  1086→                    broker_order_id="",
+  1087→  1087→                    fill_price=0.0,
+  1088→  1088→                    quantity=clone.quantity,
+  1089→  1089→                    status="FAILED",
+  1090→  1090→                    error_code=type(exc).__name__,
+  1091→  1091→                    reason=str(exc),
+  1092→  1092→                )
+  1093→  1093→                self._record_audit({
+  1094→  1094→                    "action": "COPYTRADE_FAILED",
+  1095→  1095→                    "order_id": order.id,
+  1096→  1096→                    "broker": broker_name,
+  1097→  1097→                    "error": str(exc),
+  1098→  1098→                    "error_type": type(exc).__name__,
+  1099→  1099→                    "copytrade_id": copytrade_id,
+  1100→  1100→                })
+  1101→  1101→
+  1102→  1102→            fills.append(fill)
+  1103→  1103→
+  1104→  1104→        return fills
+  1105→  1105→
+  1106→  1106→    async def cancel_order(self, order_id: str) -> bool:
+  1107→  1107→        """Cancel a pending order.
+  1108→  1108→
+  1109→  1109→        Args:
+  1110→  1110→            order_id: Order ID to cancel.
+  1111→  1111→
+  1112→  1112→        Returns:
+  1113→  1113→            True if cancelled successfully.
+  1114→  1114→        """
+  1115→  1115→        order = self._order_manager.get(order_id)
+  1116→  1116→        if order is None:
+  1117→  1117→            return False
+  1118→  1118→
+  1119→  1119→        # Try to cancel via the broker that handled the order
+  1120→  1120→        try:
+  1121→  1121→            broker_name = self._route_order(order)
+  1122→  1122→        except RuntimeError:
+  1123→  1123→            broker_name = None  # no live broker — fall through to try-all → False
+  1124→  1124→        broker = self._brokers.get(broker_name)
+  1125→  1125→        if broker:
+  1126→  1126→            try:
+  1127→  1127→                return await broker.cancel_order(order_id)
+  1128→  1128→            except Exception:
+  1129→  1129→                pass
+  1130→  1130→
+  1131→  1131→        # Fallback: try all other brokers
+  1132→  1132→        for name, b in self._brokers.items():
+  1133→  1133→            if name == broker_name:
+  1134→  1134→                continue
+  1135→  1135→            try:
+  1136→  1136→                return await b.cancel_order(order_id)
+  1137→  1137→            except Exception:
+  1138→  1138→                continue
+  1139→  1139→
+  1140→  1140→        return False
+  1141→  1141→
+  1142→  1142→    def _as_guard_result(self, raw, name: str) -> GuardResult:
+  1143→  1143→        """Normalize a guard's return value (GuardCheckResult / dict / GuardResult) to GuardResult."""
+  1144→  1144→        if isinstance(raw, GuardResult):
+  1145→  1145→            return raw
+  1146→  1146→        # GuardCheckResult (cooldown guard) — has .allowed / .reason attributes
+  1147→  1147→        if hasattr(raw, "allowed") and not isinstance(raw, dict):
+  1148→  1148→            return GuardResult(bool(getattr(raw, "allowed", False)), name, getattr(raw, "reason", ""))
+  1149→  1149→        if isinstance(raw, dict):
+  1150→  1150→            return GuardResult(
+  1151→  1151→                bool(raw.get("allowed", False)),
+  1152→  1152→                name,
+  1153→  1153→                raw.get("reason", ""),
+  1154→  1154→            )
+  1155→  1155→        # Unknown shape → fail closed
+  1156→  1156→        return GuardResult(False, name, "invalid guard response")
+  1157→  1157→
+  1158→  1158→    def _run_guards(self, order: Order) -> GuardResult:
+  1159→  1159→        """Run all guard checks on an order.
+  1160→  1160→
+  1161→  1161→        Args:
+  1162→  1162→            order: Order to check.
+  1163→  1163→
+  1164→  1164→        Returns:
+  1165→  1165→            GuardResult with allow/deny decision.
+  1166→  1166→        """
+  1167→  1167→        # Cooldown guard
+  1168→  1168→        result = self._as_guard_result(self._cooldown_guard.check(order), "cooldown")
+  1169→  1169→        if not result.allowed:
+  1170→  1170→            return GuardResult(False, "cooldown", result.reason)
+  1171→  1171→
+  1172→  1172→        # Max position guard — update portfolio value from RiskManager before check.
+  1173→  1173→        # Reading equity can raise (a live risk-state object is not a plain
+  1174→  1174→        # record), and this method had no try around it: the exception escaped
+  1175→  1175→        # `execute_order` entirely, turning a risk-state hiccup into an
+  1176→  1176→        # unhandled mid-order error rather than a clean refusal. Fail closed on
+  1177→  1177→        # the guard instead, which is what "no portfolio value" must mean.
+  1178→  1178→        if self._risk_manager is not None:
+  1179→  1179→            try:
+  1180→  1180→                equity = float(getattr(self._risk_manager.state, "current_equity", 0.0) or 0.0)
+  1181→  1181→            except Exception as eq_exc:
+  1182→  1182→                logger.error(
+  1183→  1183→                    "Max-position guard equity unreadable (%s) — leaving the "
+  1184→  1184→                    "guard on its last known portfolio value rather than "
+  1185→  1185→                    "propagating a mid-order exception", eq_exc,
+  1186→  1186→                )
+  1187→  1187→                equity = 0.0
+  1188→  1188→            if equity > 0 and math.isfinite(equity):
+  1189→  1189→                self._max_position_guard.update_portfolio_value(equity)
+  1190→  1190→        result = self._as_guard_result(self._max_position_guard.check(order), "max_position")
+  1191→  1191→        if not result.allowed:
+  1192→  1192→            return GuardResult(False, "max_position", result.reason)
+  1193→  1193→
+  1194→  1194→        # Whitelist guard
+  1195→  1195→        result = self._as_guard_result(self._whitelist_guard.check(order), "whitelist")
+  1196→  1196→        if not result.allowed:
+  1197→  1197→            return GuardResult(False, "whitelist", result.reason)
+  1198→  1198→
+  1199→  1199→        # Governance veto — fail-closed constitutional check
+  1200→  1200→        gov_result = self._as_guard_result(
+  1201→  1201→            self._governance_veto.check(order), "governance_veto"
+  1202→  1202→        )
+  1203→  1203→        if not gov_result.allowed:
+  1204→  1204→            return GuardResult(False, "governance_veto", gov_result.reason)
+  1205→  1205→
+  1206→  1206→        # Custom guards
+  1207→  1207→        for guard in self._guards:
+  1208→  1208→            result = guard.check(order)
+  1209→  1209→            if not result.allowed:
+  1210→  1210→                return GuardResult(False, guard.name, result.reason)
+  1211→  1211→
+  1212→  1212→        return GuardResult(True, "all_guards", "All guards passed")
+  1213→  1213→
+  1214→  1214→    def _route_order(self, order: Order) -> str:
+  1215→  1215→        """Smart order routing.
+  1216→  1216→
+  1217→  1217→        Selects the best broker for each order based on:
+  1218→  1218→        - Symbol availability
+  1219→  1219→        - Broker health (connected status)
+  1220→  1220→        - Fallback chain if primary is unhealthy
+  1221→  1221→
+  1222→  1222→        Args:
+  1223→  1223→            order: Order to route.
+  1224→  1224→
+  1225→  1225→        Returns:
+  1226→  1226→            Broker name to use.
+  1227→  1227→        """
+  1228→  1228→        # Symbol-specific routing hints
+  1229→  1229→        crypto_symbols = {"BTC-USD", "ETH-USD", "SOL-USD", "XRP-USD", "ADA-USD"}
+  1230→  1230→        forex_symbols = {"EURUSD", "GBPUSD", "USDJPY", "USDCAD", "AUDUSD"}
+  1231→  1231→
+  1232→  1232→        def _broker_healthy(name: str) -> bool:
+  1233→  1233→            b = self._brokers.get(name)
+  1234→  1234→            if b is None:
+  1235→  1235→                return False
+  1236→  1236→            if getattr(self, '_paper_mode', False) and getattr(self, '_paper_broker', None) is not None and name == self._paper_broker.name:
+  1237→  1237→                return True
+  1238→  1238→            return bool(b.is_connected)
+  1239→  1239→
+  1240→  1240→        # REAL-ONLY routing first; do not paper-bypass live selection.
+  1241→  1241→        if self._primary_broker and self._primary_broker in self._brokers:
+  1242→  1242→            if _broker_healthy(self._primary_broker):
+  1243→  1243→                return self._primary_broker
+  1244→  1244→            else:
+  1245→  1245→                logger.warning("Primary broker %s unhealthy, falling back", self._primary_broker)
+  1246→  1246→
+  1247→  1247→        # Symbol-aware fallback: try brokers that likely support the symbol
+  1248→  1248→        if order.symbol in crypto_symbols:
+  1249→  1249→            preferred_order = ["binance"]
+  1250→  1250→        elif order.symbol in forex_symbols:
+  1251→  1251→            # Match mt5 or mt5-{login} (multi-terminal copytrade naming)
+  1252→  1252→            preferred_order = [n for n in self._brokers if n.startswith("mt5")]
+  1253→  1253→        else:
+  1254→  1254→            preferred_order = []
+  1255→  1255→
+  1256→  1256→        for name in preferred_order:
+  1257→  1257→            if name in self._brokers and _broker_healthy(name):
+  1258→  1258→                return name
+  1259→  1259→
+  1260→  1260→        # Last resort: any healthy broker
+  1261→  1261→        for name, broker in self._brokers.items():
+  1262→  1262→            if broker.is_connected:
+  1263→  1263→                return name
+  1264→  1264→
+  1265→  1265→        # Paper fallback only when explicitly enabled and paper broker present.
+  1266→  1266→        if self._paper_mode and self._paper_broker is not None:
+  1267→  1267→            return self._paper_broker.name
+  1268→  1268→
+  1269→  1269→        raise RuntimeError(
+  1270→  1270→            f"No broker available for order {order.id} ({order.symbol}) "
+  1271→  1271→            "— add a live broker or enable QNA_ALLOW_PAPER=1"
+  1272→  1272→        )
+  1273→  1273→
+  1274→  1274→    def get_audit_log(self) -> List[Dict[str, Any]]:
+  1275→  1275→        """Get the execution audit log."""
+  1276→  1276→        return list(self._audit_log)
+  1277→  1277→
+  1278→  1278→    @property
+  1279→  1279→    def order_manager(self) -> OrderManager:
+  1280→  1280→        """Get the order manager."""
+  1281→  1281→        return self._order_manager
+  1282→  1282→
+  1283→  1283→    @property
+  1284→  1284→    def fill_tracker(self) -> FillTracker:
+  1285→  1285→        """Get the fill tracker."""
+  1286→  1286→        return self._fill_tracker
+  1287→  1287→

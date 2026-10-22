@@ -1,0 +1,933 @@
+     1→"""Walk-forward validation batch for all registered strategies (real Yahoo data).
+     2→
+     3→OUTPUT CONTRACT -- WHY THE DEFAULTS ARE NOT THE LIVE PATHS
+     4→  A run writes, by default, to FRESH locations:
+     5→    data/strategy_stats_prefix_fix/<name>.json
+     6→    data/walk_forward_registry_prefix_fix.json
+     7→  These exist so an accidental run cannot overwrite the preserved evidence
+     8→  set in data/strategy_stats/ or the live registry. Point them elsewhere with
+     9→  WF_STATS_DIR / WF_REGISTRY_PATH. Whichever target is chosen, main() REFUSES
+    10→  TO START when it already holds files unless --overwrite is passed, because
+    11→  every <name>.json is overwritten in place and reg.to_json replaces the
+    12→  registry wholesale (record_walk_forward appends to it). Set WF_NO_MKDIR=1 to
+    13→  suppress directory creation.
+    14→
+    15→  THE TRADEOFF, stated plainly: data/ is gitignored (.gitignore:38), so
+    16→  evidence written there is UNVERSIONED. It survives on this disk and nowhere
+    17→  else -- no git history, no diff, no recovery if the file is lost. That is a
+    18→  real provenance weakness, and it is not solved by choosing a different
+    19→  directory.
+    20→
+    21→  Promoting a completed run to the live paths is therefore a DELIBERATE,
+    22→  SEPARATELY BACKED-UP STEP, not an automatic one:
+    23→    1. regen into the *_prefix_fix paths (fresh/absent by default)
+    24→    2. inspect the output against the three-class diagnostic
+    25→    3. back up the live registry and stats dir
+    26→    4. promote to data/walk_forward_registry.json and data/strategy_stats/
+    27→
+    28→  The defaults deliberately stay inside data/ even so, because DISCOVERABILITY
+    29→  IS A CONSUMER CONTRACT. Six modules hardcode
+    30→  data/walk_forward_registry.json -- api/routes/strategies.py:238 with
+    31→  _load_wf_registry() at :241-247, plus engine_production_bridge,
+    32→  engine/strategy_allocation, engine/agentic/strategy_evaluator,
+    33→  engine/backtest/walk_forward and engine/data/authenticity -- and ten
+    34→  reference data/strategy_stats, including three
+    35→  PnLEvaluator(stats_dir="data/strategy_stats") call sites
+    36→  (api/routes/portfolio.py:231, engine/agentic/autonomous.py:617,
+    37→  engine/agentic/trade_lifecycle.py:155). A green regen written anywhere else
+    38→  would be invisible to every UI and API surface, which reads as done while
+    39→  being unseen. Discoverability outranks versioning here.
+    40→
+    41→  The recoverability that gitignore removes is supplied out of band: the live
+    42→  registry is backed up at audit_evidence/2026-10-05/live_registry_2026-10-05_0248/
+    43→  and the 92 stats files at .backup_strategy_stats_20261005_024932/ (92/92
+    44→  SHA-256 identical).
+    45→
+    46→DATA
+    47→  get_data() audits the series before measuring. The preserved cache
+    48→  BTC-USD_1d.csv is CORRUPT (gap-flattened `open`), so it is refused, left
+    49→  byte-identical, and replaced by a separately-named validated download whose
+    50→  SHA-256, verdict and provenance are stamped into every output record. A
+    51→  previously-validated download is reused (re-audited every time) so
+    52→  consecutive runs measure identical inputs.
+    53→"""
+    54→import json
+    55→import math
+    56→import os
+    57→import sys
+    58→import time
+    59→from pathlib import Path
+    60→
+    61→ROOT = Path(__file__).resolve().parents[1]
+    62→sys.path.insert(0, str(ROOT))
+    63→
+    64→import numpy as np  # noqa: E402
+    65→import pandas as pd  # noqa: E402
+    66→
+    67→# Output targets.
+    68→#
+    69→# The DEFAULT is the *_prefix_fix pair, NOT the live data/ paths, so an
+    70→# accidental run cannot clobber the preserved evidence set. See the OUTPUT
+    71→# CONTRACT section of the module docstring for why the final promotion back
+    72→# to data/ is a deliberate, separately-backed-up step.
+    73→#
+    74→# These defaults MUST stay discoverable to the runtime readers: six modules
+    75→# hardcode data/walk_forward_registry.json (api/routes/strategies.py:238 and
+    76→# _load_wf_registry() at :241-247, plus engine_production_bridge,
+    77→# strategy_allocation, strategy_evaluator, backtest/walk_forward and
+    78→# data/authenticity) and ten reference data/strategy_stats, three of them
+    79→# PnLEvaluator(stats_dir="data/strategy_stats") call sites. Writing a green
+    80→# regen anywhere else produces evidence no UI or API surface can see, which
+    81→# reads as done while being invisible. Discoverability is a consumer
+    82→# contract and outranks the gitignore concern.
+    83→STATS_DIR = Path(os.environ.get("WF_STATS_DIR")
+    84→                 or (ROOT / "data" / "strategy_stats_prefix_fix"))
+    85→REG_PATH = Path(os.environ.get("WF_REGISTRY_PATH")
+    86→                or (ROOT / "data" / "walk_forward_registry_prefix_fix.json"))
+    87→CACHE = Path(os.environ.get("WF_CACHE_DIR") or (ROOT / "data" / "cached_ohlcv"))
+    88→# Directories are created by main(), not at import time: merely importing this
+    89→# module (a test does exactly that) must not touch the filesystem. mkdir
+    90→# follows the RESOLVED paths, so a redirected run creates its own directory
+    91→# and never touches the live one.
+    92→
+    93→
+    94→def _assert_destinations_clear(overwrite=False):
+    95→    """Refuse to clobber existing evidence unless explicitly told to.
+    96→
+    97→    Every <name>.json is OVERWRITTEN and the registry is rewritten in place
+    98→    (record_walk_forward appends, to_json replaces). A run that starts
+    99→    against a populated directory therefore destroys it, so that is a
+   100→    deliberate act requiring --overwrite rather than the default.
+   101→    """
+   102→    if overwrite:
+   103→        return
+   104→    for label, path in (("stats directory", STATS_DIR), ("registry", REG_PATH)):
+   105→        if path.is_dir() and any(path.iterdir()):
+   106→            raise SystemExit(
+   107→                f"REFUSING TO RUN: {label} {path} already contains files. "
+   108→                f"Point WF_STATS_DIR/WF_REGISTRY_PATH at a fresh location, or "
+   109→                f"pass --overwrite to replace it deliberately.")
+   110→        if path.is_file() and path.stat().st_size:
+   111→            raise SystemExit(
+   112→                f"REFUSING TO RUN: {label} {path} already exists. "
+   113→                f"Point WF_REGISTRY_PATH at a fresh location, or pass "
+   114→                f"--overwrite to replace it deliberately.")
+   115→
+   116→SYMBOL = "BTC-USD"
+   117→
+   118→# Regime-mode evaluation: how many decision anchors to place over a sample,
+   119→# and the lookback each anchor hands the strategy. Anchors are the whole
+   120→# point -- a single decision per sample collapses every regime strategy to a
+   121→# constant sign (see _regime_signals). REGIME_ANCHORS is sized so the sweep
+   122→# stays affordable at ~1.3k strategy calls/sec measured on this repo.
+   123→REGIME_ANCHORS = 12
+   124→REGIME_ANCHOR_BARS = 252
+   125→
+   126→SHARPE_CLAMP = 20.0   # must match the clamp applied in backtest()
+   127→MIN_WF_FOLDS = 2     # folds required before a record may claim validation
+   128→OOS_SIGN_FLOOR = 0.5  # |avg OOS Sharpe| below this means the folds cancel out
+   129→# Minimum trades an OOS fold must contain before its Sharpe may support a
+   130→# validation claim. Gated on the MEASURED trade count, not on the Sharpe
+   131→# clamp rail, because the two catch different failures: the rail is an
+   132→# artifact of the single-trade branch in backtest() (a 1-trade fold is
+   133→# capped at |Sharpe| 3.0 and can NEVER reach 20.0), whereas trade count is
+   134→# what actually determines whether a Sharpe means anything. Checking the
+   135→# rail alone let two single-trade folds (+3.0, -1.0 -> avg 1.0) clear
+   136→# OOS_SIGN_FLOOR and validate a strategy on the strength of two trades.
+   137→# Floor value 5: below that, per-trade-return dispersion has too few
+   138→# degrees of freedom to annualise (std of n samples is meaningless at
+   139→# n=2), and 5 is the smallest count that still orders trades by win/loss
+   140→# rather than tracking a single price path.
+   141→MIN_FOLD_TRADES = 5
+   142→
+   143→def _describe(name, status, wf_records, measured):
+   144→    """Registry description built from the MEASURED outcome only.
+   145→
+   146→    Never claims validation the harness did not produce: an entry whose folds
+   147→    errored out must not read as validated just because the walk-forward loop
+   148→    was entered.
+   149→    """
+   150→    if measured:
+   151→        return (f"walk-forward validated on {SYMBOL} daily (Yahoo): "
+   152→                f"{wf_records} OOS folds measured, OOS Sharpe held up out-of-sample")
+   153→    if wf_records >= MIN_WF_FOLDS:
+   154→        return (f"walk-forward measured on {SYMBOL} daily (Yahoo): {wf_records} "
+   155→                f"OOS folds recorded but status={status}, not validated")
+   156→    if wf_records:
+   157→        return (f"walk-forward partial on {SYMBOL} daily (Yahoo): {wf_records} of "
+   158→                f"{MIN_WF_FOLDS}+ OOS folds, status={status}")
+   159→    return f"not validated on {SYMBOL} daily (Yahoo): 0 OOS folds measured, status={status}"
+   160→
+   161→def _allow_suspect():
+   162→    """Operator consent to measure on an authenticity-verdict SUSPECT frame.
+   163→
+   164→    Off by default. SUSPECT is refused rather than admitted because a
+   165→    SKIPPED check (an uncalibrated timeframe/structure pair) also yields
+   166→    SUSPECT, so accepting it wholesale would let a wholly unaudited frame
+   167→    pass.
+   168→
+   169→    It is NOT a normal operation for real data, and a previous version of this
+   170→    docstring said the opposite -- claiming genuine Yahoo BTC-USD daily
+   171→    returns SUSPECT on a single inconsistent bar of 730 (0.137%). That is
+   172→    contradicted by measurement: the validated BTC-USD_1d.tradeable.csv
+   173→    audits CLEAN with 8 PASS, 0 SKIPPED, is_tradeable=True, so the SUSPECT
+   174→    gate does not fire on it and no consent is needed to measure it. The 5%
+   175→    vendor-artifact band is unchanged; only the claim about what real data
+   176→    does was wrong. The refused frame here is the preserved
+   177→    BTC-USD_1d.csv, which is genuinely CORRUPT (6 PASS, 0 SKIPPED) because
+   178→    its opens are gap-flattened -- not because it sits near a tolerance.
+   179→
+   180→    Consenting remains available for an operator who holds a real SUSPECT
+   181→    series, but it must be a decision, not a default, and the credible reason
+   182→    to use it is an uncalibrated timeframe/structure pair rather than ordinary
+   183→    market data.
+   184→    """
+   185→    return os.environ.get("WF_ALLOW_SUSPECT_DATA", "") in ("1", "true", "TRUE")
+   186→
+   187→
+   188→def _sha256(path):
+   189→    """SHA-256 of a file, or None if it is missing."""
+   190→    import hashlib
+   191→    if not path or not Path(path).exists():
+   192→        return None
+   193→    h = hashlib.sha256()
+   194→    with open(path, "rb") as fh:
+   195→        for chunk in iter(lambda: fh.read(1 << 20), b""):
+   196→            h.update(chunk)
+   197→    return h.hexdigest()
+   198→
+   199→
+   200→def _archive_rejected_cache(cache_file, prov):
+   201→    """Copy a rejected cache aside before anything else touches it.
+   202→
+   203→    The corrupt CSV is the artifact this provenance investigation is
+   204→    anchored on, so it gets its own timestamped copy plus a sidecar holding
+   205→    the verdict and its hash. Recording a hash without preserving the bytes
+   206→    would be worthless, so the copy is written first.
+   207→    """
+   208→    if not cache_file or not cache_file.exists():
+   209→        return None
+   210→    stamp = pd.Timestamp.now("UTC").strftime("%Y%m%d_%H%M%S")
+   211→    archive = Path(f"{cache_file}.REJECTED-{stamp}")
+   212→    try:
+   213→        archive.write_bytes(Path(cache_file).read_bytes())
+   214→    except OSError:
+   215→        return None
+   216→    sidecar = Path(f"{archive}.provenance.json")
+   217→    try:
+   218→        sidecar.write_text(json.dumps(prov, indent=2), encoding="utf-8")
+   219→    except OSError:
+   220→        return str(archive)
+   221→    prov["rejected_cache_archived_to"] = str(archive)
+   222→    return str(archive)
+   223→def get_data(allow_suspect=False):
+   224→    """Return (df, provenance) for the BTC-USD daily series.
+   225→
+   226→    This is the single chokepoint every measurement here sees, so the
+   227→    authenticity audit belongs HERE rather than at the call site. The cached
+   228→    frame data/cached_ohlcv/BTC-USD_1d.csv is known-CORRUPT: its `open`
+   229→    column is gap-flattened (open[i] == close[i-1] on 52.4% of bars against a
+   230→    15.0% ceiling), so measuring on it unexamined would manufacture
+   231→    confident numbers from data that cannot represent an intraday gap.
+   232→
+   233→    Policy: audit the cache; on failure do NOT reuse that frame and do NOT
+   234→    overwrite that file -- download fresh and write it to a DIFFERENT name,
+   235→    leaving the preserved corrupt CSV byte-identical. The provenance record
+   236→    is returned so it can be stamped into the output, making the substitution
+   237→    auditable rather than silent. Only if the fresh download ALSO fails the
+   238→    audit does this raise: that is the genuine no-usable-data case.
+   239→
+   240→    Returns (df, provenance) where provenance records the file actually read,
+   241→    whether it passed, the verdict, and where a redownload came from.
+   242→    """
+   243→    from quant_nanggroe.engine.data.authenticity import InauthenticBarData, assert_tradeable
+   244→
+   245→    def audit(frame, origin):
+   246→        """Return (ok, verdict, detail) without raising.
+   247→
+   248→        Verdict policy, chosen because the audit has three tiers:
+   249→          - CLEAN    : every check ran and passed. Always acceptable.
+   250→          - SUSPECT  : a check failed at SUSPECT severity, or a check was
+   251→                       SKIPPED. Skipped includes any (timeframe, structure)
+   252→                       pair with no calibration, so requiring CLEAN would
+   253→                       reject frames the auditor cannot judge at all.
+   254→                       Accepting SUSPECT unconditionally would instead let a
+   255→                       frame whose every check skipped through, which is a
+   256→                       silent pass -- the failure this gate exists to stop.
+   257→          - CORRUPT  : a check failed at CORRUPT severity. Always refused.
+   258→
+   259→        So SUSPECT is refused by default and admitted only on explicit
+   260→        operator consent, with the verdict stamped into the provenance so the
+   261→        measurement records that it ran on a downgraded frame.
+   262→        """
+   263→        try:
+   264→            assert_tradeable(frame, time_column=str(frame.index.name or "date"))
+   265→            return True, "CLEAN", origin
+   266→        except InauthenticBarData as e:
+   267→            report = getattr(e, "report", None)
+   268→            verdict = str(getattr(report, "verdict", "UNKNOWN"))
+   269→            if verdict == "SUSPECT" and allow_suspect:
+   270→                return True, verdict, str(e)
+   271→            return False, verdict, str(e)
+   272→
+   273→
+   274→    # A previously-validated download is the preferred cache: reusing it keeps
+   275→    # consecutive runs on identical inputs, so two runs cannot silently
+   276→    # differ. It is audited on every use and its SHA-256 is recorded.
+   277→    fresh_file = CACHE / f"{SYMBOL}_1d.tradeable.csv"
+   278→    if fresh_file.exists():
+   279→        validated = pd.read_csv(fresh_file, index_col=0, parse_dates=True)
+   280→        if len(validated) > 300:
+   281→            ok, verdict, detail = audit(validated, "validated_cache")
+   282→            if ok:
+   283→                return validated, {
+   284→                    "source_file": str(fresh_file),
+   285→                    "source": "validated_cache",
+   286→                    "authenticity_verdict": verdict,
+   287→                    "audit_passed": True,
+   288→                    "redownload": False,
+   289→                    "sha256": _sha256(fresh_file),
+   290→                    "bytes": fresh_file.stat().st_size,
+   291→                    "loaded_at": pd.Timestamp.now("UTC").isoformat(),
+   292→                }
+   293→            print(f"validated cache {fresh_file} FAILED re-audit: {verdict}. "
+   294→                  f"Refetching; the file is left in place for inspection.")
+   295→            fresh_verdict, fresh_detail = verdict, detail
+   296→        else:
+   297→            fresh_verdict, fresh_detail = "TOO_SHORT", f"{len(validated)} bars"
+   298→    else:
+   299→        fresh_verdict, fresh_detail = "ABSENT", "no validated cache file"
+   300→
+   301→    cache_file = CACHE / f"{SYMBOL}_1d.csv"
+   302→    if cache_file.exists():
+   303→        cached = pd.read_csv(cache_file, index_col=0, parse_dates=True)
+   304→        if len(cached) > 300:
+   305→            ok, verdict, detail = audit(cached, "cache")
+   306→            if ok:
+   307→                return cached, {
+   308→                    "source_file": str(cache_file),
+   309→                    "source": "cache",
+   310→                    "authenticity_verdict": verdict,
+   311→                    "audit_passed": True,
+   312→                    "redownload": False,
+   313→                    "sha256": _sha256(cache_file),
+   314→                    "loaded_at": pd.Timestamp.now("UTC").isoformat(),
+   315→                }
+   316→            # Corrupt cache: keep the file, record the verdict, fetch fresh.
+   317→            print(f"cache {cache_file} FAILED authenticity audit: {verdict}. "
+   318→                  f"Preserving it and downloading a fresh series.")
+   319→            cache_verdict, cache_detail = verdict, detail
+   320→        else:
+   321→            cache_verdict, cache_detail = "TOO_SHORT", f"{len(cached)} bars"
+   322→    else:
+   323→        cache_verdict, cache_detail = "ABSENT", "no cache file"
+   324→
+   325→    import yfinance as yf
+   326→    raw = yf.download(SYMBOL, period="730d", interval="1d", progress=False, auto_adjust=True)
+   327→    if raw is None or len(raw) < 300:
+   328→        raise SystemExit("Yahoo download failed or too little data")
+   329→    if isinstance(raw.columns, pd.MultiIndex):
+   330→        raw.columns = [c[0].lower() for c in raw.columns]
+   331→    else:
+   332→        raw.columns = [c.lower() for c in raw.columns]
+   333→    df = raw[["open", "high", "low", "close", "volume"]].dropna()
+   334→    df.index.name = "date"
+   335→    ok, verdict, detail = audit(df, "yahoo")
+   336→    if not ok:
+   337→        raise SystemExit(
+   338→            f"Yahoo download for {SYMBOL} ALSO failed the authenticity audit "
+   339→            f"({verdict}). No usable data from any source; refusing to measure. "
+   340→            f"Cached file was not modified. Detail: {detail}")
+   341→    # Distinct filename: the preserved corrupt CSV must stay byte-identical.
+   342→    fresh_file = CACHE / f"{SYMBOL}_1d.tradeable.csv"
+   343→    df.to_csv(fresh_file)
+   344→    prov = {
+   345→        "source_file": str(fresh_file),
+   346→        "source": "yahoo",
+   347→        "authenticity_verdict": verdict,
+   348→        "audit_passed": True,
+   349→        "redownload": True,
+   350→        "rejected_cache": str(cache_file) if cache_file.exists() else None,
+   351→        "rejected_cache_verdict": cache_verdict,
+   352→        "rejected_cache_detail": cache_detail[:200],
+   353→        "rejected_cache_sha256": _sha256(cache_file) if cache_file.exists() else None,
+   354→        "rejected_cache_bytes": cache_file.stat().st_size if cache_file.exists() else None,
+   355→        "downloaded_at": pd.Timestamp.now("UTC").isoformat(),
+   356→    }
+   357→    _archive_rejected_cache(cache_file, prov)
+   358→    return df, prov
+   359→
+   360→def _sig_method(strat):
+   361→    if callable(getattr(strat, "generate_signals", None)):
+   362→        return "generate_signals", "per_bar"
+   363→    if callable(getattr(strat, "generate_signal", None)):
+   364→        return "generate_signal", "regime"
+   365→    return None, None
+   366→
+   367→def _norm_sig(sig):
+   368→    if sig is None:
+   369→        return 0
+   370→    if isinstance(sig, str):
+   371→        s = sig.lower()
+   372→        return 1 if s in ("buy", "long", "1", "b") else (-1 if s in ("sell", "short", "-1", "s") else 0)
+   373→    try:
+   374→        return int(np.sign(float(sig)))
+   375→    except Exception:
+   376→        return 0
+   377→
+   378→def _regime_anchors(df, target=REGIME_ANCHORS, context_len=0):
+   379→    """Stamp points at which a regime strategy re-decides, over df.
+   380→
+   381→    A regime strategy answers "what should I do right now" for one slice of
+   382→    data. Asking once per slice made every strategy a constant sign, so two
+   383→    strategies containing no logic whatsoever produced identical results.
+   384→    Re-deciding at multiple points asks the same question at different times
+   385→    and lets the answer vary with the data.
+   386→
+   387→    Each anchor is the bar index AT WHICH a decision may be applied. The
+   388→    decision is made by _regime_signals from bars strictly BEFORE that
+   389→    index, so no decision is ever stamped at a bar it could read.
+   390→
+   391→    An anchor is only legal when a full REGIME_ANCHOR_BARS lookback exists
+   392→    behind it. ``context_len`` is the number of warm-up bars the caller
+   393→    prepended (the training window of an OOS fold); each counts as history,
+   394→    so a 63-bar test slice backed by a 252-bar train prefix can still place
+   395→    an anchor at its very first bar. Partial lookbacks are never used: an
+   396→    anchor with less than REGIME_ANCHOR_BARS of history behind it is starved
+   397→    and is DROPPED, not decided on a truncated window. Dropping is safe
+   398→    because _regime_signals reports a starved grid as a reason and the
+   399→    caller fails that fold closed.
+   400→
+   401→    The one exemption is a degenerate frame of a single bar or fewer: there
+   402→    is no window at any offset that could be handed to a strategy, so the
+   403→    grid yields the single bar and _regime_signals fails the fold closed via
+   404→    ANCHOR_EXCEPTION. It cannot leak, because a 0- or 1-bar window exposes no
+   405→    future bar beyond the stamp point. This never fires on real fold data
+   406→    (folds are 252/63 bars); it exists so a 1-bar slice is refused the same
+   407→    way a 63-bar one is, rather than silently scoring.
+   408→    """
+   409→    n = len(df)
+   410→    if n <= 1:
+   411→        return [(0, n)]
+   412→    first = max(0, REGIME_ANCHOR_BARS - max(0, context_len))
+   413→    last_start = n - 1
+   414→    if last_start < first:
+   415→        return []
+   416→    target = max(1, target)
+   417→    span = last_start - first
+   418→    step = max(1, span // max(1, target - 1)) if target > 1 else max(1, span)
+   419→    starts = sorted({min(i, last_start) for i in range(first, last_start + 1, step)}
+   420→                    | {last_start})
+   421→    return [(s, n) for s in starts]
+   422→
+   423→SIGNAL_TIMEOUT_S = 20
+   424→
+   425→
+   426→class _SignalTimeout(Exception):
+   427→    """A strategy's signal call exceeded SIGNAL_TIMEOUT_S."""
+   428→
+   429→
+   430→def _call_with_timeout(factory, method, window):
+   431→    """Run one anchor's signal call under a wall-clock bound.
+   432→
+   433→    Measured necessity, not defensiveness: `cot` never returned from a single
+   434→    generate_signal() call on a 252-bar window -- over 100s with no result.
+   435→    Without a bound, `main()` cannot finish: one strategy stalls the whole
+   436→    walk-forward run and no registry is ever written, which is a fail-CLOSED
+   437→    outage rather than a recorded measurement.
+   438→
+   439→    Windows and strategy instances are not thread-safe, so this runs the call
+   440→    on a worker thread and simply abandons it on timeout. An abandoned thread
+   441→    keeps burning CPU for the life of the process, so the caller records the
+   442→    fold as unmeasured and moves on rather than retrying. The alternative --
+   443→    no timeout -- is strictly worse, because the run never returns at all.
+   444→    """
+   445→    import threading
+   446→    box = {}
+   447→
+   448→    def _work():
+   449→        try:
+   450→            box["v"] = getattr(factory(), method)(window)
+   451→        except BaseException as e:  # noqa: BLE001 - re-raised on the main thread
+   452→            box["e"] = e
+   453→
+   454→    t = threading.Thread(target=_work, daemon=True)
+   455→    t.start()
+   456→    t.join(SIGNAL_TIMEOUT_S)
+   457→    if t.is_alive():
+   458→        raise _SignalTimeout(
+   459→            f"SIGNAL_TIMEOUT: signal call exceeded {SIGNAL_TIMEOUT_S}s on a "
+   460→            f"{len(window)}-bar window")
+   461→    if "e" in box:
+   462→        raise box["e"]
+   463→    return box.get("v")
+   464→
+   465→
+   466→def _regime_signals(method, df, factory, target=REGIME_ANCHORS, context=None):
+   467→    """Build a per-bar position series for a regime strategy over df.
+   468→
+   469→    CAUSALITY: the decision for anchor bar ``a`` is computed from the bars
+   470→    strictly BEFORE ``a`` and is applied starting AT ``a``. The decision
+   471→    window never overlaps the bars it is applied to. The previous version
+   472→    decided on ``df.iloc[a:a+252]`` and stamped at ``a``, which fed every
+   473→    decision up to 252 bars of future data and is textbook lookahead bias.
+   474→
+   475→    ``context`` is a warm-up frame of bars that PRECEDE df and are only ever
+   476→    read for their history -- never traded, never stamped. An OOS fold is
+   477→    TEST=63 bars, far shorter than REGIME_ANCHOR_BARS, so without context
+   478→    every anchor in it would be starved. Prepending the fold's training
+   479→    window restores a full lookbehind for each anchor while the applied
+   480→    position still lands only inside the test window. Slicing is POSITIONAL
+   481→    (.iloc) on the concatenated frame; label-based .loc would silently drop
+   482→    the prefix if the two frames carry different index labels.
+   483→
+   484→    Each anchor gets its own fresh strategy instance via ``factory`` so one
+   485→    decision can never be reused for the whole sample. A decision is held
+   486→    until the next anchor, yielding a genuine position path. Buy/sell become
+   487→    +1/-1 so the caller's exit test (sig != pos_side) can actually fire;
+   488→    anything flat becomes 0, meaning "no fresh signal" - stay flat or keep
+   489→    the open position.
+   490→
+   491→    Returns (signals, n_decisions, None) on success, or (None, None, reason)
+   492→    when the sweep could not run. A strategy that is flat on every anchor
+   493→    returns (None, None, None): it was measured, and it held cash throughout.
+   494→    """
+   495→    signals = np.zeros(len(df), dtype=float)
+   496→    n_decisions = 0
+   497→    ctx = context if context is not None and len(context) else df.iloc[0:0]
+   498→    joined = pd.concat([ctx, df]) if len(ctx) else df
+   499→    base = len(ctx)
+   500→    anchors = _regime_anchors(df, target, context_len=base)
+   501→    if not anchors:
+   502→        # No anchor has a full lookback behind it. Report it rather than
+   503→        # substituting a whole-window decision, which would be the original
+   504→        # leak with the anchors removed.
+   505→        return None, None, (f"STARVED_GRID: no anchor has a full "
+   506→                            f"{REGIME_ANCHOR_BARS}-bar lookback in {len(df)} bars "
+   507→                            f"with {base} bars of context")
+   508→    for i, (a, b) in enumerate(anchors):
+   509→        # Window ends at `a` (exclusive) in joined coordinates: purely past.
+   510→        lo = max(0, base + a - REGIME_ANCHOR_BARS)
+   511→        hi = base + a
+   512→        try:
+   513→            sig = _call_with_timeout(factory, method, joined.iloc[lo:hi])
+   514→        except _SignalTimeout as e:
+   515→            return None, None, str(e)
+   516→        except Exception as e:
+   517→            return None, None, f"ANCHOR_EXCEPTION: {type(e).__name__}: {e}"
+   518→        if sig is None:
+   519→            continue  # abstained on this window, not broken
+   520→        d = getattr(sig, "direction", None) or getattr(sig, "signal_type", None)
+   521→        if hasattr(d, "value"):
+   522→            d = d.value
+   523→        d = str(d or "").lower()
+   524→        if d not in ("buy", "sell"):
+   525→            continue
+   526→        # Held until the next anchor (or the end of the test window).
+   527→        nxt = anchors[i + 1][0] if i + 1 < len(anchors) else len(df)
+   528→        signals[a:nxt] = 1.0 if d == "buy" else -1.0
+   529→        n_decisions += 1
+   530→    if n_decisions == 0:
+   531→        return None, None, None
+   532→    return signals, n_decisions, None
+   533→
+   534→def backtest(strat, df, method, mode, initial=10000.0, factory=None, context=None):
+   535→    """Return metrics dict, or None plus a reason on the 2nd element.
+   536→
+   537→    Returning a bare None made a missing dependency (xgboost not installed)
+   538→    indistinguishable from a strategy that legitimately produced no signal:
+   539→    both surfaced as status="no_signals". That is fail-open - it records an
+   540→    unrunnable strategy as though it had been measured and found empty.
+   541→
+   542→    ``factory`` builds a fresh strategy instance per decision anchor. It is
+   543→    required for regime mode; without it every anchor would reuse the first
+   544→    call's decision and the series would collapse back to a constant.
+   545→
+   546→    ``context`` (regime mode only) is a warm-up frame of bars PRECEDING df,
+   547→    used solely as decision history: it is read for the lookback but never
+   548→    traded, and positions are stamped only within df. Walk-forward OOS folds
+   549→    are TEST=63 bars, shorter than REGIME_ANCHOR_BARS, so without it every
+   550→    anchor inside a fold would be starved and the fold would fail closed.
+   551→    Defaults to None (no warm-up), which is correct for a full-sample run.
+   552→    """
+   553→    if mode == "per_bar":
+   554→        try:
+   555→            res = getattr(strat, method)(df)
+   556→        except Exception as e:
+   557→            return None, f"EXCEPTION: {type(e).__name__}: {e}"
+   558→        if res is None or len(res) == 0:
+   559→            return None, "EMPTY_SERIES: strategy returned no rows"
+   560→        if hasattr(res, "columns"):
+   561→            col = next((c for c in ("signal", "side", "direction", "action") if c in res.columns), None)
+   562→            if col is None:
+   563→                return None, f"NO_SIGNAL_COLUMN: has {list(getattr(res, 'columns', []))}"
+   564→            signals = res[col].values
+   565→        else:
+   566→            signals = np.asarray(res).flatten()
+   567→    else:  # regime: re-decide on rolling windows so the series is not constant
+   568→        if factory is None:
+   569→            return None, "NO_FACTORY: regime mode needs a fresh-instance factory"
+   570→        signals, n_dec, reason = _regime_signals(method, df, factory, context=context)
+   571→        if reason:
+   572→            return None, reason
+   573→        if signals is None:
+   574→            return None, "ALL_FLAT: strategy was flat at every decision anchor"
+   575→
+   576→    equity = initial
+   577→    peak = initial
+   578→    max_dd = 0.0
+   579→    trades = 0
+   580→    wins = 0
+   581→    pnl_list = []
+   582→    pos_open = False
+   583→    pos_price = 0.0
+   584→    pos_qty = 0.0
+   585→    pos_side = 1.0
+   586→    closes = df["close"].values
+   587→    n = len(df)
+   588→    # Honest costs: Valetax-calibrated engine model (was zero-cost -> inflated Sharpe).
+   589→    # The class is ExecutionSimulator, not ExecutionModel. That ImportError made
+   590→    # this script -- the ONLY real-data writer of walk_forward_registry.json --
+   591→    # raise before walking a single bar, which is why the permission map records
+   592→    # slippage_measurable: false. See docs/GAPS.md G-47.
+   593→    from quant_nanggroe.engine.backtest.execution import ExecutionConfig, ExecutionSimulator
+   594→    _exec = ExecutionSimulator(ExecutionConfig(market="valetax"))
+   595→    for i in range(1, n):
+   596→        price = float(closes[i])
+   597→        sig = _norm_sig(signals[i]) if i < len(signals) else 0
+   598→        if not pos_open and sig != 0:
+   599→            pos_open = True
+   600→            pos_side = 1.0 if sig > 0 else -1.0
+   601→            pos_price = _exec.apply_slippage(price, int(pos_side))
+   602→            pos_qty = equity * 0.95 / price
+   603→        elif pos_open:
+   604→            ret = (price - pos_price) / pos_price * pos_side
+   605→            cur = equity * (1 + ret)
+   606→            peak = max(peak, cur)
+   607→            max_dd = min(max_dd, (cur - peak) / peak)
+   608→            if (sig != 0 and sig != pos_side) or ret <= -0.02 or i == n - 1:
+   609→                exit_px = _exec.apply_slippage(price, -int(pos_side))
+   610→                pnl = (exit_px - pos_price) * pos_qty * pos_side
+   611→                pnl -= _exec.calc_commission(pos_qty, pos_price) + _exec.calc_commission(pos_qty, exit_px)
+   612→                equity += pnl
+   613→                trades += 1
+   614→                if pnl > 0:
+   615→                    wins += 1
+   616→                pnl_list.append(pnl)
+   617→                pos_open = False
+   618→    if trades == 0:
+   619→        return None, "NO_TRADES: signal series produced no entry/exit pair"
+   620→    # Sharpe on fractional per-trade returns (annualized approx)
+   621→    rets = np.array(pnl_list) / initial
+   622→    if len(rets) > 1:
+   623→        sharpe = float(np.mean(rets) / max(np.std(rets), 1e-6) * math.sqrt(252))
+   624→    else:
+   625→        sharpe = float(np.sign(rets[0]) * min(abs(rets[0]) * math.sqrt(252) * 10, 3.0))
+   626→    sharpe = max(min(sharpe, SHARPE_CLAMP), -SHARPE_CLAMP)
+   627→    return {
+   628→        "sharpe": round(float(sharpe), 4),
+   629→        "return_pct": round((equity - initial) / initial * 100, 2),
+   630→        "max_drawdown": round(float(max_dd), 4),
+   631→        "win_rate": round(wins / trades, 4),
+   632→        "total_trades": trades,
+   633→        "total_pnl": round(equity - initial, 2),
+   634→        "equity": round(equity, 2),
+   635→    }, None
+   636→
+   637→def main(overwrite=False):
+   638→    """Regenerate strategy_stats + the walk-forward registry.
+   639→
+   640→    ``overwrite=True`` is required before a populated destination is
+   641→    replaced; see _assert_destinations_clear. Every write below is
+   642→    destructive-in-place, so this call is not safe to fire casually.
+   643→    """
+   644→    # Imported here, not at module scope: importing this file must have no
+   645→    # side effects, and the engine pulls in heavy optional dependencies.
+   646→    from quant_nanggroe.engine.strategies import create_strategy, list_strategies
+   647→    from quant_nanggroe.engine.strategy.registry import WalkForwardRegistry, WalkForwardResult
+   648→
+   649→    # Guard FIRST: refuse before touching the filesystem, so a refused run
+   650→    # leaves nothing behind.
+   651→    _assert_destinations_clear(overwrite)
+   652→    if os.environ.get("WF_NO_MKDIR", "") not in ("1", "true", "TRUE"):
+   653→        STATS_DIR.mkdir(parents=True, exist_ok=True)
+   654→        CACHE.mkdir(parents=True, exist_ok=True)
+   655→    df, provenance = get_data(allow_suspect=_allow_suspect())
+   656→    print(f"Data: {SYMBOL} {len(df)} daily bars {df.index[0].date()} .. {df.index[-1].date()}")
+   657→    print(f"Provenance: source={provenance['source']} file={provenance['source_file']} "
+   658→          f"audit={provenance['authenticity_verdict']} redownload={provenance['redownload']}")
+   659→    names = sorted(list_strategies())
+   660→    print(f"Strategies registered: {len(names)}")
+   661→
+   662→    # walk-forward folds: rolling train 252 / test 63
+   663→    TRAIN, TEST = 252, 63
+   664→    folds = []
+   665→    start = 0
+   666→    while start + TRAIN + TEST <= len(df):
+   667→        folds.append((start, start + TRAIN, start + TRAIN, min(start + TRAIN + TEST, len(df))))
+   668→        start += TEST
+   669→    print(f"WF folds: {len(folds)}")
+   670→
+   671→    reg = WalkForwardRegistry()
+   672→    written = 0
+   673→    validated = 0
+   674→    failed = []
+   675→    t0 = time.time()
+   676→    for idx, name in enumerate(names):
+   677→        try:
+   678→            strat = create_strategy(name)
+   679→        except Exception as e:
+   680→            failed.append((name, f"create failed: {e}"))
+   681→            strat = None
+   682→        if strat is None:
+   683→            failed.append((name, "create returned None"))
+   684→            continue
+   685→        method, mode = _sig_method(strat)
+   686→        if method is None:
+   687→            failed.append((name, "no signal method"))
+   688→            continue
+   689→
+   690→        # full-sample backtest (in-sample reference). Each anchor gets a fresh
+   691→        # instance via the factory, exactly as the folds below do. Guarded:
+   692→        # a strategy whose dependency is missing (or which raises) must be
+   693→        # recorded as unmeasured for THIS strategy only. Letting it escape
+   694→        # aborts the whole run and destroys the evidence for every other
+   695→        # strategy, and leaves the registry half-written.
+   696→        try:
+   697→            full, full_reason = backtest(strat, df, method, mode,
+   698→                                         factory=lambda: create_strategy(name))
+   699→        except Exception as e:
+   700→            full, full_reason = None, f"EXCEPTION: {type(e).__name__}: {e}"
+   701→        # record_walk_forward() requires the entry to exist before the fold
+   702→        # loop can append to it, so register a deliberately empty placeholder
+   703→        # that claims NO validation. Its description and status are then set
+   704→        # from the measured outcome below, once that outcome exists.
+   705→        reg.register(name, description=f"pending walk-forward measurement ({SYMBOL} daily, Yahoo)",
+   706→                     timeframe="1d", asset_classes=["crypto"], status="pending_measurement")
+   707→        # Two collections, deliberately kept apart. fold_faults are defects:
+   708→        # the harness could not run that fold. fold_notes are MEASUREMENTS
+   709→        # that happened but do not support a claim -- a fold too thin to
+   710→        # yield a trustworthy Sharpe, or an in-sample reference that is
+   711→        # genuinely unavailable. Conflating them makes a cleanly-trading but
+   712→        # thin strategy report ERROR_UNMEASURED ("could not measure"), which
+   713→        # is false; it WAS measured and found thin.
+   714→        fold_faults = []
+   715→        fold_notes = []
+   716→        oos_sharpes = []
+   717→        wf_records = 0
+   718→        expected_starved = []
+   719→        insample_unavailable = []
+   720→        for wi, (ts, te, os_, oe) in enumerate(folds):
+   721→            train_df = df.iloc[ts:te]
+   722→            test_df = df.iloc[os_:oe]
+   723→            try:
+   724→                is_m, is_reason = backtest(create_strategy(name), train_df, method, mode,
+   725→                                           factory=lambda: create_strategy(name),
+   726→                                           context=df.iloc[max(0, ts - REGIME_ANCHOR_BARS):ts])
+   727→                # The OOS fold is TEST=63 bars, shorter than the 252-bar
+   728→                # lookback. Hand the fold its own training window as
+   729→                # read-only history so anchors inside it are not starved.
+   730→                # Only bars BEFORE the test window are supplied, so no fold
+   731→                # can see a single bar of its own future.
+   732→                oos_m, oos_reason = backtest(create_strategy(name), test_df, method, mode,
+   733→                                             factory=lambda: create_strategy(name),
+   734→                                             context=train_df)
+   735→            except Exception as e:
+   736→                fold_faults.append(f"f{wi}:EXCEPTION:{type(e).__name__}")
+   737→                continue
+   738→            if oos_m is None:
+   739→                if oos_reason.startswith("STARVED_GRID") and ts == 0:
+   740→                    # Fold 0 starts at bar 0, so its training window has no
+   741→                    # history behind it and no anchor can be legal. That is
+   742→                    # arithmetic, not a fault, and is recorded separately so
+   743→                    # a reader can tell it from a genuine failure.
+   744→                    expected_starved.append(f"f{wi}:{oos_reason}")
+   745→                else:
+   746→                    fold_faults.append(f"f{wi}:{oos_reason}")
+   747→                continue
+   748→            oos_trades = int(oos_m["total_trades"])
+   749→            if oos_trades < MIN_FOLD_TRADES:
+   750→                # The fold RAN and produced trades; there were simply too few
+   751→                # to support a Sharpe claim. That is a thin MEASUREMENT, not
+   752→                # a fault, so it goes to fold_notes and the status can say so
+   753→                # instead of claiming the harness could not measure at all.
+   754→                # (The single-trade branch of backtest() caps |Sharpe| at 3.0,
+   755→                # so such a fold never reaches the +/-20 clamp rail and would
+   756→                # slip past a sentinel-only check as if it were real.)
+   757→                fold_notes.append(
+   758→                    f"f{wi}:OOS_UNDERPOWERED:{oos_trades} trades "
+   759→                    f"< {MIN_FOLD_TRADES}")
+   760→                continue
+   761→            # The in-sample Sharpe is a REFERENCE number, not a validation
+   762→            # input: only the OOS leg feeds `measured`. A training window
+   763→            # that cannot be measured (fold 0, which has no prehistory) must
+   764→            # therefore NOT discard an otherwise good fold. Record the
+   765→            # reference as unavailable instead of inventing a number.
+   766→            if is_m is None:
+   767→                insample_unavailable.append(f"f{wi}:{is_reason}")
+   768→            r = WalkForwardResult(
+   769→                window_index=wi,
+   770→                train_start=str(train_df.index[0].date()), train_end=str(train_df.index[-1].date()),
+   771→                test_start=str(test_df.index[0].date()), test_end=str(test_df.index[-1].date()),
+   772→                train_sharpe=float(is_m["sharpe"]) if is_m else None,
+   773→                test_sharpe=float(oos_m["sharpe"]),
+   774→                train_return=float(is_m["return_pct"]) if is_m else None,
+   775→                test_return=float(oos_m["return_pct"]),
+   776→                train_max_dd=float(is_m["max_drawdown"]) if is_m else None,
+   777→                test_max_dd=float(oos_m["max_drawdown"]),
+   778→                parameter_set={"oos_trades": oos_trades},
+   779→            )
+   780→            reg.record_walk_forward(name, r)
+   781→            oos_sharpes.append(float(oos_m["sharpe"]))
+   782→            # wf_records counts folds that cleared MIN_FOLD_TRADES and were
+   783→            # recorded. It is the single source of truth for "how many folds
+   784→            # support the headline" -- there is deliberately no second
+   785→            # parallel counter, because two counters incremented in the same
+   786→            # block can never diverge and a diverging one would be a lie.
+   787→            wf_records += 1
+   788→
+   789→        avg_oos = float(np.mean(oos_sharpes)) if oos_sharpes else 0.0
+   790→        # Provenance is fail-closed. A record may claim "validated"/MEASURED
+   791→        # only when the full-sample backtest produced a real result AND the
+   792→        # OOS folds produced real, non-degenerate, sign-consistent Sharpe
+   793→        # values. Previously status came from the fold count alone, so a
+   794→        # strategy whose full backtest failed still read "validated" while
+   795→        # carrying a placeholder total_pnl of 0.0.
+   796→        full_ok = full is not None
+   797→        # A Sharpe sitting exactly on the +/-SHARPE_CLAMP rail is the clamp,
+   798→        # not a measurement: it means the per-trade return distribution was
+   799→        # degenerate (e.g. a single trade or repeated identical outcomes).
+   800→        # Such folds must not back a MEASURED claim.
+   801→        non_sentinel = [s for s in oos_sharpes if abs(s) < SHARPE_CLAMP - 1e-9]
+   802→        oos_all_sentinel = bool(oos_sharpes) and not non_sentinel
+   803→        # Sign consistency: the folds must not contradict each other about
+   804→        # whether the strategy makes money. One losing fold among winners is
+   805→        # normal and does NOT disqualify; systematic contradiction (mean
+   806→        # near zero because signs cancel) does. Averaging cancels noise, so
+   807→        # a genuine edge keeps a non-trivial mean.
+   808→        oos_measurable = bool(oos_sharpes) and not oos_all_sentinel
+   809→        oos_consistent = oos_measurable and abs(avg_oos) >= OOS_SIGN_FLOOR
+   810→        # "validated" is a conjunction, not a count: the full-sample leg must
+   811→        # have measured, at least MIN_WF_FOLDS folds must have cleared
+   812→        # MIN_FOLD_TRADES, and their mean |Sharpe| must clear the floor on a
+   813→        # non-sentinel reading. Every clause fails CLOSED.
+   814→        measured = bool(full_ok and oos_consistent and wf_records >= MIN_WF_FOLDS)
+   815→
+   816→        # Status is derived from WHICH collection is non-empty, not merely
+   817→        # from a fold count. A fold that ran and merely held too few trades is
+   818→        # a thin measurement; only a genuine fault (exception, starved grid,
+   819→        # degenerate OOS) means the harness could not measure.
+   820→        if measured:
+   821→            status = "validated"
+   822→        elif not full_ok or fold_faults:
+   823→            # The strategy could not be MEASURED. Never label this
+   824→            # "no_signals" - that reads as "ran and found nothing", which is
+   825→            # a measurement claim we do not have (e.g. xgboost_alpha with the
+   826→            # xgboost package absent).
+   827→            status = "ERROR_UNMEASURED"
+   828→        elif oos_all_sentinel:
+   829→            # Folds ran but every Sharpe is the clamp sentinel: degenerate.
+   830→            status = "degenerate_oos"
+   831→        elif wf_records < MIN_WF_FOLDS:
+   832→            # Every remaining fold was measured but dropped for being too thin
+   833→            # to support a Sharpe. This is NOT "could not measure": it was
+   834→            # measured, and the answer was "not enough trades to tell".
+   835→            status = "insufficient_trades_per_fold"
+   836→        else:
+   837→            # Folds ran and measured, but the OOS Sharpes cancel out. That is
+   838→            # a real measurement of an edge that does not hold up OOS -- not
+   839→            # an error, and emphatically not "no_signals" (which means no
+   840→            # trades were produced at all).
+   841→            status = "oos_not_consistent"
+   842→        if not full_ok:
+   843→            fold_faults.insert(0, f"full_sample:{full_reason}")
+   844→        if oos_all_sentinel:
+   845→            fold_faults.append("oos_degenerate: every OOS Sharpe pinned at the "
+   846→                               f"+/-{SHARPE_CLAMP} clamp sentinel")
+   847→        elif wf_records >= MIN_WF_FOLDS and not oos_consistent:
+   848→            fold_notes.append(f"oos_not_consistent: avg_oos={avg_oos:.4f} below "
+   849→                              f"|floor|={OOS_SIGN_FLOOR}, sharpes="
+   850→                              + json.dumps([round(s, 4) for s in oos_sharpes]))
+   851→        # Never write a placeholder where a measurement belongs. If the full
+   852→        # backtest failed, these stay None so a reader cannot mistake a
+   853→        # fabricated 0.0 / 10000.0 for a real result.
+   854→        base = full or {}
+   855→        stats = {
+   856→            "strategy": name,
+   857→            # Headline OOS Sharpe. None -- never 0.0 -- when nothing was
+   858→            # measured: a zero reads as "measured and worth nothing", which
+   859→            # is exactly the claim this harness must not make.
+   860→            "sharpe": round(avg_oos, 4) if measured else None,
+   861→            "avg_sharpe": round(avg_oos, 4) if measured else None,
+   862→            # In-sample figures come from the full-sample backtest. When that
+   863→            # failed they are None, not 0.0/10000.0: null says "not measured",
+   864→            # a zero says "measured and worth nothing".
+   865→            "insample_sharpe": base.get("sharpe"),
+   866→            "win_rate": base.get("win_rate"),
+   867→            "total_trades": base.get("total_trades"),
+   868→            "total_pnl": base.get("total_pnl"),
+   869→            "equity": base.get("equity"),
+   870→            "max_drawdown": base.get("max_drawdown"),
+   871→            "oos_sharpes": [round(s, 4) for s in oos_sharpes],
+   872→            "wf_windows": wf_records,
+   873→            "validation_status": status,
+   874→            "evidence": "MEASURED" if measured else "NONE",
+   875→            "full_sample_measured": full_ok,
+   876→            # Why the full-sample leg failed and which folds were dropped.
+   877→            # Without it a reader sees nulls with no explanation at all.
+   878→            # Both collections are written, and fold_errors is their union, so
+   879→            # an existing consumer keeps working and a reader can still tell
+   880→            # a fault from a thin measurement.
+   881→            "fold_faults": fold_faults[:8],
+   882→            "fold_notes": fold_notes[:8],
+   883→            "fold_errors": (fold_faults + fold_notes)[:8],
+   884→            "bars_available": len(df),
+   885→            # folds stop at the last complete window, so the trailing bars are
+   886→            # never measured. Record both so no reader assumes len(df) was folded.
+   887→            "bars_folded": folds[-1][3] if folds else 0,
+   888→            "unused_tail_bars": len(df) - (folds[-1][3] if folds else 0),
+   889→            # Fold-0 starvation is arithmetic, not a fault: a window starting
+   890→            # at bar 0 has no prehistory, so no anchor can be legal. Held apart
+   891→            # from fold_errors so a reader can tell it from a real failure.
+   892→            "expected_starved_folds": expected_starved,
+   893→            "insample_reference_unavailable": insample_unavailable,
+   894→            "symbol": SYMBOL,
+   895→            "data_bars": len(df),
+   896→            # Which file was actually measured, whether it passed the
+   897→            # authenticity audit, and whether it was a redownload. A reader
+   898→            # must never assume this run used the same dataset as the
+   899→            # preserved pre-fix set.
+   900→            "data_provenance": provenance,
+   901→            "generated_at": pd.Timestamp.now('UTC').isoformat(),
+   902→            "source": "scripts/run_wf_validation.py",
+   903→        }
+   904→        # The registry entry is updated IN PLACE with what was actually
+   905→        # measured. The description used to be the constant string "WF
+   906→        # validated on BTC-USD daily (Yahoo)", written before the folds ran
+   907→        # and before status existed, so an entry could advertise validation
+   908→        # while carrying walk_forward_results=[]. Updating the fields in
+   909→        # place (rather than re-registering) keeps the fold records that
+   910→        # record_walk_forward() appended during the loop.
+   911→        meta = reg.get(name)
+   912→        if meta is not None:
+   913→            meta.description = _describe(name, status, wf_records, measured)
+   914→            meta.status = "validated" if measured else "unvalidated"
+   915→        (STATS_DIR / f"{name}.json").write_text(json.dumps(stats, indent=2), encoding="utf-8")
+   916→        written += 1
+   917→        if measured:
+   918→            validated += 1
+   919→        print(f"[{idx+1}/{len(names)}] {name}: folds={wf_records} avg_oos_sharpe={avg_oos:.3f} status={status} ({time.time()-t0:.0f}s)")
+   920→
+   921→    reg.to_json(str(REG_PATH))
+   922→    print(f"\nDONE in {time.time()-t0:.0f}s")
+   923→    print(f"stats files written: {written} -> {STATS_DIR}")
+   924→    print(f"validated (measured, fail-closed gates all passed): {validated}")
+   925→    print(f"registry saved: {REG_PATH} ({len(reg.list())} strategies)")
+   926→    if failed:
+   927→        print(f"failed/skipped ({len(failed)}):")
+   928→        for n, r in failed:
+   929→            print(f"  - {n}: {r}")
+   930→
+   931→if __name__ == "__main__":
+   932→    main(overwrite="--overwrite" in sys.argv[1:])
+   933→

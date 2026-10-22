@@ -1,0 +1,986 @@
+     1→#!/usr/bin/env python
+     2→"""
+     3→Comprehensive strategy audit for QNA system.
+     4→
+     5→Runs every registered strategy through:
+     6→  1. Full-period backtest on BTC-USD daily data
+     7→  2. 5-fold walk-forward validation (rolling windows)
+     8→  3. Gate classification (PASS / REJECT / HOLD)
+     9→
+    10→Fail-closed design: any strategy that crashes is logged and continues.
+    11→Does NOT import the FastAPI API layer (avoids MT5 connection side-effects).
+    12→
+    13→Usage:
+    14→    PYTHONPATH="" TZ=Asia/Jakarta .venv/Scripts/python scripts/audit_all_strategies.py
+    15→"""
+    16→from __future__ import annotations
+    17→
+    18→import json
+    19→import logging
+    20→import math
+    21→import os
+    22→import sys
+    23→import traceback
+    24→from dataclasses import asdict, dataclass
+    25→from datetime import datetime, timezone
+    26→from pathlib import Path
+    27→from typing import Any, Dict, List, Optional, Tuple, Type
+    28→
+    29→import numpy as np
+    30→import pandas as pd
+    31→
+    32→# ── Setup ──────────────────────────────────────────────────────────────────
+    33→
+    34→logging.basicConfig(
+    35→    level=logging.WARNING,
+    36→    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    37→    datefmt="%Y-%m-%d %H:%M:%S",
+    38→)
+    39→logger = logging.getLogger("qna.strategy_audit")
+    40→
+    41→# Suppress chatty warnings from COT fetcher and other network strategies
+    42→logging.getLogger("quant_nanggroe.engine.cot.cot_fetcher").setLevel(logging.CRITICAL)
+    43→logging.getLogger("urllib3").setLevel(logging.CRITICAL)
+    44→logging.getLogger("requests").setLevel(logging.CRITICAL)
+    45→
+    46→
+    47→# ── Setup ──────────────────────────────────────────────────────────────────
+    48→
+    49→logging.basicConfig(
+    50→    level=logging.WARNING,
+    51→    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    52→    datefmt="%Y-%m-%d %H:%M:%S",
+    53→)
+    54→logger = logging.getLogger("qna.strategy_audit")
+    55→
+    56→DATA_FILE = "data/cached_ohlcv/BTC-USD_1d.tradeable.csv"
+    57→OUTPUT_FILE = "data/strategy_audit.json"
+    58→
+    59→INITIAL_CAPITAL = 1_000_000.0
+    60→RISK_PER_TRADE = 0.02          # 2% per trade
+    61→TAKE_PROFIT_PCT = 0.03         # 3% TP
+    62→SLIPPAGE_BPS = 1.0             # low slippage (crypto daily)
+    63→COMMISSION_RATE = 0.0002       # 0.02% (crypto taker)
+    64→VOL_TARGET_ANN = 0.30
+    65→LEVERAGE = 1.0
+    66→
+    67→N_WALK_FORWARD_FOLDS = 5
+    68→MIN_TRADES_PASS = 200
+    69→
+    70→GATE_PASS_PF = 1.30
+    71→GATE_REJECT_PF = 0.0
+    72→
+    73→
+    74→# ── Signal → weight extraction (handles all strategy return types) ──────────
+    75→
+    76→def signal_to_weight(signal: Any) -> float:
+    77→    """Map a strategy-generated signal to a numeric position weight in [-1, 1].
+    78→
+    79→    Handles three strategy return formats:
+    80→      1. StrategySignal (base.py) — has .direction (SignalDirection enum) and .strength
+    81→      2. Signal (types/signals.py) — has .signal_type (SignalType enum) and .confidence
+    82→      3. dict — {"signal": "LONG_SCALP", "confidence": 0.7, ...}
+    83→      Also handles None → 0.0
+    84→    """
+    85→    if signal is None:
+    86→        return 0.0
+    87→
+    88→    # ── dict-returning strategies (scalping, mean_reversion, stat_arb, etc.) ──
+    89→    if isinstance(signal, dict):
+    90→        sig_name = str(signal.get("signal", "")).upper()
+    91→        confidence = float(signal.get("confidence", 0.0))
+    92→        if any(k in sig_name for k in ("LONG", "BUY", "BULL", "ENTRY_POS", "OPEN_LONG")):
+    93→            return min(1.0, confidence) if confidence > 0 else 0.75
+    94→        if any(k in sig_name for k in ("SHORT", "SELL", "BEAR", "EXIT_SHORT", "OPEN_SHORT")):
+    95→            return -min(1.0, confidence) if confidence > 0 else -0.75
+    96→        return 0.0
+    97→
+    98→    # ── StrategySignal (base.py) — direction is SignalDirection enum ──
+    99→    direction = getattr(signal, "direction", None)
+   100→    if direction is not None:
+   101→        dir_str = str(getattr(direction, "value", direction) or "").upper()
+   102→        strength = getattr(signal, "strength", None)
+   103→        # strength is SignalStrength enum → scale
+   104→        _scale_map = {"weak": 0.5, "moderate": 0.75, "strong": 1.0, "very_strong": 1.25}
+   105→        scale = 1.0
+   106→        if strength is not None and hasattr(strength, "value"):
+   107→            scale = _scale_map.get(str(strength.value).lower(), 1.0)
+   108→        elif isinstance(strength, (int, float)) and strength > 0:
+   109→            scale = float(strength)
+   110→        if "BUY" in dir_str or "LONG" in dir_str:
+   111→            return scale
+   112→        if "SELL" in dir_str or "SHORT" in dir_str:
+   113→            return -scale
+   114→        if "EXIT" in dir_str:
+   115→            return 0.0
+   116→        return 0.0
+   117→
+   118→    # ── Signal (types/signals.py) — signal_type is SignalType enum ──
+   119→    sig_type = getattr(signal, "signal_type", None)
+   120→    if sig_type is not None:
+   121→        type_str = str(getattr(sig_type, "value", sig_type) or "").upper()
+   122→        confidence = float(getattr(signal, "confidence", 0.5))
+   123→        if type_str in ("BUY", "LONG", "OPEN_LONG"):
+   124→            return confidence
+   125→        if type_str in ("SELL", "SHORT", "OPEN_SHORT"):
+   126→            return -confidence
+   127→        # close_long / close_short / exit_all / hold → flat
+   128→        return 0.0
+   129→
+   130→    return 0.0
+   131→
+   132→
+   133→def signal_to_sl_tp(signal: Any, price: float) -> Tuple[Optional[float], Optional[float]]:
+   134→    """Extract stop_loss and take_profit from a signal, or generate defaults.
+   135→
+   136→    Defaults: SL = 2% below/above entry, TP = 3% above/below entry (next-bar semantics).
+   137→    """
+   138→    sl_default = price * 0.98  # 2% SL
+   139→    tp_default = price * 1.03  # 3% TP
+   140→
+   141→    if signal is None:
+   142→        return sl_default, tp_default
+   143→
+   144→    # dict
+   145→    if isinstance(signal, dict):
+   146→        sl = signal.get("sl") or signal.get("stop_loss")
+   147→        tp = signal.get("tp") or signal.get("take_profit")
+   148→        return float(sl) if sl else sl_default, float(tp) if tp else tp_default
+   149→
+   150→    # StrategySignal or Signal — both have stop_loss / take_profit fields
+   151→    sl = getattr(signal, "stop_loss", None)
+   152→    tp = getattr(signal, "take_profit", None)
+   153→    sl = float(sl) if sl else sl_default
+   154→    tp = float(tp) if tp else tp_default
+   155→    return sl, tp
+   156→
+   157→
+   158→def get_signal_direction(signal: Any) -> Optional[int]:
+   159→    """Return 1 for long, -1 for short, 0 for flat/exit, None for no signal."""
+   160→    weight = signal_to_weight(signal)
+   161→    if weight > 0.01:
+   162→        return 1
+   163→    if weight < -0.01:
+   164→        return -1
+   165→    return 0
+   166→
+   167→
+   168→# ── Signal generation loop ───────────────────────────────────────────────────
+   169→
+   170→def generate_signals_bar_by_bar(
+   171→    strategy: Any,
+   172→    prices: pd.DataFrame,
+   173→    warmup: Optional[int] = None,
+   174→) -> pd.DataFrame:
+   175→    """Generate bar-by-bar signal weights for a strategy.
+   176→
+   177→    Calls generate_signal on expanding windows to avoid lookahead bias.
+   178→    Returns a DataFrame with same index as prices, single column 'btc'.
+   179→    """
+   180→    df = prices.copy()
+   181→    df = df.rename(columns={c: c.lower() for c in df.columns})
+   182→    symbol_col = df.columns[0]  # typically 'close' → use the actual close column
+   183→
+   184→    # Determine warmup
+   185→    if warmup is None:
+   186→        if hasattr(strategy, "warmup_period"):
+   187→            try:
+   188→                warmup = int(strategy.warmup_period())
+   189→            except Exception:
+   190→                warmup = 60
+   191→        else:
+   192→            warmup = 60
+   193→    warmup = max(warmup, 10)
+   194→    # For DFStrategyAdapter strategies (dhaher_system, animus, tradebobby_smc),
+   195→    # call generate_signals(df) once — it computes per-bar entry signals without
+   196→    # lookahead (all internal indicators are rolling/past-data based).
+   197→    from quant_nanggroe.engine.strategies._df_signal_adapter import DFStrategyAdapter
+   198→    if isinstance(strategy, DFStrategyAdapter):
+   199→        try:
+   200→            sig_df = strategy.generate_signals(df.copy())
+   201→            if "entry" in sig_df.columns:
+   202→                signals = sig_df["entry"].fillna(0.0).astype(float).values
+   203→                return pd.DataFrame({"btc": signals}, index=df.index)
+   204→        except Exception:
+   205→            logger.debug("generate_signals failed for %s, falling back", type(strategy).__name__)
+   206→
+   207→    # Standard path: call generate_signal bar by bar
+   208→    signals = []
+   209→    for i in range(len(df)):
+   210→        start_idx = max(0, i - warmup)
+   211→        data_slice = df.iloc[start_idx:i + 1]
+   212→        if len(data_slice) < warmup:
+   213→            signals.append(0.0)
+   214→            continue
+   215→        try:
+   216→            sig = strategy.generate_signal(data_slice)
+   217→            signals.append(signal_to_weight(sig))
+   218→        except Exception:
+   219→            signals.append(0.0)
+   220→
+   221→    return pd.DataFrame({"btc": signals}, index=df.index)
+   222→
+   223→
+   224→# ── Walk-forward signal generation ───────────────────────────────────────────
+   225→
+   226→def generate_signals_for_slice(
+   227→    strategy_cls: Type[Any],
+   228→    prices_slice: pd.DataFrame,
+   229→    strategy_params: Optional[Dict] = None,
+   230→) -> pd.DataFrame:
+   231→    """Create a fresh strategy instance and generate signals for a price slice."""
+   232→    params = strategy_params or {}
+   233→    try:
+   234→        strategy = strategy_cls(**params) if params else strategy_cls()
+   235→    except Exception:
+   236→        # Fallback: try StrategyParameters
+   237→        from quant_nanggroe.engine.strategies.base import StrategyParameters
+   238→        strategy = strategy_cls(parameters=StrategyParameters(params=params))
+   239→
+   240→    return generate_signals_bar_by_bar(strategy, prices_slice)
+   241→
+   242→
+   243→# ── Custom BacktestEngine with inline position tracking ──────────────────────
+   244→
+   245→@dataclass
+   246→class AuditTrade:
+   247→    """Simplified trade record for audit."""
+   248→    entry_time: str
+   249→    exit_time: str
+   250→    direction: int  # 1 = long, -1 = short
+   251→    entry_price: float
+   252→    exit_price: float
+   253→    pnl: float
+   254→    pnl_pct: float
+   255→    exit_reason: str
+   256→    holding_bars: int
+   257→    size: float
+   258→    commission: float
+   259→
+   260→
+   261→def run_backtest(
+   262→    prices: pd.DataFrame,
+   263→    signals: pd.DataFrame,
+   264→    initial_capital: float = INITIAL_CAPITAL,
+   265→) -> Dict[str, Any]:
+   266→    """Run a per-bar backtest with realistic SL/TP (2%/3%) and Valetax costs.
+   267→
+   268→    State model:
+   269→      - ``cash``: free cash not tied up in position (starts at initial_capital)
+   270→      - ``position``: open position tuple or None
+   271→        (direction, entry_price, size, sl, tp, entry_idx, entry_ts, entry_comm)
+   272→      - When entering long: cash -= (size * entry_price + entry_comm)
+   273→      - When exiting long:  cash += (size * exit_price - exit_comm)
+   274→      - Equity = cash + direction * size * mark_price (position market value)
+   275→      - Trade P&L = direction * size * (exit_price - entry_price) - total_comm
+   276→    """
+   277→    df = prices.copy()
+   278→    df = df.rename(columns={c: c.lower() for c in df.columns})
+   279→
+   280→    close = df["close"].astype(float)
+   281→    high = df["high"].astype(float)
+   282→    low = df["low"].astype(float)
+   283→
+   284→    raw_signals = signals["btc"].shift(1).fillna(0.0)
+   285→
+   286→    commission_rate = 0.00003   # 0.003%
+   287→    min_commission = 0.0
+   288→    slippage_factor = 1.0 / 10000.0  # 1 bps
+   289→
+   290→    bars_per_year = 365  # crypto 24/7
+   291→    ann_factor = math.sqrt(bars_per_year)
+   292→    vol_window = 20
+   293→    rolling_vol = close.pct_change().rolling(
+   294→        window=vol_window, min_periods=vol_window // 2
+   295→    ).std() * ann_factor
+   296→    vol_target_ann = VOL_TARGET_ANN
+   297→
+   298→    cash = initial_capital
+   299→    position: Optional[Tuple[int, float, float, float, float, int, Any, float]] = None
+   300→    all_trades: List[AuditTrade] = []
+   301→    equity_curve: List[float] = []
+   302→    timestamps: List[pd.Timestamp] = []
+   303→
+   304→    for i in range(len(df)):
+   305→        ts = df.index[i]
+   306→        price = float(close.iloc[i])
+   307→        bar_high = float(high.iloc[i])
+   308→        bar_low = float(low.iloc[i])
+   309→
+   310→        if price <= 0 or pd.isna(price):
+   311→            equity_curve.append(cash)
+   312→            timestamps.append(ts)
+   313→            continue
+   314→
+   315→        # Mark-to-market equity
+   316→        if position is not None:
+   317→            direction, entry_price, size, sl, tp, entry_idx, entry_ts, entry_comm = position
+   318→            current_value = cash + direction * size * price
+   319→        else:
+   320→            current_value = cash
+   321→        equity_curve.append(current_value)
+   322→        timestamps.append(ts)
+   323→
+   324→        # Check SL/TP / signal reversal for existing position
+   325→        if position is not None:
+   326→            direction, entry_price, size, sl, tp, entry_idx, entry_ts, entry_comm = position
+   327→
+   328→            hit_sl = False
+   329→            hit_tp = False
+   330→            exit_price = None
+   331→
+   332→            if direction == 1:  # long
+   333→                if sl is not None and bar_low <= sl:
+   334→                    hit_sl = True
+   335→                    exit_price = sl
+   336→                elif tp is not None and bar_high >= tp:
+   337→                    hit_tp = True
+   338→                    exit_price = tp
+   339→            else:  # short
+   340→                if sl is not None and bar_high >= sl:
+   341→                    hit_sl = True
+   342→                    exit_price = sl
+   343→                elif tp is not None and bar_low <= tp:
+   344→                    hit_tp = True
+   345→                    exit_price = tp
+   346→
+   347→            if hit_sl or hit_tp:
+   348→                exit_comm = max(min_commission, commission_rate * abs(size * exit_price))
+   349→                total_comm = entry_comm + exit_comm
+   350→                pnl = direction * size * (exit_price - entry_price) - total_comm
+   351→                entry_value = abs(size * entry_price)
+   352→                pnl_pct = (pnl / entry_value * 100.0) if entry_value > 0 else 0.0
+   353→
+   354→                all_trades.append(AuditTrade(
+   355→                    entry_time=str(entry_ts), exit_time=str(ts),
+   356→                    direction=direction, entry_price=entry_price,
+   357→                    exit_price=exit_price, pnl=pnl, pnl_pct=pnl_pct,
+   358→                    exit_reason="stop_loss" if hit_sl else "take_profit",
+   359→                    holding_bars=i - entry_idx, size=size, commission=total_comm,
+   360→                ))
+   361→                cash += direction * size * exit_price - exit_comm
+   362→                position = None
+   363→                continue
+   364→
+   365→            target_weight = float(raw_signals.iloc[i])
+   366→            target_dir = 1 if target_weight > 0.01 else (-1 if target_weight < -0.01 else 0)
+   367→
+   368→            if target_dir == 0 or target_dir != direction:
+   369→                exit_price_adj = price
+   370→                if direction == 1:
+   371→                    exit_price_adj = price * (1 - slippage_factor)
+   372→                else:
+   373→                    exit_price_adj = price * (1 + slippage_factor)
+   374→
+   375→                exit_comm = max(min_commission, commission_rate * abs(size * exit_price_adj))
+   376→                total_comm = entry_comm + exit_comm
+   377→                pnl = direction * size * (exit_price_adj - entry_price) - total_comm
+   378→                entry_value = abs(size * entry_price)
+   379→                pnl_pct = (pnl / entry_value * 100.0) if entry_value > 0 else 0.0
+   380→
+   381→                all_trades.append(AuditTrade(
+   382→                    entry_time=str(entry_ts), exit_time=str(ts),
+   383→                    direction=direction, entry_price=entry_price,
+   384→                    exit_price=exit_price_adj, pnl=pnl, pnl_pct=pnl_pct,
+   385→                    exit_reason="signal", holding_bars=i - entry_idx,
+   386→                    size=size, commission=total_comm,
+   387→                ))
+   388→                cash += direction * size * exit_price_adj - exit_comm
+   389→                position = None
+   390→                continue
+   391→
+   392→        # No position: check for new entry
+   393→        if position is None:
+   394→            target_weight = float(raw_signals.iloc[i])
+   395→            if abs(target_weight) <= 0.01:
+   396→                continue
+   397→
+   398→            target_dir = 1 if target_weight > 0 else -1
+   399→            if target_dir == -1:
+   400→                continue  # short-only / short-signal: skip for BTC long-only
+   401→
+   402→            sym_vol = float(rolling_vol.iloc[i]) if not pd.isna(rolling_vol.iloc[i]) else 0.3
+   403→            vol_mult = min(1.0, vol_target_ann / sym_vol) if sym_vol > 0 else 1.0
+   404→
+   405→            notional = abs(target_weight) * cash * vol_mult * LEVERAGE
+   406→            size = notional / price
+   407→
+   408→            entry_sl = price * (1 - RISK_PER_TRADE)
+   409→            entry_tp = price * (1 + TAKE_PROFIT_PCT)
+   410→            risk_per_share = abs(price - entry_sl)
+   411→            max_risk = cash * RISK_PER_TRADE
+   412→            max_shares_by_risk = max_risk / risk_per_share if risk_per_share > 0 else size
+   413→            size = min(size, max_shares_by_risk)
+   414→
+   415→            if size <= 0:
+   416→                continue
+   417→
+   418→            entry_price = price * (1 + slippage_factor)
+   419→            entry_comm = max(min_commission, commission_rate * abs(size * entry_price))
+   420→            cash -= size * entry_price + entry_comm
+   421→            position = (target_dir, entry_price, size, entry_sl, entry_tp, i, ts, entry_comm)
+   422→
+   423→    # Force close remaining positions
+   424→    if position is not None:
+   425→        direction, entry_price, size, sl, tp, entry_idx, entry_ts, entry_comm = position
+   426→        exit_price = float(close.iloc[-1])
+   427→        if direction == 1:
+   428→            exit_price_adj = exit_price * (1 - slippage_factor)
+   429→        else:
+   430→            exit_price_adj = exit_price * (1 + slippage_factor)
+   431→        exit_comm = max(min_commission, commission_rate * abs(size * exit_price_adj))
+   432→        total_comm = entry_comm + exit_comm
+   433→        pnl = direction * size * (exit_price_adj - entry_price) - total_comm
+   434→        entry_value = abs(size * entry_price)
+   435→        pnl_pct = (pnl / entry_value * 100.0) if entry_value > 0 else 0.0
+   436→        all_trades.append(AuditTrade(
+   437→            entry_time=str(entry_ts), exit_time=str(df.index[-1]),
+   438→            direction=direction, entry_price=entry_price,
+   439→            exit_price=exit_price_adj, pnl=pnl, pnl_pct=pnl_pct,
+   440→            exit_reason="end_of_backtest", holding_bars=len(df) - entry_idx,
+   441→            size=size, commission=total_comm,
+   442→        ))
+   443→        cash += direction * size * exit_price_adj - exit_comm
+   444→
+   445→    equity_series = pd.Series(equity_curve, index=timestamps)
+   446→    metrics = compute_audit_metrics(equity_series, all_trades, initial_capital)
+   447→
+   448→    return {
+   449→        "metrics": metrics,
+   450→        "trades": all_trades,
+   451→        "equity_curve": equity_series,
+   452→        "final_equity": equity_series.iloc[-1] if len(equity_series) > 0 else initial_capital,
+   453→        "total_trades": len(all_trades),
+   454→    }
+   455→
+   456→
+   457→def compute_audit_metrics(
+   458→    equity_series: pd.Series,
+   459→    trades: List[AuditTrade],
+   460→    initial_capital: float,
+   461→) -> Dict[str, Any]:
+   462→    """Compute performance metrics from equity curve and trades."""
+   463→    if len(equity_series) == 0:
+   464→        return _empty_metrics(initial_capital)
+   465→
+   466→    returns = equity_series.pct_change().fillna(0.0)
+   467→    n = len(equity_series)
+   468→
+   469→    total_return = float(equity_series.iloc[-1] / initial_capital - 1)
+   470→    cagr = float((1 + total_return) ** (365 / n) - 1) if total_return > -1 and n > 0 else -1.0
+   471→
+   472→    vol = float(returns.std() * math.sqrt(365)) if len(returns) > 1 else 0.0
+   473→    peak = equity_series.cummax()
+   474→    drawdown = (equity_series - peak) / peak.replace(0, 1)
+   475→    max_dd = float(drawdown.min()) if len(drawdown) > 0 else 0.0
+   476→
+   477→    sharpe = float(returns.mean() / max(returns.std(), 1e-10) * math.sqrt(365)) if len(returns) > 1 else 0.0
+   478→
+   479→    # Trade stats
+   480→    if not trades:
+   481→        win_rate = None
+   482→        profit_factor = None
+   483→        avg_trade = 0.0
+   484→        avg_win = 0.0
+   485→        avg_loss = 0.0
+   486→        net_pnl = 0.0
+   487→        gross_profit = 0.0
+   488→        gross_loss = 0.0
+   489→    else:
+   490→        wins = [t for t in trades if t.pnl > 0]
+   491→        losses = [t for t in trades if t.pnl < 0]
+   492→        win_rate = len(wins) / len(trades) if trades else 0.0
+   493→        avg_win = float(np.mean([t.pnl for t in wins])) if wins else 0.0
+   494→        avg_loss = abs(float(np.mean([t.pnl for t in losses]))) if losses else 0.0
+   495→
+   496→        net_pnls = [t.pnl - t.commission for t in trades]
+   497→        gross_profit = sum(p for p in net_pnls if p > 0)
+   498→        gross_loss = abs(sum(p for p in net_pnls if p < 0))
+   499→        net_pnl = gross_profit - gross_loss
+   500→        profit_factor = gross_profit / gross_loss if gross_loss > 1e-10 else 0.0
+   501→        avg_trade = float(np.mean([t.pnl for t in trades])) if trades else 0.0
+   502→
+   503→    # Max drawdown duration
+   504→    max_dd_dur = _calc_max_dd_duration(equity_series)
+   505→
+   506→    return {
+   507→        "final_equity": float(equity_series.iloc[-1]),
+   508→        "total_return": round(total_return, 6),
+   509→        "annual_return": round(cagr, 6),
+   510→        "cagr": round(cagr, 6),
+   511→        "max_drawdown": round(max_dd, 6),
+   512→        "max_drawdown_duration": max_dd_dur,
+   513→        "sharpe_ratio": round(sharpe, 4),
+   514→        "volatility": round(vol, 6),
+   515→        "win_rate": round(win_rate, 4) if win_rate is not None else None,
+   516→        "profit_factor": round(profit_factor, 4) if profit_factor is not None else None,
+   517→        "total_trades": len(trades),
+   518→        "net_pnl": round(net_pnl, 4),
+   519→        "gross_profit": round(gross_profit, 4),
+   520→        "gross_loss": round(gross_loss, 4),
+   521→        "avg_trade": round(avg_trade, 4),
+   522→        "avg_win": round(avg_win, 4),
+   523→        "avg_loss": round(avg_loss, 4),
+   524→    }
+   525→
+   526→
+   527→def _empty_metrics(initial_capital: float) -> Dict[str, Any]:
+   528→    return {
+   529→        "final_equity": initial_capital,
+   530→        "total_return": None,
+   531→        "annual_return": None,
+   532→        "cagr": None,
+   533→        "max_drawdown": None,
+   534→        "max_drawdown_duration": 0,
+   535→        "sharpe_ratio": None,
+   536→        "volatility": None,
+   537→        "win_rate": None,
+   538→        "profit_factor": None,
+   539→        "total_trades": 0,
+   540→        "net_pnl": 0.0,
+   541→        "gross_profit": 0.0,
+   542→        "gross_loss": 0.0,
+   543→        "avg_trade": 0.0,
+   544→        "avg_win": 0.0,
+   545→        "avg_loss": 0.0,
+   546→    }
+   547→
+   548→
+   549→def _calc_max_dd_duration(equity_series: pd.Series) -> int:
+   550→    if len(equity_series) < 2:
+   551→        return 0
+   552→    peak = equity_series.iloc[0]
+   553→    peak_idx = 0
+   554→    max_duration = 0
+   555→    for i in range(1, len(equity_series)):
+   556→        if equity_series.iloc[i] >= peak:
+   557→            duration = i - peak_idx
+   558→            max_duration = max(max_duration, duration)
+   559→            peak = equity_series.iloc[i]
+   560→            peak_idx = i
+   561→    if peak_idx < len(equity_series) - 1:
+   562→        duration = len(equity_series) - 1 - peak_idx
+   563→        max_duration = max(max_duration, duration)
+   564→    return max_duration
+   565→
+   566→
+   567→# ── Walk-forward 5-fold validation ────────────────────────────────────────────
+   568→
+   569→def walk_forward_5fold(
+   570→    strategy_cls: Type[Any],
+   571→    prices: pd.DataFrame,
+   572→    n_folds: int = N_WALK_FORWARD_FOLDS,
+   573→) -> Dict[str, Any]:
+   574→    """Run 5-fold walk-forward: split data into 5 equal folds,
+   575→    train on first k-1, test on fold k (out-of-sample).
+   576→
+   577→    For each fold, generate signals on the test slice only.
+   578→    """
+   579→    n = len(prices)
+   580→    fold_size = n // n_folds
+   581→    fold_results = []
+   582→
+   583→    for fold in range(n_folds):
+   584→        test_start = fold * fold_size
+   585→        if fold == n_folds - 1:
+   586→            test_end = n  # last fold gets remainder
+   587→        else:
+   588→            test_end = (fold + 1) * fold_size
+   589→
+   590→        if fold == 0:
+   591→            # First fold has no training data; use first 20% of test as warmup, trade rest
+   592→            if test_end - test_start < 10:
+   593→                fold_results.append({"fold": fold, "result": None, "error": "insufficient data"})
+   594→                continue
+   595→
+   596→        train_end = test_start
+   597→        train_prices = prices.iloc[:train_end] if train_end > 0 else prices.iloc[:test_start]
+   598→        test_prices = prices.iloc[test_start:test_end]
+   599→
+   600→        if len(test_prices) < 10:
+   601→            fold_results.append({"fold": fold, "result": None, "error": "test fold too small"})
+   602→            continue
+   603→
+   604→        try:
+   605→            # Generate signals on test slice (strategy fresh per fold)
+   606→            test_signals = generate_signals_for_slice(strategy_cls, test_prices)
+   607→            if test_signals is None or test_signals.empty or test_signals["btc"].abs().sum() == 0:
+   608→                fold_results.append({"fold": fold, "result": None, "error": "no signals"})
+   609→                continue
+   610→
+   611→            result = run_backtest(test_prices, test_signals)
+   612→            fold_results.append({
+   613→                "fold": fold,
+   614→                "result": {
+   615→                    "total_trades": result["total_trades"],
+   616→                    "total_return": result["metrics"]["total_return"],
+   617→                    "sharpe_ratio": result["metrics"]["sharpe_ratio"],
+   618→                    "max_drawdown": result["metrics"]["max_drawdown"],
+   619→                    "win_rate": result["metrics"]["win_rate"],
+   620→                    "profit_factor": result["metrics"]["profit_factor"],
+   621→                    "net_pnl": result["metrics"]["net_pnl"],
+   622→                },
+   623→            })
+   624→        except Exception as e:
+   625→            fold_results.append({"fold": fold, "result": None, "error": str(e)})
+   626→
+   627→    # Aggregate OOS results
+   628→    valid_results = [fr["result"] for fr in fold_results if fr.get("result") is not None]
+   629→    if not valid_results:
+   630→        return {"folds": fold_results, "aggregate": {"total_oos_trades": 0, "avg_oos_sharpe": 0.0, "avg_oos_return": 0.0}}
+   631→
+   632→    total_oos_trades = sum(r["total_trades"] for r in valid_results)
+   633→    avg_oos_sharpe = float(np.mean([r["sharpe_ratio"] for r in valid_results if r["sharpe_ratio"] is not None]))
+   634→    avg_oos_return = float(np.mean([r["total_return"] for r in valid_results if r["total_return"] is not None]))
+   635→
+   636→    return {
+   637→        "folds": fold_results,
+   638→        "aggregate": {
+   639→            "num_valid_folds": len(valid_results),
+   640→            "total_oos_trades": total_oos_trades,
+   641→            "avg_oos_sharpe": round(avg_oos_sharpe, 4),
+   642→            "avg_oos_return": round(avg_oos_return, 6),
+   643→            "fold_profit_share": sum(1 for r in valid_results if r["total_return"] > 0) / len(valid_results),
+   644→        },
+   645→    }
+   646→
+   647→
+   648→# ── Gate logic ─────────────────────────────────────────────────────────────────
+   649→
+   650→def gate_result(metrics: Dict[str, Any], wf_aggregate: Dict[str, Any]) -> str:
+   651→    """Apply gate rules: PASS / REJECT / HOLD.
+   652→
+   653→    PASS: net PF ≥ 1.30 AND trades ≥ 200
+   654→    REJECT: net PF < 0 OR too few trades (total < 10)
+   655→    HOLD: flat (everything else)
+   656→    """
+   657→    pf = metrics.get("profit_factor")
+   658→    total_trades = metrics.get("total_trades", 0)
+   659→
+   660→    # REJECT if PF < 0 or net loss, or very few trades
+   661→    if pf is not None and pf < 0:
+   662→        return "REJECT"
+   663→    if pf is not None and total_trades < 10:
+   664→        return "REJECT"
+   665→    if total_trades == 0:
+   666→        return "REJECT"
+   667→
+   668→    # PASS if PF >= 1.30 and trades >= 200
+   669→    if pf is not None and pf >= GATE_PASS_PF and total_trades >= MIN_TRADES_PASS:
+   670→        return "PASS"
+   671→
+   672→    return "HOLD"
+   673→
+   674→
+   675→def generate_notes(metrics: Dict[str, Any], strategy_cls: Type[Any]) -> str:
+   676→    """Generate human-readable notes about tuning needs."""
+   677→    pf = metrics.get("profit_factor")
+   678→    total_trades = metrics.get("total_trades", 0)
+   679→    net_pnl = metrics.get("net_pnl", 0.0)
+   680→    sharpe = metrics.get("sharpe_ratio")
+   681→    win_rate = metrics.get("win_rate")
+   682→
+   683→    if total_trades == 0:
+   684→        # Check if the strategy requires special columns
+   685→        if hasattr(strategy_cls, "required_columns"):
+   686→            req = strategy_cls().required_columns() if hasattr(strategy_cls, "__call__") else []
+   687→            if "price_a" in str(req) or "mid_price" in str(req):
+   688→                return "Strategy requires multi-symbol or special data columns not available in single BTC-USD OHLCV"
+   689→        return "Strategy generated no trades — may need parameter adjustment or different market data"
+   690→
+   691→    notes = []
+   692→    pf_val = pf if pf is not None else 0.0
+   693→
+   694→    if pf_val > 1.0 and total_trades < MIN_TRADES_PASS:
+   695→        notes.append(f"PF={pf_val:.2f} > 1.0 but only {total_trades} trades (need {MIN_TRADES_PASS}) — reduce signal threshold or adjust params for more trades")
+   696→
+   697→    if pf_val > 0.5 and pf_val < 1.0 and total_trades >= MIN_TRADES_PASS:
+   698→        notes.append(f"PF={pf_val:.2f} below 1.3 pass threshold but sufficient volume — tighten SL/TP params or increase confidence filter")
+   699→
+   700→    if win_rate is not None and win_rate < 0.4 and pf_val < 1.0:
+   701→        notes.append(f"Win rate {win_rate:.1%} may be too low — consider tightening entry criteria or adjusting risk/reward")
+   702→
+   703→    if sharpe is not None and sharpe < -0.5:
+   704→        notes.append(f"Negative Sharpe={sharpe:.2f} — strategy loses on risk-adjusted basis, params need review")
+   705→
+   706→    if pf_val > 1.0 and pf_val < 1.3:
+   707→        notes.append(f"Near-threshold PF={pf_val:.2f} — marginal profitability, optimize for higher PF or lower trade count")
+   708→
+   709→    return "; ".join(notes) if notes else "No specific tuning recommendations"
+   710→
+   711→
+   712→# ── Main audit ─────────────────────────────────────────────────────────────────
+   713→
+   714→def audit_single_strategy(
+   715→    name: str,
+   716→    prices: pd.DataFrame,
+   717→) -> Optional[Dict[str, Any]]:
+   718→    """Audit a single strategy. Returns dict with results or None if strategy can't be loaded."""
+   719→    from quant_nanggroe.engine.strategies import StrategyRegistry
+   720→
+   721→    strategy_cls = StrategyRegistry.get(name)
+   722→    if strategy_cls is None:
+   723→        return {"strategy": name, "error": "Strategy class not found in registry", "verdict": "REJECT"}
+   724→
+   725→    try:
+   726→        # Try to create an instance for warmup_period detection
+   727→        from quant_nanggroe.engine.strategies.base import StrategyParameters
+   728→        try:
+   729→            strategy = strategy_cls()
+   730→        except Exception:
+   731→            strategy = strategy_cls(parameters=StrategyParameters())
+   732→    except Exception as e:
+   733→        return {"strategy": name, "error": f"Cannot instantiate: {e}", "verdict": "REJECT"}
+   734→
+   735→    # Get warmup period
+   736→    if hasattr(strategy, "warmup_period"):
+   737→        try:
+   738→            warmup = int(strategy.warmup_period())
+   739→        except Exception:
+   740→            warmup = 60
+   741→    else:
+   742→        warmup = 60
+   743→    warmup = max(warmup, 10)
+   744→
+   745→    result = {
+   746→        "strategy": name,
+   747→        "class": type(strategy).__name__,
+   748→        "description": getattr(strategy_cls, "description", ""),
+   749→    }
+   750→
+   751→    # ── Full backtest ──
+   752→    try:
+   753→        signals = generate_signals_bar_by_bar(strategy, prices, warmup)
+   754→        backtest_result = run_backtest(prices, signals)
+   755→        metrics = backtest_result["metrics"]
+   756→        result["backtest"] = {
+   757→            "trades": metrics["total_trades"],
+   758→            "net_pf": metrics["profit_factor"],
+   759→            "win_rate": metrics["win_rate"],
+   760→            "net_pnl": metrics["net_pnl"],
+   761→            "gross_profit": metrics["gross_profit"],
+   762→            "gross_loss": metrics["gross_loss"],
+   763→            "sharpe_ratio": metrics["sharpe_ratio"],
+   764→            "max_drawdown": metrics["max_drawdown"],
+   765→            "total_return": metrics["total_return"],
+   766→            "cagr": metrics["cagr"],
+   767→        }
+   768→    except Exception as e:
+   769→        logger.warning("Backtest failed for %s: %s", name, e)
+   770→        result["backtest"] = {"error": str(e), "trades": 0, "net_pf": 0, "verdict": "REJECT"}
+   771→        result["walk_forward"] = {"error": "skipped due to backtest failure"}
+   772→        result["verdict"] = "REJECT"
+   773→        result["notes"] = f"Backtest crashed: {e}"
+   774→        return result
+   775→
+   776→    # ── Walk-forward 5-fold ──
+   777→    try:
+   778→        wf_result = walk_forward_5fold(strategy_cls, prices)
+   779→        wf_ag = wf_result["aggregate"]
+   780→        result["walk_forward"] = {
+   781→            "n_folds": wf_ag.get("num_valid_folds", 0),
+   782→            "total_oos_trades": wf_ag.get("total_oos_trades", 0),
+   783→            "avg_oos_sharpe": wf_ag.get("avg_oos_sharpe", 0),
+   784→            "avg_oos_return": wf_ag.get("avg_oos_return", 0),
+   785→            "fold_profit_share": wf_ag.get("fold_profit_share", 0),
+   786→            "folds": wf_result["folds"],
+   787→        }
+   788→    except Exception as e:
+   789→        logger.warning("Walk-forward failed for %s: %s", name, e)
+   790→        result["walk_forward"] = {"error": str(e)}
+   791→        result["walk_forward"]["n_folds"] = 0
+   792→
+   793→    # ── Gate ──
+   794→    verdict = gate_result(metrics, wf_ag if "wf_ag" in dir() else {})
+   795→    result["verdict"] = verdict
+   796→    result["notes"] = generate_notes(metrics, strategy_cls)
+   797→
+   798→
+   799→    return result
+   800→
+   801→
+   802→def main():
+   803→    """Run audit for all registered strategies with per-strategy timeout."""
+   804→    import subprocess
+   805→    import tempfile
+   806→
+   807→    from quant_nanggroe.engine.strategies import StrategyRegistry
+   808→
+   809→    # ── Load data ──
+   810→    prices = pd.read_csv(DATA_FILE, index_col=0, parse_dates=True)
+   811→    prices = prices[["open", "high", "low", "close", "volume"]]
+   812→    print(f"Loaded {len(prices)} bars from {DATA_FILE}")
+   813→    print(f"Date range: {prices.index.min().date()} to {prices.index.max().date()}")
+   814→
+   815→    strategy_names = sorted(StrategyRegistry.list_strategies())
+   816→    print(f"Found {len(strategy_names)} registered strategies")
+   817→
+   818→    results = []
+   819→    summary = {"PASS": 0, "HOLD": 0, "REJECT": 0, "errors": 0}
+   820→
+   821→    PER_STRATEGY_TIMEOUT_SEC = 60  # 60 seconds per strategy
+   822→    # Strategies that require network access and may hang on unreachable APIs
+   823→    SKIP_STRATEGIES = {"cot"}
+   824→    PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+   825→
+   826→    for i, name in enumerate(strategy_names, 1):
+   827→        print(f"\n[{i}/{len(strategy_names)}] Auditing: {name}")
+   828→
+   829→        if name in SKIP_STRATEGIES:
+   830→            print("  SKIPPED (requires network access, may hang)")
+   831→            result = {
+   832→                "strategy": name,
+   833→                "error": "Skipped: requires network access (timeout risk)",
+   834→                "verdict": "REJECT",
+   835→            }
+   836→            summary["REJECT"] += 1
+   837→            results.append(result)
+   838→            continue
+   839→
+   840→        # Write a temp script to audit this strategy in a subprocess
+   841→        runner_script = tempfile.NamedTemporaryFile(
+   842→            mode="w", suffix=".py", delete=False, dir=PROJECT_ROOT)
+   843→        runner_script.write(f'''
+   844→import json, pandas as pd
+   845→from audit_all_strategies import audit_single_strategy
+   846→
+   847→prices = pd.read_csv("{DATA_FILE}", index_col=0, parse_dates=True)
+   848→prices = prices[["open", "high", "low", "close", "volume"]]
+   849→result = audit_single_strategy("{name}", prices)
+   850→print("===RESULT_START===")
+   851→print(json.dumps(result, default=str))
+   852→print("===RESULT_END===")
+   853→''')
+   854→        runner_script.close()
+   855→
+   856→        try:
+   857→            scripts_dir = os.path.join(PROJECT_ROOT, "scripts")
+   858→            env = {**os.environ, "PYTHONPATH": f"{PROJECT_ROOT};{scripts_dir}"}
+   859→            proc = subprocess.run(
+   860→                [sys.executable, runner_script.name],
+   861→                capture_output=True,
+   862→                text=True,
+   863→                timeout=PER_STRATEGY_TIMEOUT_SEC,
+   864→                env=env,
+   865→                cwd=PROJECT_ROOT,
+   866→            )
+   867→            output = proc.stdout
+   868→            if "===RESULT_START===" in output:
+   869→                start = output.index("===RESULT_START===") + len("===RESULT_START===")
+   870→                end = output.index("===RESULT_END===")
+   871→                json_str = output[start:end].strip()
+   872→                result = json.loads(json_str)
+   873→                if result:
+   874→                    verdict = result.get("verdict", "REJECT")
+   875→                    summary[verdict] = summary.get(verdict, 0) + 1
+   876→
+   877→                    bt = result.get("backtest", {})
+   878→                    wf = result.get("walk_forward", {})
+   879→
+   880→                    print(f"  Trades:     {bt.get('trades', 0)}")
+   881→                    print(f"  Net PF:     {bt.get('net_pf', 'N/A')}")
+   882→                    print(f"  Win Rate:   {bt.get('win_rate', 'N/A')}")
+   883→                    print(f"  Sharpe:     {bt.get('sharpe_ratio', 'N/A')}")
+   884→                    print(f"  Max DD:     {bt.get('max_drawdown', 'N/A')}")
+   885→                    print(f"  Net P&L:    {bt.get('net_pnl', 'N/A')}")
+   886→                    print(f"  OOS Trades: {wf.get('total_oos_trades', 'N/A')}")
+   887→                    print(f"  OOS Sharpe: {wf.get('avg_oos_sharpe', 'N/A')}")
+   888→                    print(f"  Verdict:    {verdict}")
+   889→                    print(f"  Notes:      {result.get('notes', '')}")
+   890→
+   891→                    results.append(result)
+   892→                else:
+   893→                    print("  SKIPPED (returned None)")
+   894→                    summary["errors"] += 1
+   895→            else:
+   896→                print("  ERROR in subprocess")
+   897→                stderr = proc.stderr[:500] if proc.stderr else "no stderr"
+   898→                result = {
+   899→                    "strategy": name,
+   900→                    "error": f"Subprocess error: {stderr}",
+   901→                    "verdict": "REJECT",
+   902→                }
+   903→                summary["errors"] += 1
+   904→                results.append(result)
+   905→        except subprocess.TimeoutExpired:
+   906→            print(f"  TIMEOUT (exceeded {PER_STRATEGY_TIMEOUT_SEC}s)")
+   907→            result = {
+   908→                "strategy": name,
+   909→                "error": f"Timed out after {PER_STRATEGY_TIMEOUT_SEC}s",
+   910→                "verdict": "REJECT",
+   911→            }
+   912→            summary["errors"] += 1
+   913→            results.append(result)
+   914→        except Exception as e:
+   915→            logger.error("Strategy %s crashed completely: %s\\n%s", name, e, traceback.format_exc())
+   916→            result = {
+   917→                "strategy": name,
+   918→                "error": str(e),
+   919→                "traceback": traceback.format_exc(),
+   920→                "verdict": "REJECT",
+   921→            }
+   922→            summary["errors"] += 1
+   923→            results.append(result)
+   924→        finally:
+   925→            try:
+   926→                os.unlink(runner_script.name)
+   927→            except Exception:
+   928→                pass
+   929→
+   930→    # ── Write output ──
+   931→    output = {
+   932→        "audit_timestamp": datetime.now(timezone.utc).isoformat(),
+   933→        "data_source": DATA_FILE,
+   934→        "n_bars": len(prices),
+   935→        "date_range": {
+   936→            "start": str(prices.index.min().date()),
+   937→            "end": str(prices.index.max().date()),
+   938→        },
+   939→        "config": {
+   940→            "initial_capital": INITIAL_CAPITAL,
+   941→            "risk_per_trade": RISK_PER_TRADE,
+   942→            "take_profit_pct": TAKE_PROFIT_PCT,
+   943→            "commission_rate": COMMISSION_RATE,
+   944→            "slippage_bps": SLIPPAGE_BPS,
+   945→            "vol_target_ann": VOL_TARGET_ANN,
+   946→            "per_strategy_timeout_sec": PER_STRATEGY_TIMEOUT_SEC,
+   947→        },
+   948→        "gates": {
+   949→            "PASS": f"PF >= {GATE_PASS_PF} AND trades >= {MIN_TRADES_PASS}",
+   950→            "REJECT": "PF < 0 OR trades < 10",
+   951→            "HOLD": "flat (in between)",
+   952→        },
+   953→        "summary": summary,
+   954→        "results": results,
+   955→    }
+   956→
+   957→    output_path = Path(OUTPUT_FILE)
+   958→    output_path.parent.mkdir(parents=True, exist_ok=True)
+   959→    with open(output_path, "w") as f:
+   960→        json.dump(output, f, indent=2, default=str)
+   961→
+   962→    print(f"\\n{'='*60}")
+   963→    print("AUDIT COMPLETE")
+   964→    print(f"{'='*60}")
+   965→    print(f"Summary: PASS={summary['PASS']}, HOLD={summary['HOLD']}, REJECT={summary['REJECT']}, Errors={summary['errors']}")
+   966→    print(f"Results written to: {OUTPUT_FILE}")
+   967→
+   968→    # Print top strategies by PF
+   969→    scored = [r for r in results if r.get("backtest", {}).get("net_pf") is not None and r.get("verdict") != "REJECT"]
+   970→    scored.sort(key=lambda r: r["backtest"]["net_pf"], reverse=True)
+   971→    print("\\nTop strategies by Profit Factor:")
+   972→    for r in scored[:10]:
+   973→        print(f"  {r['strategy']}: PF={r['backtest']['net_pf']:.3f}, Trades={r['backtest']['trades']}, Verdict={r['verdict']}")
+   974→
+   975→    # Print strategies needing tuning
+   976→    print("\\nStrategies showing promise (PF > 1.0 but not PASS):")
+   977→    for r in scored:
+   978→        if r["backtest"]["net_pf"] > 1.0 and r["verdict"] != "PASS":
+   979→            print(f"  {r['strategy']}: PF={r['backtest']['net_pf']:.3f}, Trades={r['backtest']['trades']}")
+   980→
+   981→    return output
+   982→
+   983→
+   984→if __name__ == "__main__":
+   985→    main()
+   986→
