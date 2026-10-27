@@ -562,3 +562,15 @@ Work Log:
 Stage Summary:
 - HASIL: BELUM TERHAPUS — masih 200, path: blackhornet-deletion_scheduled-84098045, marked_for_deletion_at 2026-10-27
 - Retry logic bekerja normal; cron run berikutnya cek lagi, begitu 404 => auto create + push main (1f18970d) + tag v7.0.0
+---
+Task ID: 13-b
+Agent: cron-gl-ship (job 476769, run 4 @ 2026-10-27 19:15)
+Task: Auto-ship BlackHornet v7.0.0 ke GitLab — cek project lama 84098045
+
+Work Log:
+- GET /api/v4/projects/84098045 attempt 1 = HTTP 200
+- Status 200 => TIDAK melakukan apa pun; repo lokal tidak disentuh
+
+Stage Summary:
+- HASIL: BELUM TERHAPUS — masih 200 (run ke-4 berturut-turut), path: blackhornet-deletion_scheduled-84098045
+- Cron run berikutnya cek lagi; begitu 404 => auto create + push main (1f18970d) + tag v7.0.0 + verifikasi
