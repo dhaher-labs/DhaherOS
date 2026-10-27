@@ -335,3 +335,21 @@ Stage Summary:
 - GL git-over-https masih 403 anti-abuse (API kadang lolos) - GL blackhornet sudah sinkron jadi tidak urgent
 - Konflik merge CB personal menunggu approval: pilih simpan CI configs CB (.github) + resolve README/requirements manual, atau drop
 - Tip = 866d29a1 "docs(changelog): SAMAN integration audit phases 1-5 complete (366 tests)"
+---
+Task ID: 11
+Agent: Z.ai Code (main)
+Task: Sinkronkan BlackHornet ke SEMUA 6 remote (instruksi user: lupakan QNA, fokus blackhornet)
+
+Work Log:
+- Merge reunify: commit 82fb90fc (parents: 866d29a1 unified-main x 77e47311 CB-personal), resolusi konflik terdokumentasi: .github CI configs dipulihkan dari baris CB (6 file), README.md keep tip (docs SAMAN), requirements.txt keep tip (superset 11 vs 6 deps)
+- Discovery token: GH3 (creds line 20) = milik mulkymalikuldhaher, push:True admin:True -> repo personal mulkymalikuldhaher/BlackHornet pushable untuk pertama kalinya
+- Push FF ke 5 remote sukses + verifikasi ls-remote HEAD=82fb90fc: GH2 mulkymalikuldhrs, GH1 mulkymalikuldhaher (via GH3), GH-org dhaher-labs, CB-org Dhaher-Labs (fix: remote cbo tertinggal karena branch else tidak tereksekusi saat merge conflict), GL (anti-abuse lolos di retry ke-2 dengan backoff 12s)
+- CB personal BLOCKED: pre-receive hook "Forgejo: Quota exceeded" -> API kuota: repos.public used 957,590,213 B (913.2 MiB) vs limit 786,432,000 B (750 MiB) = OVER ~163 MiB
+- Pemetaan storage CB personal (20 repo): Quant-Nanggroe-AI 726.7 MiB (80% total!), ai-multicolony-ecosystem 81.5, Autonomous-Organism 50.7, yoga-wibawa-mandiri 18.2, mnemosyne 13.7, sisanya kecil
+- TIDAK melakukan deletion apapun (destruktif, butuh keputusan user)
+
+Stage Summary:
+- BlackHornet 5/6 remote = 82fb90fc ("merge: reunify blackhornet mirror group"); CB personal masih 77e47311 karena kuota Codeberg over
+- Satu merge commit menyatukan seluruh riwayat (SAMAN line + watchdog line), zero force-push
+- Untuk push CB personal: user harus free ~163 MiB minimum (rekomendasi ~250 MiB karena delta push juga menghitung kuota); kandidat terbesar: Quant-Nanggroe-AI (726.7 MiB, punya mirror di GH/GL), ai-multicolony-ecosystem, Autonomous-Organism
+- Setelah kuota bebas: push tinggal `git -C /tmp/bh-sync push cbp HEAD:main` (siap dijalankan kapan pun)
