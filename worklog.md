@@ -656,3 +656,22 @@ Stage Summary:
 - Head lokal sekarang 58929d3 = 93f745e (v7 base) <- 1f18970 (Rust Phase 0) <- 58929d3 (test fix)
 - Catatan penting user: GH personal mulkymalikuldhaher/BlackHornet sekarang PRIVATE + renamed kapital (push via redirect OK); GH org dhaher-labs juga renamed "BlackHornet" kapital
 - GL (remote ke-6) masih menunggu finalisasi deletion project lama; watcher cron 476769 tetap aktif tiap jam
+---
+Task ID: 14-a (closure)
+Agent: Z.ai Code (orchestrator) — "go all in" final verification & ship
+Task: Tutup 14-b follow-up, verifikasi penuh Python+Rust+run, push 5/5
+
+Work Log:
+- Audit working tree pasca-14-b: 3 selftest modified + tests/selftests/__init__.py untracked = fix lanjutan VALID (try/except ImportError fallback utk package-style discovery -t <root>)
+- Verifikasi dgn fix: pytest 368/22/0; unittest discovery -t <root> = 657 tests OK; top-level discovery OK; colony_tests_ecosystem_tests solo = 174 tests OK
+- Commit addd964 "test(selftests): 14-b follow-up — package-style discovery fallback" (4 file)
+- Push addd964 ke 5 remote (semua FF 58929d3..addd964); verify_remotes.sh (ekspektasi kini dinamis dari lokal): 5/5 OK main=addd964 + tag v7.0.0 -> 93f745e
+- rustup reinstall lagi (sandbox reset ~.cargo sekali lagi) -> cargo 1.99.1; cargo test rust/ = 8 passed / 0 failed (infinity 0.2.0 full tree)
+- RUN nyata (session ini): bh-omega status/score OK (SCS 94.0% PROCEED), bh-omega loop = Loop #1 completed (5 tasks planned, 3 executions), bh-colony --help OK, Web UI unified_launcher --port 8765 = 12 komponen started + HTTP 200 "BlackHornet Graph Dashboard", scripts/test_colony_bridge.py = 12/12 passed
+- GL run manual: project lama 84098045 masih 200 (belum terhapus); watcher cron 476769 aktif
+
+Stage Summary:
+- SEMUA GERBANG HIJAU: Python pytest 368/0, selftests legacy 657+174 OK (kini sinkron v7, discovery pattern *_tests.py lengkap), Rust cargo 8/0, smoke run 12/0, CLI+Web UI jalan
+- 5/6 remote LIVE & synced @ addd964 (GH x3, CB x2) + tag v7.0.0 -> 93f745e; GL tinggal menunggu 404 lalu auto-ship
+- Script persist: scripts/{gl_auto_ship,verify_remotes,push_all}.sh (token tak pernah tercetak)
+- BlackHornet v7.0.0 resmi SHIPPING READY & TERVERIFIKASI PENUH

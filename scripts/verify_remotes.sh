@@ -3,16 +3,14 @@
 # Token dibaca dari creds.txt, TIDAK PERNAH dicetak (stderr di-sanitize).
 set -u
 CREDS=/home/z/my-project/upload/creds.txt
-EXPECT_MAIN=1f18970d0f818a8f536f889fb5595b319fcca9bc
-EXPECT_TAG=93f45ePLACEHOLDER
+EXPECT_MAIN=$(git -C /home/z/blackhornet rev-parse main)
+EXPECT_TAG=$(git -C /home/z/blackhornet rev-parse v7.0.0^{commit})
 
 # --- ambil token (tidak di-echo) ---
 GH2=$(awk 'NR==14{print; exit}' "$CREDS" | tr -d '\r\n ')   # mulkymalikuldhrs
 GH3=$(awk 'NR==20{print; exit}' "$CREDS" | tr -d '\r\n ')   # mulkymalikuldhaher (personal push/admin)
 GH4=$(awk 'NR==26{print; exit}' "$CREDS" | tr -d '\r\n ')   # org dhaher-labs
 CB=$(awk  'NR==42{print; exit}' "$CREDS" | tr -d '\r\n ')   # codeberg
-
-EXPECT_TAG=93f745edd2d9883f9a2e54f4feaddcb15b63289c
 
 check() { # $1 label, $2 url, $3 token
   local out rc
