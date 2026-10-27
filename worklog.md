@@ -523,3 +523,18 @@ Stage Summary:
 - GL: menunggu deletion finalisasi project lama (marked 2026-10-27); cron 476769 auto-ship tiap jam
 - Phase 0 Rust selesai: bh-rtd compile + 8 tests; langkah berikut Phase 1 (Jeumpa Brain -> ModelProvider adapter nyata) per PLAN.md roadmap
 - Backup QNA: GL mulkymalikuldhr/quant-nanggroe-ai @ 8231cfb7275c = superset penuh
+---
+Task ID: 13-b
+Agent: cron-gl-ship (job 476769)
+Task: Auto-ship BlackHornet v7.0.0 ke GitLab — cek project lama 84098045, recreate+push jika sudah 404
+
+Work Log:
+- Token GL dibaca dari creds.txt baris 32 via awk (tidak pernah di-echo); script tersimpan di scripts/gl_auto_ship.sh
+- GET /api/v4/projects/84098045 (attempt 1 langsung HTTP 200, tanpa 403 anti-abuse)
+- Status 200 => sesuai instruksi TIDAK melakukan apa pun (no create, no push)
+- Repo lokal /home/z/blackhornet terverifikasi tetap ada: main @ 1f18970d, tag v7.0.0 -> 93f745e (tidak disentuh)
+
+Stage Summary:
+- HASIL: BELUM TERHAPUS — project lama kini bernama mulkymalikuldhr/blackhornet-deletion_scheduled-84098045, marked_for_deletion_at: 2026-10-27
+- Catatan: rename suffix deletion_scheduled berarti path "blackhornet" di namespace mulkymalikuldhr mulai dibebaskan; begitu lama 404, run cron berikutnya otomatis create project + push main (1f18970d) + tag v7.0.0 + verifikasi ls-remote
+- 5/6 remote tetap LIVE @ 1f18970d (GH x3, CB x2); GL menunggu finalisasi deletion
