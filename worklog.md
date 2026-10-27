@@ -484,3 +484,42 @@ Stage Summary:
 - SECURITY: user WAJIB rotasi semua kredensial yang terleak di history lama: glpat GitLab, token Codeberg, 7 Telegram bot, 5 Groq key, METAMASK/PHANTOM private key, Steem, HF token
 - Artefak lokal: /home/z/blackhornet (canonical, 1-commit history), /home/z/blackhornet-remotes-backup (6 mirror + bundle + DELETION-LOG), /tmp/bh-keep (agent-ctx audit materials)
 - Rust + hydro-project/infinity: roadmap strangler-fig Phase 0-5 ada di PLAN.md; BH_RUNTIME=python default; trading excluded sampai Phase 5+
+
+---
+Task ID: 13-c
+Agent: rust-engineer
+Task: Phase 0 "bridges before ports" — create rust/ Cargo workspace (bh-rtd scaffold) with pinned, feature-gated hydro-project/infinity dependency
+Work Log:
+- Read worklog.md (12-c researcher: infinity mapping Jeumpa->ModelProvider, agent_tools->MCP bridge, MemoryFederation->ConversationStore/StateStore, pin =0.2.0; 12-g/h: v7.0.0 shipped @ 93f745e, 440 files) + PLAN.md §4 + README.md roadmap
+- Crates.io route CONFIRMED (not git): GET /crates/infinity-agent-core -> hydro-project/infinity, 0.2.0 published 2026-10-22 (matches researcher's batch); transitives rap-protocol/rap-client/infinity-provider-protocol/infinity-mcp-bridge all 0.2.0 on crates.io. Search also proved the crate named "infinity" on crates.io is an UNRELATED RDMA lib (utaal/infinity-rust) — good thing we checked
+- Created /home/z/blackhornet/rust/: workspace Cargo.toml (resolver 2, rust-version 1.85, release profile opt-level "s"/lto/strip) + crates/bh-rtd (bh-rtd 0.1.0, edition 2024, infinity-agent-core + infinity-provider-protocol pinned "=0.2.0" as OPTIONAL deps behind feature "infinity" which is default-on; tokio is dev-dependency ONLY)
+- src/lib.rs: RuntimeFlavor {Python,Rust} env-gated via BH_RUNTIME (default Python, case-insensitive, fail-closed RuntimeError on unknown values); src/host.rs: AgentHost trait (spawn_agent/send_event/shutdown, colony-member naming) + AgentSpec/AgentHandle/ColonyEvent/HostError + fail-loud ColdHost (anti-fake-success); src/infinity_adapter.rs (#[cfg(feature="infinity")]): BhMemorySeam constructing REAL 0.2.0 API — InMemoryConversationStore/InMemoryStateStore via ensure_root_thread/thread_exists/add_processed_message_ids with ThreadId (strkind newtype, &ThreadId<str> deref coercion); re-exports traits/stores/ThreadId; TODO(Phase 1/2/3) markers + mapping docs (Jeumpa->ModelProvider verified as #[async_trait] Send+Sync w/ list_models+invoke_model; MCP side = infinity-mcp-bridge crate)
+- API surface verified against VENDORED 0.2.0 registry sources (~/.cargo/registry/src), not repo main, before referencing names; fixed async/await mismatch (async_trait futures) found by compiler
+- tests/smoke.rs: 5 hermetic tests (flavor default/parse/fail-closed, ColdHost fail-loud, error display) + 3 infinity-gated (colony thread round-trip, state-store processed-ids round-trip, AdapterError std::error); rust/README.md: Phase 0 scope + explicit NOT-done phases 1-5 table + build instructions + BH_RUNTIME contract + dependency-route rationale
+- QUALITY GATES (real runs, toolchain 1.99.1): cargo build --no-default-features OK; cargo test --no-default-features = 5 passed/0 failed; FULL cargo build with infinity ON also SUCCEEDS (whole tree incl. tokio/reqwest 0.13/rustls/aws-lc-sys/rhai compiles clean, no warnings); cargo test = 8 passed/0 failed
+- Python untouched: pytest from /home/z/blackhornet = 408 passed, 22 skipped, 0 failed
+- Commit 1f18970 on main (parent 93f745e): "feat(rust): Phase 0 — bh-rtd workspace scaffold (infinity-pinned, feature-gated)", git add rust/ ONLY (9 files incl. Cargo.lock, target/ gitignored via rust/.gitignore); NO push; Python sources/creds.txt untouched
+Stage Summary:
+- Route: crates.io, infinity-agent-core "=0.2.0" (+infinity-provider-protocol "=0.2.0"), NOT a git dependency; pinned per risk R10 against pre-1.0 churn; feature "infinity" default-on, --no-default-features = hermetic std-only build
+- Files: rust/{Cargo.toml,README.md,.gitignore,Cargo.lock}, rust/crates/bh-rtd/{Cargo.toml, src/{lib.rs,host.rs,infinity_adapter.rs}, tests/smoke.rs} — 9 files, +2729 lines
+- Gates: build --no-default-features OK; test --no-default-features 5/0; build+test WITH infinity 8/0 (infinity 0.2.0 tree compiles on 1.99.1); pytest 408 passed/0 failed (Python unbroken)
+- Next owners: Phase 0 rest = adapter contract doc (message/tool/memory schemas) + src/bridge/infinity/ RAP round-trip via rap-test-servers; Phase 1 = JeumpaProvider (ModelProvider) + infinity-mcp-bridge wiring; Phase 2 = real daemon behind ColdHost
+---
+Task ID: 13-a/13-b/13-c
+Agent: Z.ai Code (orchestrator) + rust-engineer (subagent) + cron-gl-ship (scheduled)
+Task: "oke gas" — ship cbp, GL auto-ship watcher, Rust Phase 0
+
+Work Log:
+- Sandbox reset terdeteksi: /home/z/blackhornet + backups + PLAN.md-copy hilang dari ephemeral layer; worklog + creds + my-project selamat; v7.0.0 aman karena sudah live di 4 remote -> re-clone dari GH2 (93f745e, 440 file, PLAN.md ternyata ada di commit v7)
+- QNA CB: ancestry check blob-less -> CB HEAD c9af1435 adalah ANCESTOR dari GL master 8231cfb (GL superset) -> DELETE CB Quant-Nanggroe-AI 204, zero unique data loss
+- Kuota CB pulih: 186.1/750 MiB (headroom 563.9) -> create mulkymalikuldhr/blackhornet OK -> push main + tag v7.0.0 -> 5/6 LIVE
+- Rust toolchain: rustup minimal, cargo/rustc 1.99.1
+- Cron job 476769 "GL BlackHornet auto-ship v7" dibuat: fixed_rate 3600s, self-healing (re-clone jika perlu), recreate+push saat project lama 404, append worklog
+- 13-c rust-engineer: crate route crates.io (infinity-agent-core =0.2.0 + infinity-provider-protocol =0.2.0; menghindari crate "infinity" RDMA yang tak berhubungan); rust/ workspace: bh-rtd (AgentHost trait, BH_RUNTIME env {Python,Rust} default Python fail-closed, infinity_adapter feature-gated dengan API terverifikasi); cargo build+test 8 passed dgn infinity ON; pytest 408 tetap green; commit 1f18970
+- Orchestrator push 1f18970 ke 5 remote (GH x3, CB x2) — semua FF, verified 1f18970d
+
+Stage Summary:
+- 5/6 remote LIVE @ 1f18970d (main) + tag v7.0.0: GH mulkymalikuldhaher, GH mulkymalikuldhrs, GH dhaher-labs, CB mulkymalikuldhr, CB Dhaher-Labs
+- GL: menunggu deletion finalisasi project lama (marked 2026-10-27); cron 476769 auto-ship tiap jam
+- Phase 0 Rust selesai: bh-rtd compile + 8 tests; langkah berikut Phase 1 (Jeumpa Brain -> ModelProvider adapter nyata) per PLAN.md roadmap
+- Backup QNA: GL mulkymalikuldhr/quant-nanggroe-ai @ 8231cfb7275c = superset penuh
