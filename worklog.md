@@ -610,3 +610,15 @@ Work Log:
 Stage Summary:
 - HASIL: BELUM TERHAPUS — masih 200 (run ke-7 berturut-turut, ~6 jam), path: blackhornet-deletion_scheduled-84098045
 - Cron run berikutnya cek lagi; begitu 404 => auto create + push main (1f18970d) + tag v7.0.0 + verifikasi
+---
+Task ID: 13-b
+Agent: cron-gl-ship (job 476769, run 8 @ 2026-10-27 23:15)
+Task: Auto-ship BlackHornet v7.0.0 ke GitLab — cek project lama 84098045
+
+Work Log:
+- GET /api/v4/projects/84098045: attempt 1-2 = HTTP 403 (anti-abuse makin sering), retry -> attempt 3 = HTTP 200
+- Status 200 => TIDAK melakukan apa pun; repo lokal tidak disentuh
+
+Stage Summary:
+- HASIL: BELUM TERHAPUS — masih 200 (run ke-8 berturut-turut, ~7 jam), path: blackhornet-deletion_scheduled-84098045
+- Anti-abuse 403 mulai sering muncul tapi retry 3x masih cukup; begitu 404 => auto create + push main (1f18970d) + tag v7.0.0
