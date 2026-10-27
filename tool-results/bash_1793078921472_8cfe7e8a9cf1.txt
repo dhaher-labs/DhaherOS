@@ -1,0 +1,221 @@
+431 /home/z/my-project/worklog.md
+Work Log:
+- Cloned RepoPilot (GH2 token); full source audit: React 19 + TS + Vite SPA control plane, 678 LOC core domain
+- Architecture understood: dry-run sync planner (createSyncPlan: in-sync/fast-forward/diverged/unknown -> no-op/dry-run/blocked/approval-required/planned-write), provider registry (github/gitlab/codeberg/git ALL stubs via ProviderNotConfiguredError), runner contract (GitHub Actions YAML generator skeleton), Jules adapter boundary, zero-credential browser storage
+- Verified foundation health: npm install + npm run check = 15/15 vitest pass, eslint clean; prettier FAIL on README.md
+- Found real bugs: badges (CI/license/contrib) + clone URL pointed to mulkymalikuldhaher/repopilot which is 404 (verified via API; canonical = mulkymalikuldhrs/RepoPilot); 3 malformed author markdown links (missing [ bracket, ttps:// typo)
+- Fixed all via python/Edit, prettier formatted, npm run check fully green
+- Pushed commit 90210db to main as repopilot-runner[bot] (their own template convention); remote HEAD verified via API
+- Assessment delivered: RepoPilot = planning UI, cannot execute syncs yet (Stage 2/3 not implemented); my Task 8 sync engine IS their Stage 2+3 done ad-hoc; proposed porting my proven patterns (token auth URLs, write-access matrix, policy-blocked decision, GitLab pacing, default-branch repair) into their contracts
+- Cleanup: /tmp/repopilot removed; no tokens logged
+
+Stage Summary:
+- RepoPilot v0.1.0 foundation VERIFIED healthy; first real contribution merged to main (90210db)
+- Key insight for future tasks: RepoPilot needs exactly what Task 8 built — sync engine + platform policy knowledge; porting offer open
+
+---
+Task ID: 3-qna-audit-money
+Agent: general-purpose (QNA Phase 2 sub-agent)
+Task: QNA money-path & risk authority audit — READ-ONLY into /home/z/qna-mission/audit-money.md
+
+Work Log:
+- Read worklog.md (Tasks 8/9/2 context) + RECON.md; verified cb-qna @ d1d4bf9c branch mission/hedge-fund-hardening-20261022 clean (no repo writes, no git mutations)
+- Q1 gate trace: builder.py:74-75/305-325 confirmed fail-closed (env default off -> RuntimeError REAL-ONLY; placeholder ${QNA_MT5_*} -> yaml skipped -> no wire); traced 9 caller classes
+- Bypasses found: (B1 P0) qna.py hedge -> hedge_fund/execution/orders.py:217 + multipair.py:248 raw mt5.order_send — no QNA_LIVE_TRADING, no account_policy, PAPER_TRADE defaults LIVE (utils/config.py:66-83); currently shielded only by accidental PNL_SYNC_STALE veto (fresh RiskManager, manager.py:442/693), lifted by QNA_ALLOW_PAPER=1; (B2 P1) scripts/broker_diagnostic.py:136/159 real IOC/FOK orders never closed; (B3 P1) exchange/mt5_broker.py:531-651 place_order guarded by OOS gate only; (B4-B7 P2) production bridge, autonomous-cycle trailing close, SLTP writes, readonly probe
+- Q2 kill switch: missing file -> INACTIVE (kill_switch.py:55-56, TRUTH.md "fail-closed NO_STATE_FILE" phrasing misleading P2); corrupt -> ACTIVE halt (:52-59); writers catalogued (auto: EM/RM/drawdown/data-stale/correlation; manual: ADMIN API route agents.py:221, reset_ks.py); paper_state/kill_switch_state.json is a foreign-schema parallel writer (state_writer.py:124-134) — README quotes its schema (split-brain visibility P2); live_mode_guard.py:60 checks in-memory is_active not reconciled can_trade (P2)
+- Q3 permission: runtime reads ONLY strategies map (pf>=1.30, trades>=200, basis==net) — all 4 entries PASS -> 4 strategies admissible to live TODAY; notes line 8 stale ("empty map...blocks every strategy") because 3 writer scripts (paper_trade_hedge_fund.py:371-404, paper_trade_prob_dist.py:438, paper_trade_new_quant.py:223) never regenerate notes; evidence_path points to D:\... Windows worktree, never verified at runtime
+- Q4 identity: discovery-first (account_discovery.py), demo self-authorizes (account_policy.py:238-249), per-order identity re-verification in connectors/mt5_broker.py:329-363,483-492; LiveModeGuard hardcoded default login 372044706/ValetaxIntl-Live2 (live_mode_guard.py:40-41) = second identity authority not on all paths
+- Q5 config: 5 disjoint loaders (yaml/discovery vs QNAI_MT5_ACCOUNTS vs MT5_* vs QNA_EXPECTED_*); exchange/mt5_accounts.load_mt5_accounts is DEAD CODE (zero callers, docstring falsely claims lifespan wiring); hardcoded default server ValetaxIntl-Live2 in hedge_fund/utils/config.py:40
+- Q6 limits: engine path fully enforced (9-checkpoint gate, kill switch, drawdown LEVEL_3, margin 200%, daily cap 5, tiered constants with runtime ceilings); flags: paper-mode APPROVED bypass (manager.py:533-534,937-938), fresh-RM-per-order resets trade caps (orders.py:189 etc.), phantom 1M default equity, weekly_override.json hand-editable input
+- Wrote /home/z/qna-mission/audit-money.md (6 sections, each finding sev+file:line+fix, ranked 10-item fix list, verdict paragraph); no credentials printed; cb-qna untouched (git status clean)
+
+Stage Summary:
+- Verdict: builder gate truly fail-closed; money-path NOT a single chokepoint — 2 structural bypasses (hedge_fund raw entries, exchange-layer place_order) one env-combo away from real orders
+- Top fixes: (1 P0) gate hedge_fund raw paths behind QNA_LIVE_TRADING + account_policy; (2 P0) regenerate/resolve trading_permission.json self-contradiction + verify_truth invariant; (3 P1) defang broker_diagnostic; (4 P1) gate exchange-layer place_order; (5 P1) fix inverted PAPER_TRADE default; (6 P1) singleton RiskManager injection
+---
+Task ID: 3-qna-audit-pnl
+Agent: general-purpose (QNA Phase 2 — PnL/journal integrity audit)
+
+Work Log:
+- Read worklog Tasks 8/9/2 + RECON.md; worked READ-ONLY on cb-qna @ mission/hedge-fund-hardening-20261022 (HEAD d1d4bf9c = c9af1435 + config secret removal; no repo writes)
+- Journal DB not present in any clone (untracked; only cache/data_cache.sqlite tracked) -> counts cross-checked against CI-gated TRUTH.md (861 rows / 337 unresolved / ensemble 328 / unknown 117) for arithmetic consistency
+- Mapped all writers/readers of trades table: canonical path journal_sync.JOURNAL_DB now used by every runtime reader (split-brain fixed in code; 0-byte decoy at repo-root data/ is untracked residue)
+- NEW P0: paper_trade_run_all.py + paper_trade_run_all_canonical.py + execution/manager paper-mode write SYNTHETIC zero-cost rows straight into the canonical journal (no paper/live flag; 3 time formats: seconds/us/ISO); bucket arithmetic closes exactly (416 named = Quantmuse paper output; 328 ensemble + 117 unknown = collapsed)
+- Reviewed c9af1435 (fix(pnl) gross/net): correct (paper_trade_new_quant.py only; per-side costs, no double count); but journal-side pnl drops entry-deal commission and partial exits (closes[-1] only)
+- Attribution: 888888 collapse = autonomous._magic_map.get(name,888888) legacy; HEAD fixed forward via magic_registry; residual: autonomous.py:1502 still defaults trigger_strategy='ensemble' -> stamps 888888 which reader refuses -> new ensemble rows read 'unknown'; sync UPDATE branch never re-files strategy labels
+- audit_all_strategies.py: backtest+5-fold WF on BTC daily, never reads journal, no ensemble exclusion (ensemble not registered), gate uses IN-SAMPLE PF, commission double-counted in compute_audit_metrics, train slice unused
+- Consumers: /health + portfolio + trade_history + scorecard surface caveats; assistant._handle_status hides them; export.py date filters compare INTEGER epoch to TEXT (broken); state_writer floors total_value at contaminated journal sum
+- Wrote /home/z/qna-mission/audit-pnl.md: 18 findings (1xP0, 6xP1, 11xP2) with file:line + minimal fixes + ranked top-8 fix list + verdict
+
+Stage Summary:
+- Verdict: no headline number defensible as performance; +237,130.31 / PF 1.201 reproduce as bookkeeping but describe a live/synthetic mixture; only defensible claims are the negative/descriptive ones (337 unmeasured exits, OOS PF 0.999 default-magic bucket, no validated edge)
+- Top fixes: (1) origin column + quarantine paper writers, (2) fix deal-level pnl aggregation, (3) unify timestamps to epoch seconds, (4) council ensemble gets own magic, (5) re-attribute strategy in sync UPDATE, (6) audit script OOS gate + commission fix, (7) export/assistant caveats, (8) decoy fallback + doc regen
+
+---
+Task ID: 3-qna-audit-validation
+Agent: general-purpose (QNA Phase 2 — validation pipeline & test debt audit)
+
+Work Log:
+- Read worklog (Tasks 8/9/2) + RECON.md; audited canonical tree /home/z/qna-mission/cb-qna @ d1d4bf9c READ-ONLY (no tracked file modified)
+- Mapped 12-stage pipeline with real-vs-stub verdicts (data/factors/strategies/backtest/WF/paper/deploy/monitoring REAL; hypothesis skeleton; OOS/robustness/admission LINKAGE broken)
+- Deep review of 4 named validators: purged_kfold (37L, cross-fold train/test overlap possible, dead code), deflated_sharpe (31L, WRONG formula — Gumbel max not EVL SR0; correct twin exists at engine/analytics/deflated_sharpe.py but dsr_gate only called by strategy_evolver), qna_walkforward (172L, rolling, no fit-on-train/apply-to-test, zero callers), vectorized_backtest (47L, costs both sides but no spread, win_rate = bar-count/trade-count bug, dead code)
+- Admission gate: trading_permission.py fail-closed & well-hardened (PF>=1.3 net, >=200 trades, NaN/version/basis checks) wired into 8 order paths; writers = scripts/paper_trade_{hedge_fund,prob_dist,new_quant}.py (auto-admit on full-sample 730d paper runs; momentum_sweep = best-of-N selection bias); evidence_path all D:\ Windows + data/ gitignored => gate trusts unverifiable artifact; JSON notes contradict its own 4 entries; WF registry status never consulted
+- Test debt: all 8 committed failures = tests/test_paper_mode_gate.py (1+1+6 params), single root cause int('') on QNA_MT5_LOGIN='<REDACTED>' at old config.py:42; fix (_to_int) ALREADY in-tree in the same commit b5ee7af4 => summary stale at its own commit; sandbox run: 9 passed/2F/5E all from missing Windows-only MetaTrader5; full collection 1518 tests + 31 collection errors, 100% MetaTrader5 => suite cannot run on Linux while CI matrix includes ubuntu
+- verify_truth.py: strong doc-drift + P&L-falsifier gate, but counts-not-validity; CI trigger corrupted (branches: aster] matches no branch) + GH frozen => TRUTH gate executes nowhere
+- Junk inventory: ~50 tracked paths at root (0+U+F022, 5 pytest artifacts, 4 _p5/_tmp scripts, 16 usd_*, .qna_basetemp/, usd_preview_0327/, scratchpad/, cache/, results/, fedwatch/ CHECK, logs/, Obsidian/, annual.txt, test_account_policy.py); %TEMP%/.hermes/.neuralmemory are GH-tree-only, absent here
+- Wrote /home/z/qna-mission/audit-validation.md (P0x2/P1x5/P2x3 findings with file:line, 10-item ranked fix list, verdict paragraph)
+
+Stage Summary:
+- Verdict: pipeline is "real rails, toy trains" — serious backtest/CPCV/permission-gate machinery exists but the admission gate is fed by full-sample best-of-sweep paper evidence in a self-contradicting, unverifiable JSON; 4 research validators are dead code; CI (incl. TRUTH gate + pytest) currently runs nowhere (corrupt trigger, frozen GH, MetaTrader5-vs-ubuntu). Top fixes: (1) verify evidence files in-gate, (2) reconcile trading_permission.json self-contradiction, (3) wire existing correct DSR into promotion, (4) repair CI trigger + platform-safe pytest.
+
+---
+Task ID: 10-repopilot-stage23
+Agent: Z.ai Code (main)
+Task: RepoPilot Stage 2+3 — user-owned runner CLI, real provider adapters, policy-blocked decisions
+
+Work Log:
+- Built src/runner/{credentials,relation,rejection,cli}.ts + providers/{github,gitlab,codeberg,rest}.ts; registry wires env-token adapters; domain gains policy-blocked decision + verified/archived/visibility/pushedAt metadata
+- Security: tokens only via REPOPILOT_* env, redacted everywhere, never in plan files; branch-mode push (no force) default, mirror behind flag; GitLab anti-abuse retry+pacing; bounded retry 3x; post-push head verification
+- Tests 32 passing (10 files, injected fetch, zero network); prettier/lint clean; version 0.2.0 + CHANGELOG + ROADMAP Stage2/3 checked
+- LIVE E2E: inventory returned 95 repos (GitHub 47 across 2 accounts+org, Codeberg 48) matching Task-8 ground truth; GitLab 403 anti-abuse from sandbox IP (adapter retries, honest continue)
+- Pushed 44e9b85 to mulkymalikuldhrs/RepoPilot main
+
+Stage Summary:
+- RepoPilot 0.2.0: Stage 2+3 delivered; plan --auto E2E not completed in sandbox (background process killed on tool-call end) — inventory E2E + 32 unit tests are the evidence
+
+---
+Task ID: 11-qna-mission
+Agent: Z.ai Code (main + 4 subagents)
+Task: QNA — Autonomous Quant Hedge Fund Engineering Mission (recon→audit→implement→push)
+
+Work Log:
+- Phase 1 recon (subagent): CB≡GL identical (c9af1435, tree 5b1e62e1, 1111 commits); GH master strictly 493 behind (no unique master commits); GH-unique refs: circleci-project-setup orphan lineage + jules false-GREEN audit (today) + ~20 unmerged branches; canonical = CB/GL master c9af1435; RECON.md 203 lines
+- Phase 2 audits (3 parallel subagents): audit-money.md (side doors: hedge orders/multipair reach order_send without QNA_LIVE_TRADING/account policy; diagnostic script sends real orders; fail-closed front door confirmed), audit-pnl.md (journal = real MT5 + ~384 synthetic fills undistinguishable; closes[-1] PnL bug; 888888 attribution collapse; timestamps mixed units), audit-validation.md (4 named validators dead code; invented DSR formula; purged-kfold overlap; win_rate bar/trade bug; CI trigger 'aster]'; 8 committed test failures = int('') root cause; ~50 tracked junk paths)
+- Phase 3 implementation (6 commits on master):
+  * d1d4bf9c P0 security: mt5_accounts.yaml untracked + ${QNA_MT5_*} interpolation (loaders already expandvars); system_config.yaml 3 non-placeholder secrets -> env refs; dup example removed; gitignore hardened
+  * a9b4b70d P0 money-path: NEW hedge_fund/execution/live_gate.py (unset PAPER_TRADE now REFUSES, QNA_LIVE_TRADING=1 required, fresh identity + evaluate_account incl. funded deny-list); wired into orders.py + multipair.py + identity binding; broker_diagnostic real-order tests gated behind QNA_LIVE_TRADING=1 + --send-test-orders; 13 gate tests (no MT5 needed)
+  * 78ee5cd8+32953f77 P0 admission: _verify_evidence_provenance() — entries need in-repo existing evidence (D:\ paths -> EVIDENCE_PATH_NOT_IN_REPO); live check: all 4 previously-admissible strategies now DENIED; TradingPermission.source_path; 8 provenance tests; platform-safe imports (MetaTrader5/ccxt/yfinance) unblock 31 Linux test files
+  * 32953f77 journal: realised PnL = sum ALL position deals (was closes[-1]); origin column ('mt5'|'paper') + ALTER migration; paper writer stamps origin + epoch-seconds; headline aggregates filter origin='mt5'
+  * 836326ed docs: README gate CLOSED (0 admitted) with re-admission path; permission JSON notes + admission_status honest
+  * 8231cfb7 hygiene: CI trigger 'aster]' -> master/main; 32 scratch artifacts removed + gitignored
+- Phase 5 push: GitLab master c9af1435->8231cfb7 + branch pushed (verified via API); CB org Dhaher-Labs master -> 8231cfb7 (verified ls-remote); CB personal BLOCKED 'Forgejo: Quota exceeded' (repo 744MB — user must shrink or request quota); GH ruleset-blocked (documented, not attempted)
+
+Stage Summary:
+- Canonical work (6 commits) live on GitLab + CB org @ 8231cfb7; CB personal quota-blocked; GH frozen by rulesets
+- System honestly state: gate CLOSED (0 strategies admitted, evidence unverifiable); no live capital possible; +237k headline retired from trust
+- Remaining (documented in audits, not yet implemented): validator repairs (purged_kfold embargo, DSR wiring, win_rate bug), ensemble magic != 888888, re-attribution on update, dashboard caveat labels, GH reconciliation, journal re-baseline migration script
+---
+Task ID: 10
+Agent: Z.ai Code (main)
+Task: Cari semua repo "blackhornet" di 6 akun (CB personal mulkymalikuldhr, CB org, GH mulkymalikuldhaher, GH mulkymalikuldhrs, GL mulkymalikuldhr, GH org dhaher-labs) + quick-research pc-free & Yao
+
+Work Log:
+- Query API 6 akun (CB Gitea /users + /orgs, GH /user/repos x2 + /orgs, GL /users/39130491/projects dengan retry anti-abuse)
+- Fix nama org Codeberg: bukan "dhaherlabs" tapi "Dhaher-Labs" (sumber: inventory.json Task 8 + verifikasi API, 28 repo org)
+- git ls-remote HEAD pada 6 repo untuk sha live: 5 repo di 866d29a17538 (tip baru pasca-Task 8, komit SAMAN integration), CB personal nyasar di 77e47311
+- FF-push dhaher-labs/BlackHornet (GH org) aa05e4df -> 866d29a1 via token GH4, verifikasi ls-remote OK
+- Analisis divergensi CB personal: punya komit unik (cto-watchdog workflow x2, dependabot/CodeRabbit/CircleCI configs, README SEO/animasi) yang TIDAK ada di tip
+- Coba merge cbp/main -> main: CONFLICT 8 file (.github/dependabot.yml + 5 workflows modify/delete, README.md, requirements.txt) -> abort bersih, repos tidak tersentuh
+- GL: lolos anti-abuse via paging + project path API; konfirmasi repo ada, HEAD = 866d29a1 (sudah tip, diduga user push manual)
+- Quick-research: jephersonRD/pc-free (Windows 10 in browser via Codespaces+Docker) & YaoApp/yao (self-hosted agent workspace/task board, Open API SSE/WS)
+
+Stage Summary:
+- BlackHornet group final: 5/6 di tip 866d29a17538 | CB personal DIVERGED menunggu keputusan user untuk resolusi konflik
+- GH1 token TIDAK bisa push repo personalnya sendiri (403, fine-grained scope) - perlu user perbaiki token
+- GL git-over-https masih 403 anti-abuse (API kadang lolos) - GL blackhornet sudah sinkron jadi tidak urgent
+- Konflik merge CB personal menunggu approval: pilih simpan CI configs CB (.github) + resolve README/requirements manual, atau drop
+- Tip = 866d29a1 "docs(changelog): SAMAN integration audit phases 1-5 complete (366 tests)"
+---
+Task ID: 11
+Agent: Z.ai Code (main)
+Task: Sinkronkan BlackHornet ke SEMUA 6 remote (instruksi user: lupakan QNA, fokus blackhornet)
+
+Work Log:
+- Merge reunify: commit 82fb90fc (parents: 866d29a1 unified-main x 77e47311 CB-personal), resolusi konflik terdokumentasi: .github CI configs dipulihkan dari baris CB (6 file), README.md keep tip (docs SAMAN), requirements.txt keep tip (superset 11 vs 6 deps)
+- Discovery token: GH3 (creds line 20) = milik mulkymalikuldhaher, push:True admin:True -> repo personal mulkymalikuldhaher/BlackHornet pushable untuk pertama kalinya
+- Push FF ke 5 remote sukses + verifikasi ls-remote HEAD=82fb90fc: GH2 mulkymalikuldhrs, GH1 mulkymalikuldhaher (via GH3), GH-org dhaher-labs, CB-org Dhaher-Labs (fix: remote cbo tertinggal karena branch else tidak tereksekusi saat merge conflict), GL (anti-abuse lolos di retry ke-2 dengan backoff 12s)
+- CB personal BLOCKED: pre-receive hook "Forgejo: Quota exceeded" -> API kuota: repos.public used 957,590,213 B (913.2 MiB) vs limit 786,432,000 B (750 MiB) = OVER ~163 MiB
+- Pemetaan storage CB personal (20 repo): Quant-Nanggroe-AI 726.7 MiB (80% total!), ai-multicolony-ecosystem 81.5, Autonomous-Organism 50.7, yoga-wibawa-mandiri 18.2, mnemosyne 13.7, sisanya kecil
+- TIDAK melakukan deletion apapun (destruktif, butuh keputusan user)
+
+Stage Summary:
+- BlackHornet 5/6 remote = 82fb90fc ("merge: reunify blackhornet mirror group"); CB personal masih 77e47311 karena kuota Codeberg over
+- Satu merge commit menyatukan seluruh riwayat (SAMAN line + watchdog line), zero force-push
+- Untuk push CB personal: user harus free ~163 MiB minimum (rekomendasi ~250 MiB karena delta push juga menghitung kuota); kandidat terbesar: Quant-Nanggroe-AI (726.7 MiB, punya mirror di GH/GL), ai-multicolony-ecosystem, Autonomous-Organism
+- Setelah kuota bebas: push tinggal `git -C /tmp/bh-sync push cbp HEAD:main` (siap dijalankan kapan pun)
+---
+Task ID: 12-c
+Agent: researcher
+Task: Research hydro-project/infinity (Rust agent runtime + RAP) — facts sheet, BlackHornet integration analysis, Rust migration strategy
+
+Work Log:
+- Read worklog.md (context: BH unified main @ 82fb90f after Task 11) + BlackHornet README/ARCHITECTURE.md; verified subsystems in repo: colony/ (queen, nest, EcosystemOrchestrator, jeumpa_brain, orchestration/), src/memory/memory_federation.py (FederatedMemory/MemoryFederation), src/core SAMAN files (ast_sanitizer, consensus_engine, debate_arena, workforce), src/agent_tools (MCP-based, mcp_registry), src/mcp (client+server), ui/server.py launcher; repo @ 82fb90f, 693 py files
+- GitHub API: repo metadata (rate-limit retry ok): stars 93, forks 12, open issues 55, created 2026-04-13, pushed 2026-10-23, Apache-2.0, topics agents/concurrency/distributed-systems/rust
+- git/trees main recursive=1: 687 paths, NOT truncated; 21 crates, docs/ 110 files, agent/ = AWS CDK (61 TS lib files), infinity-ui/, infinity-web/
+- Raw-fetched README.md, Cargo.toml, LICENSE.txt (Apache-2.0), NOTICE (Initial Developer Amazon Web Services, 2026), AGENTS.md, 14 docs pages (runtime overview/architecture/quickstart/threading/built-in-tools/model-providers/serverless-arch; RAP spec overview, what-is-rap, mcp-compatibility, connecting-rap-and-mcp); docs crate manifests (edition 2024 -> Rust >=1.85, no rust-version pin; v0.2.0)
+- Releases/tags: per-crate v0.1.0 -> v0.2.0, v0.2.0 batch published 2026-10-22; verified infinity.hydro.run live (HTTP 200)
+- Synthesized facts sheet (core primitives: AgentSystemBuilder, ThreadHandle, hibernation, spawn_thread/report_to_parent, sleep tools, Tool trait, ModelProvider trait w/ error classes, RAP 6 message types, MCP compat proxy, Lambda architecture SQS-FIFO+DSQL+EventBridge) + integration mapping (10 BH concepts vs Infinity primitives) + strangler-fig migration plan (Phase 0-5, port order) + risk register (8 risks w/ mitigations) + keep-Python vs move-Rust table
+- Wrote /home/z/blackhornet/agent-ctx/research-infinity-rust.md (only file created under agent-ctx/; no git operations, no deletions, creds untouched)
+
+Stage Summary:
+- Infinity = Rust agent runtime (Apache-2.0, Hydro x AWS, v0.2.0, 93 stars, 6.5 mo old, very active, docs excellent): agents=conversation threads that hibernate as pure data between events; tools async via RAP (fire-and-forget HTTP + callback URL, 6 message types, open RFC-2119 spec); any MCP server runs unchanged through compat proxy; local resident OR AWS Lambda scale-to-zero (SQS FIFO, Aurora DSQL, EventBridge timers); requires Rust >=1.85 (edition 2024)
+- Top-3 integration fits: (1) Jeumpa Brain -> ModelProvider trait (task-routing as error-class semantics), (2) BH agent_tools/MCP servers -> infinity-mcp-bridge zero-rewrite, (3) MemoryFederation -> Infinity Conversation/State store traits; bonus: RAP as Python<->Rust interop wire for tentacles/message_gateway
+- NOT a fit: SAMAN governance, PSO/ABC/stigmergy, Omega loop, vector/KG memory, trading stack, Termux edge (unverified support) — keep Python
+- Migration: strangler-fig, bridges-before-ports (Phase 0 RAP round-trip -> Phase 1 MCP bridge + Jeumpa provider (UDS Python ok) -> Phase 2 embed infinity-agent-core as bh-rtd -> Phase 3 store adapters on SQLite FTS5 -> Phase 4 native RAP tools (shell/file/search) -> Phase 5 watchdog/UI); BH_RUNTIME=python default throughout; trading money-path excluded until Phase 5+
+- Top risks: pre-1.0 API churn (pin =0.2.0, adapter layer), non-Send local tasks (LocalSet, per-system single-thread), AWS-gravity serverless (use local mode + rig providers), stateful-MCP proxy semantics (in-process proxy or stay Python)
+- Deliverable: /home/z/blackhornet/agent-ctx/research-infinity-rust.md
+---
+Task ID: 12-d-2
+Agent: auditor
+Task: BlackHornet hygiene audit (secrets scan working tree + git history, real test run, repo hygiene, packaging, runnability) — report-only
+
+Work Log:
+- Read worklog.md tail (context: 82fb90f reunify, 6-remote sync, creds.txt off-limits); verified repo @ 82fb90f, 162 commits, 2435 tracked files
+- Secrets scan working tree (rg --hidden --no-ignore): 0 real tokens; private-key regex hits are detection patterns only (src/agents/security.py:26, src/security/analyzer.py:329); 0 hardcoded password/api_key/secret literals
+- git log -p --all aborted by CORRUPTION: git fsck = 153 broken links (missing blobs from tree 38dce1bb), 55/162 commits unreadable diffs — pivoted to per-commit git grep across all 162 commits (error-tolerant)
+- CRITICAL: .env.hermes (full credentials file, ~50 secrets incl. GITLAB_TOKEN glpat- @:77, CODEBERG_TOKEN @:78, 7 Telegram bot tokens @:53-76, 5 Groq keys, METAMASK_PRIVATE_KEY @:85, PHANTOM_PRIVATE_KEY @:91, Steem owner/active keys @:110-111, HF write token @:124) present in 36 history commits (e.g. d675fc4 2026-07-20); deleted at HEAD but history pushed to 5 public remotes per Task 11
+- History literal-secret grep: only placeholder api_key='proxygate-local' (sovereign.py:93 @ 544dcc34/b1a949e1, not at HEAD) — LOW
+- Tests: timeout 300 pytest tests/ -q → 366 passed, 22 skipped, 0 failed in 6.24s (pytest 9.0.2, Py 3.12.15) — changelog "366 tests" claim VERIFIED; repo-wide collect = 428 + 3 collection errors in scripts/ (pydantic v2 Config incompat in test_mcp.py, FileNotFoundError test_launcher.py, LLMProvider TypeError test_llm_router_bridge.py)
+- Hygiene: 1491/2435 files (61%) under data/ — 1487 data/messages/msg-*.json runtime chatter + data/hermes_quant.db (tracked SQLite) + qna-cache.json + exports/session-2026-06-18/; .gitignore lacks data/exports/*.db rules; no files >1MB (max 71.5KB); .git 4.6MB; TODO/FIXME/HACK = 0 in code; dup: src/bh_types/messages.py IDENTICAL to src/colony_types/messages.py, twin dirs src/integration vs src/integrations
+- Packaging: pyproject OK (blackhornet-colony 5.1.0, >=3.11, console scripts bh-colony/bh-omega both importable, def main verified); pip install -e . --dry-run --no-deps OK; Dockerfile multi-stage non-root; venv missing only sqlalchemy+yfinance (declared deps, need network)
+- Runnability: README:76-86 commands verified — bh-omega --help OK, bh-colony --help OK (runpy warning), python -m src.hermes_quant --help BOOTS LIVE SYSTEM + dials Telegram API (no __main__ guard); test.sh/hermes.sh/docker-compose references checked
+- Wrote /home/z/blackhornet/agent-ctx/audit-report.md (exec summary, 8 severity-ranked findings F1-F8, secrets results, real test numbers, packaging checklist, ordered pre-ship cleanup); read-only protocol respected (only agent-ctx/ writes, no push/deletion, creds.txt untouched)
+
+Stage Summary:
+- SECRETS VERDICT: working tree CLEAN; history LEAKED — .env.hermes in 36 commits incl. wallet private keys + GitLab/Codeberg PATs + 7 Telegram bots on 5 public remotes → rotate/sweep ALL + filter-repo purge (F1 CRITICAL)
+- TESTS: 366 passed / 22 skipped / 0 failed (tests/ suite, 6.24s) — "366 tests" claim honest; 3 broken test files in scripts/ (pydantic v2)
+- TOP HYGIENE: (1) .env.hermes history leak, (2) git object corruption 153 missing blobs/55 commits unreadable, (3) 61% of tracked files = runtime state (data/messages + tracked .db), (4) .gitignore missing data/exports/*.db, (5) dual type systems bh_types/colony_types + integration/integrations
+- PACKAGING: READY (pyproject valid, entry points real, editable-install dry-run OK; only gap: pydantic >=1.10,<3 pin tolerates v1-style code that breaks on v2)
+- NEXT: user must rotate credentials immediately (highest priority), then history purge from a HEALTHY re-clone (this clone is corrupted), then untrack data//exports/
+
+---
+Task ID: 12-d-1
+Agent: architect
+Task: Re-map the entire BlackHornet architecture and produce ARCHITECTURE.md + architect-findings.md (rebuild 2026)
+Work Log:
+- Read worklog for prior context (82fb90f unified main, 5/6 remotes synced)
+- Explored /home/z/blackhornet exhaustively: top-level, 33 src packages (757 py files), entrypoints, pyproject/requirements, data/, tests/, deploy/, docs/13-changelog SAMAN audit
+- Traced every named concept: colony subsystem (orchestrator/radar/mesh/nest/queen), EcosystemOrchestrator+EcosystemState (live GET /api/v1/ecosystem via ui/api_bridge:206, NOT the orphaned src/api routers), SAMAN phases 1-5 (spec adoption; engine real, debaters stubbed), MemoryFederation (real), JeumpaBrain (real aiohttp to 5 keyless providers), SwarmProtocol (git-based, real code), agent_tools FileTool (fully real), unified launcher (starts only AMC components), trading yfinance/pandas (real data path, PAPER-only execution, no broker code anywhere)
+- Live import sweep: 496 OK / 177 FAIL — isolated real bugs (channels MessageFormat NameError x6, src/mcp pydantic Config crash x8, browser_tool apply_stealth mismatch) vs undeclared-dep dead code (src/harness 224 files needs langchain/langgraph absent from requirements)
+- Found fake-success core: orca.py:107 "Simulated execution", babyagi.py:78 hardcoded results, omega council.py:95-103 canned 15-persona votes, execution_tool MODES without implementations, browser/voice fake bytes
+- Ran full test suite live: 366 passed, 22 skipped in 6.19s -> 366-test claim TRUE
+- Wrote docs/ARCHITECTURE.md (purpose, layout, mermaid dep map + 2 sequence diagrams, subsystem verdicts, persistence, integrations, config, tests, gaps) and agent-ctx/architect-findings.md (B1-B7 wiring defects, stub inventory, duplication matrix, drop-list, v7 clean-architecture proposal with Rust/infinity seams)
+- No code or git history touched; only the two allowed files created
+Stage Summary:
+- BlackHornet = 5 merged lineages (AMC core, dead deer-flow harness, Hermes paper-trading quant, immortal-daemon shell line, colony ecosystem v2+Omega); what actually runs: stdlib dashboard + memory/graph, paper-trading bot, ecosystem-state API
+- Biggest truths: harness dead (undeclared deps), src/api+channels+src/mcp broken/unwired, Omega loop & council decorative (template strings), trading is paper-only with hard risk veto; MemorySystem/Federation/JeumpaBrain/Radar/FileTool/PSO are genuinely real
+- 366-test claim VERIFIED (366 passed/22 skipped); v7 target architecture drafted with clean seams: core/state-events vs llm vs tools vs memory vs api/ui, fake-success pattern banned
+---
+Task ID: 12-e
+Agent: planner
+Task: Write /home/z/blackhornet/PLAN.md — BlackHornet v7.0.0 Clean Rebuild & Shipping Plan
+Work Log:
+- Read worklog.md tail (12-c researcher, 12-d-1 architect, 12-d-2 auditor entries) for locked context: fresh orphan history (no filter-repo), v7.0.0, 6 remotes, tests-green 366 baseline, agent-ctx/ excluded from shipped tree, secrets rotation = user action
+- Read all three agent reports (agent-ctx/research-infinity-rust.md, agent-ctx/architect-findings.md, agent-ctx/audit-report.md) + docs/ARCHITECTURE.md; cross-validated every DROP item against architect B1-B7/§4/§6.5, KEEP items against architect §5, FIX items against auditor F1-F8 + mandated constraints (pydantic pin, hermes_quant __main__ guard, data/ untrack + .gitignore)
+- Wrote PLAN.md (139 lines, 5 sections): (1) executive summary with 5 current-state bullets traced to the three reports; (2) scope v7.0.0 = DROP 13 / KEEP 15 / FIX 9 file-level items, each with one-line rationale + risk; (3) ordered ship checklist (tidy -> tests green -> version bump 5.1.0->7.0.0 -> orphan history -> tag v7.0.0 -> recreate 6 remotes w/ high-level API calls incl. Codeberg quota warning from Task 11 -> push -> per-remote verification matrix -> user secrets-rotation reminder); (4) Rust+Infinity strangler-fig table phases 0-5 (goal/deliverable/exit criteria) with BH_RUNTIME=python default + trading money-path exclusion until Phase 5+; (5) risk register top 10 (severity+mitigation) + binary shipping-ready acceptance criteria (1-commit check, .env.hermes-absent check, fsck 0 broken links, 366/22 tests, tag on 6 remotes, exclusion checks)
+- Protocol respected: created ONLY /home/z/blackhornet/PLAN.md; no git push, no deletions, no code changes, creds.txt untouched; appended (not overwrote) this worklog entry
+Stage Summary:
+- PLAN.md written: 139 lines, no secrets, every claim traceable to researcher/architect/auditor reports; counts = DROP 13, KEEP 15, FIX 9
+- Ship model locked into plan: fresh single-commit orphan history + tag v7.0.0 pushed to 6 recreated remotes (gh x3, codeberg x2, gitlab x1) permanently removes .env.hermes from history; rotation remains USER action (checklist step 9)
+- Verification gates made binary: 366 passed/22 skipped suite, 1-commit + fsck-clean + secrets-empty + exclusion checks per remote, hermes_quant --help without network calls
+- Rust/infinity roadmap condensed to phases 0-5 table; posture "adopt the protocol, embed the runtime, never port the colony"; BH_RUNTIME=python default; trading excluded from migration until Phase 5+

@@ -353,3 +353,134 @@ Stage Summary:
 - Satu merge commit menyatukan seluruh riwayat (SAMAN line + watchdog line), zero force-push
 - Untuk push CB personal: user harus free ~163 MiB minimum (rekomendasi ~250 MiB karena delta push juga menghitung kuota); kandidat terbesar: Quant-Nanggroe-AI (726.7 MiB, punya mirror di GH/GL), ai-multicolony-ecosystem, Autonomous-Organism
 - Setelah kuota bebas: push tinggal `git -C /tmp/bh-sync push cbp HEAD:main` (siap dijalankan kapan pun)
+---
+Task ID: 12-c
+Agent: researcher
+Task: Research hydro-project/infinity (Rust agent runtime + RAP) — facts sheet, BlackHornet integration analysis, Rust migration strategy
+
+Work Log:
+- Read worklog.md (context: BH unified main @ 82fb90f after Task 11) + BlackHornet README/ARCHITECTURE.md; verified subsystems in repo: colony/ (queen, nest, EcosystemOrchestrator, jeumpa_brain, orchestration/), src/memory/memory_federation.py (FederatedMemory/MemoryFederation), src/core SAMAN files (ast_sanitizer, consensus_engine, debate_arena, workforce), src/agent_tools (MCP-based, mcp_registry), src/mcp (client+server), ui/server.py launcher; repo @ 82fb90f, 693 py files
+- GitHub API: repo metadata (rate-limit retry ok): stars 93, forks 12, open issues 55, created 2026-04-13, pushed 2026-10-23, Apache-2.0, topics agents/concurrency/distributed-systems/rust
+- git/trees main recursive=1: 687 paths, NOT truncated; 21 crates, docs/ 110 files, agent/ = AWS CDK (61 TS lib files), infinity-ui/, infinity-web/
+- Raw-fetched README.md, Cargo.toml, LICENSE.txt (Apache-2.0), NOTICE (Initial Developer Amazon Web Services, 2026), AGENTS.md, 14 docs pages (runtime overview/architecture/quickstart/threading/built-in-tools/model-providers/serverless-arch; RAP spec overview, what-is-rap, mcp-compatibility, connecting-rap-and-mcp); docs crate manifests (edition 2024 -> Rust >=1.85, no rust-version pin; v0.2.0)
+- Releases/tags: per-crate v0.1.0 -> v0.2.0, v0.2.0 batch published 2026-10-22; verified infinity.hydro.run live (HTTP 200)
+- Synthesized facts sheet (core primitives: AgentSystemBuilder, ThreadHandle, hibernation, spawn_thread/report_to_parent, sleep tools, Tool trait, ModelProvider trait w/ error classes, RAP 6 message types, MCP compat proxy, Lambda architecture SQS-FIFO+DSQL+EventBridge) + integration mapping (10 BH concepts vs Infinity primitives) + strangler-fig migration plan (Phase 0-5, port order) + risk register (8 risks w/ mitigations) + keep-Python vs move-Rust table
+- Wrote /home/z/blackhornet/agent-ctx/research-infinity-rust.md (only file created under agent-ctx/; no git operations, no deletions, creds untouched)
+
+Stage Summary:
+- Infinity = Rust agent runtime (Apache-2.0, Hydro x AWS, v0.2.0, 93 stars, 6.5 mo old, very active, docs excellent): agents=conversation threads that hibernate as pure data between events; tools async via RAP (fire-and-forget HTTP + callback URL, 6 message types, open RFC-2119 spec); any MCP server runs unchanged through compat proxy; local resident OR AWS Lambda scale-to-zero (SQS FIFO, Aurora DSQL, EventBridge timers); requires Rust >=1.85 (edition 2024)
+- Top-3 integration fits: (1) Jeumpa Brain -> ModelProvider trait (task-routing as error-class semantics), (2) BH agent_tools/MCP servers -> infinity-mcp-bridge zero-rewrite, (3) MemoryFederation -> Infinity Conversation/State store traits; bonus: RAP as Python<->Rust interop wire for tentacles/message_gateway
+- NOT a fit: SAMAN governance, PSO/ABC/stigmergy, Omega loop, vector/KG memory, trading stack, Termux edge (unverified support) — keep Python
+- Migration: strangler-fig, bridges-before-ports (Phase 0 RAP round-trip -> Phase 1 MCP bridge + Jeumpa provider (UDS Python ok) -> Phase 2 embed infinity-agent-core as bh-rtd -> Phase 3 store adapters on SQLite FTS5 -> Phase 4 native RAP tools (shell/file/search) -> Phase 5 watchdog/UI); BH_RUNTIME=python default throughout; trading money-path excluded until Phase 5+
+- Top risks: pre-1.0 API churn (pin =0.2.0, adapter layer), non-Send local tasks (LocalSet, per-system single-thread), AWS-gravity serverless (use local mode + rig providers), stateful-MCP proxy semantics (in-process proxy or stay Python)
+- Deliverable: /home/z/blackhornet/agent-ctx/research-infinity-rust.md
+---
+Task ID: 12-d-2
+Agent: auditor
+Task: BlackHornet hygiene audit (secrets scan working tree + git history, real test run, repo hygiene, packaging, runnability) — report-only
+
+Work Log:
+- Read worklog.md tail (context: 82fb90f reunify, 6-remote sync, creds.txt off-limits); verified repo @ 82fb90f, 162 commits, 2435 tracked files
+- Secrets scan working tree (rg --hidden --no-ignore): 0 real tokens; private-key regex hits are detection patterns only (src/agents/security.py:26, src/security/analyzer.py:329); 0 hardcoded password/api_key/secret literals
+- git log -p --all aborted by CORRUPTION: git fsck = 153 broken links (missing blobs from tree 38dce1bb), 55/162 commits unreadable diffs — pivoted to per-commit git grep across all 162 commits (error-tolerant)
+- CRITICAL: .env.hermes (full credentials file, ~50 secrets incl. GITLAB_TOKEN glpat- @:77, CODEBERG_TOKEN @:78, 7 Telegram bot tokens @:53-76, 5 Groq keys, METAMASK_PRIVATE_KEY @:85, PHANTOM_PRIVATE_KEY @:91, Steem owner/active keys @:110-111, HF write token @:124) present in 36 history commits (e.g. d675fc4 2026-07-20); deleted at HEAD but history pushed to 5 public remotes per Task 11
+- History literal-secret grep: only placeholder api_key='proxygate-local' (sovereign.py:93 @ 544dcc34/b1a949e1, not at HEAD) — LOW
+- Tests: timeout 300 pytest tests/ -q → 366 passed, 22 skipped, 0 failed in 6.24s (pytest 9.0.2, Py 3.12.15) — changelog "366 tests" claim VERIFIED; repo-wide collect = 428 + 3 collection errors in scripts/ (pydantic v2 Config incompat in test_mcp.py, FileNotFoundError test_launcher.py, LLMProvider TypeError test_llm_router_bridge.py)
+- Hygiene: 1491/2435 files (61%) under data/ — 1487 data/messages/msg-*.json runtime chatter + data/hermes_quant.db (tracked SQLite) + qna-cache.json + exports/session-2026-06-18/; .gitignore lacks data/exports/*.db rules; no files >1MB (max 71.5KB); .git 4.6MB; TODO/FIXME/HACK = 0 in code; dup: src/bh_types/messages.py IDENTICAL to src/colony_types/messages.py, twin dirs src/integration vs src/integrations
+- Packaging: pyproject OK (blackhornet-colony 5.1.0, >=3.11, console scripts bh-colony/bh-omega both importable, def main verified); pip install -e . --dry-run --no-deps OK; Dockerfile multi-stage non-root; venv missing only sqlalchemy+yfinance (declared deps, need network)
+- Runnability: README:76-86 commands verified — bh-omega --help OK, bh-colony --help OK (runpy warning), python -m src.hermes_quant --help BOOTS LIVE SYSTEM + dials Telegram API (no __main__ guard); test.sh/hermes.sh/docker-compose references checked
+- Wrote /home/z/blackhornet/agent-ctx/audit-report.md (exec summary, 8 severity-ranked findings F1-F8, secrets results, real test numbers, packaging checklist, ordered pre-ship cleanup); read-only protocol respected (only agent-ctx/ writes, no push/deletion, creds.txt untouched)
+
+Stage Summary:
+- SECRETS VERDICT: working tree CLEAN; history LEAKED — .env.hermes in 36 commits incl. wallet private keys + GitLab/Codeberg PATs + 7 Telegram bots on 5 public remotes → rotate/sweep ALL + filter-repo purge (F1 CRITICAL)
+- TESTS: 366 passed / 22 skipped / 0 failed (tests/ suite, 6.24s) — "366 tests" claim honest; 3 broken test files in scripts/ (pydantic v2)
+- TOP HYGIENE: (1) .env.hermes history leak, (2) git object corruption 153 missing blobs/55 commits unreadable, (3) 61% of tracked files = runtime state (data/messages + tracked .db), (4) .gitignore missing data/exports/*.db, (5) dual type systems bh_types/colony_types + integration/integrations
+- PACKAGING: READY (pyproject valid, entry points real, editable-install dry-run OK; only gap: pydantic >=1.10,<3 pin tolerates v1-style code that breaks on v2)
+- NEXT: user must rotate credentials immediately (highest priority), then history purge from a HEALTHY re-clone (this clone is corrupted), then untrack data//exports/
+
+---
+Task ID: 12-d-1
+Agent: architect
+Task: Re-map the entire BlackHornet architecture and produce ARCHITECTURE.md + architect-findings.md (rebuild 2026)
+Work Log:
+- Read worklog for prior context (82fb90f unified main, 5/6 remotes synced)
+- Explored /home/z/blackhornet exhaustively: top-level, 33 src packages (757 py files), entrypoints, pyproject/requirements, data/, tests/, deploy/, docs/13-changelog SAMAN audit
+- Traced every named concept: colony subsystem (orchestrator/radar/mesh/nest/queen), EcosystemOrchestrator+EcosystemState (live GET /api/v1/ecosystem via ui/api_bridge:206, NOT the orphaned src/api routers), SAMAN phases 1-5 (spec adoption; engine real, debaters stubbed), MemoryFederation (real), JeumpaBrain (real aiohttp to 5 keyless providers), SwarmProtocol (git-based, real code), agent_tools FileTool (fully real), unified launcher (starts only AMC components), trading yfinance/pandas (real data path, PAPER-only execution, no broker code anywhere)
+- Live import sweep: 496 OK / 177 FAIL — isolated real bugs (channels MessageFormat NameError x6, src/mcp pydantic Config crash x8, browser_tool apply_stealth mismatch) vs undeclared-dep dead code (src/harness 224 files needs langchain/langgraph absent from requirements)
+- Found fake-success core: orca.py:107 "Simulated execution", babyagi.py:78 hardcoded results, omega council.py:95-103 canned 15-persona votes, execution_tool MODES without implementations, browser/voice fake bytes
+- Ran full test suite live: 366 passed, 22 skipped in 6.19s -> 366-test claim TRUE
+- Wrote docs/ARCHITECTURE.md (purpose, layout, mermaid dep map + 2 sequence diagrams, subsystem verdicts, persistence, integrations, config, tests, gaps) and agent-ctx/architect-findings.md (B1-B7 wiring defects, stub inventory, duplication matrix, drop-list, v7 clean-architecture proposal with Rust/infinity seams)
+- No code or git history touched; only the two allowed files created
+Stage Summary:
+- BlackHornet = 5 merged lineages (AMC core, dead deer-flow harness, Hermes paper-trading quant, immortal-daemon shell line, colony ecosystem v2+Omega); what actually runs: stdlib dashboard + memory/graph, paper-trading bot, ecosystem-state API
+- Biggest truths: harness dead (undeclared deps), src/api+channels+src/mcp broken/unwired, Omega loop & council decorative (template strings), trading is paper-only with hard risk veto; MemorySystem/Federation/JeumpaBrain/Radar/FileTool/PSO are genuinely real
+- 366-test claim VERIFIED (366 passed/22 skipped); v7 target architecture drafted with clean seams: core/state-events vs llm vs tools vs memory vs api/ui, fake-success pattern banned
+---
+Task ID: 12-e
+Agent: planner
+Task: Write /home/z/blackhornet/PLAN.md — BlackHornet v7.0.0 Clean Rebuild & Shipping Plan
+Work Log:
+- Read worklog.md tail (12-c researcher, 12-d-1 architect, 12-d-2 auditor entries) for locked context: fresh orphan history (no filter-repo), v7.0.0, 6 remotes, tests-green 366 baseline, agent-ctx/ excluded from shipped tree, secrets rotation = user action
+- Read all three agent reports (agent-ctx/research-infinity-rust.md, agent-ctx/architect-findings.md, agent-ctx/audit-report.md) + docs/ARCHITECTURE.md; cross-validated every DROP item against architect B1-B7/§4/§6.5, KEEP items against architect §5, FIX items against auditor F1-F8 + mandated constraints (pydantic pin, hermes_quant __main__ guard, data/ untrack + .gitignore)
+- Wrote PLAN.md (139 lines, 5 sections): (1) executive summary with 5 current-state bullets traced to the three reports; (2) scope v7.0.0 = DROP 13 / KEEP 15 / FIX 9 file-level items, each with one-line rationale + risk; (3) ordered ship checklist (tidy -> tests green -> version bump 5.1.0->7.0.0 -> orphan history -> tag v7.0.0 -> recreate 6 remotes w/ high-level API calls incl. Codeberg quota warning from Task 11 -> push -> per-remote verification matrix -> user secrets-rotation reminder); (4) Rust+Infinity strangler-fig table phases 0-5 (goal/deliverable/exit criteria) with BH_RUNTIME=python default + trading money-path exclusion until Phase 5+; (5) risk register top 10 (severity+mitigation) + binary shipping-ready acceptance criteria (1-commit check, .env.hermes-absent check, fsck 0 broken links, 366/22 tests, tag on 6 remotes, exclusion checks)
+- Protocol respected: created ONLY /home/z/blackhornet/PLAN.md; no git push, no deletions, no code changes, creds.txt untouched; appended (not overwrote) this worklog entry
+Stage Summary:
+- PLAN.md written: 139 lines, no secrets, every claim traceable to researcher/architect/auditor reports; counts = DROP 13, KEEP 15, FIX 9
+- Ship model locked into plan: fresh single-commit orphan history + tag v7.0.0 pushed to 6 recreated remotes (gh x3, codeberg x2, gitlab x1) permanently removes .env.hermes from history; rotation remains USER action (checklist step 9)
+- Verification gates made binary: 366 passed/22 skipped suite, 1-commit + fsck-clean + secrets-empty + exclusion checks per remote, hermes_quant --help without network calls
+- Rust/infinity roadmap condensed to phases 0-5 table; posture "adopt the protocol, embed the runtime, never port the colony"; BH_RUNTIME=python default; trading excluded from migration until Phase 5+
+---
+Task ID: 12-f-2
+Agent: docs
+Task: Dokumentasi ulang for v7.0.0 clean rebuild — rewrite README.md, create CHANGELOG.md, refresh docs/ARCHITECTURE.md (honest, secret-free docs; no code touched)
+Work Log:
+- Read worklog (Tasks 12-c/12-d-1/12-d-2/12-e for locked context), PLAN.md, agent-ctx/architect-findings.md, agent-ctx/research-infinity-rust.md, existing docs/ARCHITECTURE.md, LICENSE, pyproject.toml, docker-compose.yml
+- Verified against the live tree before writing: entrypoint modules importable (src.integration.unified_launcher, src.omega.cli), src/ui/web_server.py default port 8080, RiskOfficer at src/tools/risk_officer_tool.py, LICENSE = MIT (Mulky Malikul Dhaher 2026), hermes_quant had no argparse __main__ guard pre-tidy (described honestly as long-running loop, no --help claim)
+- Rewrote /home/z/blackhornet/README.md from scratch (103 lines): honest status banner (v7.0.0 clean rebuild, fresh history retired for security, paper-only, not financial advice), "What BlackHornet is" (no AGI claims), 13-row feature table of real subsystems from architect KEEP list with per-row status (memory federation, colony radar/mesh, Jeumpa Brain, tool registry, risk officer hard veto 0.5%/1%/3%, paper trading, ecosystem API, dashboard, swarm math, graph, self-healing; Omega/Council + SAMAN debaters explicitly "Experimental / simulated"), verified quickstart (Python >=3.11, pip install -e ., bh-colony, bh-omega, python -m src.hermes_quant, pytest), removed-in-v7 list, condensed Rust/infinity strangler-fig roadmap (phases 0-5) linking PLAN.md, 4 static shields.io badges only (no 404-prone repo badges), Security + MIT License sections
+- Created /home/z/blackhornet/CHANGELOG.md (57 lines, Keep-a-Changelog): v7.0.0 entry (Changed: fresh history + version 5.1.0->7.0.0 + honest docs; Fixed: wiring repairs gated by 366-test suite; Removed: dead subsystems + runtime state; Security: history retirement + user-must-rotate warning + fake-success ban) + "Legacy (v5.x-v6.x)" note that history was retired and old claims withdrawn
+- Rewrote docs/ARCHITECTURE.md for v7 target state (272 lines, was 379): v7 module map, entrypoints table, updated mermaid dependency flowchart (dead nodes harness/api/channels/mcp/.mjs/game removed, JeumpaBrain + risk-officer nodes kept/renamed), both sequence diagrams kept and updated (agent turn via JeumpaBrain/federation; paper-only trading turn with hard veto), honest verdict table (Omega/Council marked EXPERIMENTAL/SIMULATED), persistence table, "Removed in v7" table (13 items), env-var NAMES only in config section, tests + limitations + roadmap pointer
+- SECURITY SCRUB: rg over all 3 files for token prefixes (glpat-, ghp_/gho_/ghs_, github_pat_, sk-, AKIA, xox*, Bearer, bot<id>:), PEM/private-key markers, 40+ hex and 60+ base64 runs — 0 matches; audit material referenced by implication/file reference only, never values
+- Protocol respected: only README.md, CHANGELOG.md, docs/ARCHITECTURE.md written; no code, no agent-ctx, no PLAN.md, no git operations, creds.txt untouched; parallel backend-dev tidy not interfered with
+Stage Summary:
+- README.md 103 lines (<=200 budget): banner / What / feature table / Quickstart / Removed / Architecture / Roadmap / Docs / Security / License — honest per-subsystem status, Omega+Council and SAMAN debaters deliberately marked experimental/simulated
+- CHANGELOG.md 57 lines (<=80): full v7.0.0 clean-rebuild entry + legacy history-retired note
+- docs/ARCHITECTURE.md 272 lines: v7 target state with updated mermaid diagrams, removed-in-v7 table, simulated-component labeling
+- Secret scrub: 0 hits across all three files; length budgets met; links verified against existing files (PLAN.md, LICENSE, README_id/zh, docs/13-changelog/CHANGELOG.md)
+---
+Task ID: 12-f-1
+Agent: backend-dev
+Task: Execute PLAN.md scope v7.0.0 tidy/rewire on /home/z/blackhornet (DROP 13 / KEEP 15 / FIX 9, tests green, version 7.0.0)
+Work Log:
+- Read worklog (12-c/12-d-1/12-d-2/12-e context) + PLAN.md; baseline pytest tests/ -q = 366 passed / 22 skipped (verified live)
+- DROP D1-D13 with git rm: src/harness(226f), src/api(14), src/channels(6), src/mcp(8)+agent_tools/mcp_tool.py, llm_router+delta .mjs islands, src/integrations(8), agents/audit+specialists(102), skills/(22 packs), scripts loose daemons (blackhornet_daemon/autonomy/message_bus/self_write/rebrand/push-all/auto-push/integrate_bridges), hermes_nous/layers.py+hypergate.py+mnemosyne_bridge.py, 14 root marketing/status MDs, ui/ game (4f). Pre-drop importer sweep: only real edges = colony/intelligence.py->harness (ddg branch removed, fallbacks kept) and hermes.sh->scripts/keeper.py (keeper KEPT, K14 wins). D12/D13/D9 content archived OUTSIDE repo at /home/z/my-project/archive-d12-root-mds|archive-d13-ui-game|archive-d9-skills (docs/** off-limits so docs/history/ archival deferred to docs agent). Commit 719d06e (504 deletions, -85k lines)
+- DEVIATION D6: src/colony_types NOT dropped — KEEP wins (K1 condenser, K2 radar/mesh_bus/nest/orchestrator/a2a/scheduler/coordinator/manager/hands, src/core base_agent/event_bus/tool_registry/agent_loop, agents base+registry, security all import it; bh_types genuinely diverged 45-75 line diffs => merge = cross-cutting rewrite violating R8). Stub note in commit message; colony_types/tests.py still removed via F6
+- FIX F2 hermes_quant argparse __main__ guard (--help exits pre-boot; verified exit 0 with connect() monkeypatched to raise = zero network; unknown flags fail closed). F4 stealth.py rebuilt: StealthConfig kwargs + module-level get_stealth_script()/apply_stealth() (browser_tool imports OK again, B3 fixed). F5 role_orchestrator no-op TaskQueue -> real InMemoryTaskQueue (enqueue/dequeue/pending; verified submit_plan persists 4 tasks). F8 orca/babyagi -> explicit DEGRADED-RESULT strings, council votes -> [DEGRADED: rule-based vote], debaters -> [template — no real LLM wired]; llm_provider already [MOCK]-prefixed (no change); new tests/test_no_fake_success.py CI grep gate. F9 src/integration/__init__ lazy PEP 562 exports (runpy RuntimeWarning gone on python -m src.integration.unified_launcher). F6 13 src/*/tests*.py -> tests/selftests/*_tests.py (out of wheel, still not pytest-collected). F7 deleted scripts/test_mcp.py, test_llm_router_bridge.py, test_launcher.py (subjects dropped/nonexistent bh-doctor). F3 git rm --cached data/ exports/ (1494 files, kept on disk) + .gitignore += data/ exports/ logs/ *.db *.sqlite* agent-ctx/. F1 pydantic pin >=2,<3 (0 v1-style Config remains in kept code after drops). Commit 5c4df9d
+- Release: pyproject version 7.0.0, orphaned api extra (prometheus/starlette/uvicorn) removed with its consumers; pip install -e . --dry-run full-dep resolution OK ("Would install blackhornet-colony-7.0.0"). Commit cbc782e
+- Hygiene fix: 719d06e's git add -A had snapshotted concurrently-edited docs-agent files (PLAN/README/CHANGELOG/docs/ARCHITECTURE.md — content untouched by me) and staged agent-ctx/; agent-ctx untracked + gitignored in 4f5bba8 (history is checkpoint-only, final ship = fresh orphan commit)
+- Verification: import sweep of kept src = 304 OK / 0 FAIL (baseline 496 OK/177 FAIL shrinks only by dropped modules; channels/mcp/harness poisoning gone); exclusion checks git ls-files: agent-ctx|data|exports|src/harness|src/api|src/channels|src/mcp|*.mjs all absent; tracked files 2435 -> 440; KEEP gems (memory_federation, jeumpa_brain, radar/mesh/nest/queen, graph_store, self_healing, swarm, risk_officer_tool, consensus/debate/ast_sanitizer, api_bridge /api/v1/ecosystem route) all import OK; bh-omega --help + unified_launcher --help OK
+Stage Summary:
+- v7.0.0 tidy complete on main @ 4f5bba8: 2001 files deleted/untracked, 13 PLAN DROP items handled (12 dropped+archived, D6 colony_types retained under KEEP-wins rule with stub note), 9/9 FIX items done
+- Tests: 366/22 baseline -> 368 passed / 22 skipped / 0 failed (366 + 2 new F8 gate tests), verified twice post-commit; zero failures
+- Version 7.0.0 shipped in pyproject; pydantic >=2,<3 honest pin; runtime state untracked (61% of tree); fake-success returns now labeled DEGRADED with a CI grep gate
+- Next (other owners): docs agent folds archived D12 content into docs/history/ if desired; orphan-history/tag/6-remote push per PLAN steps 4-8; USER secrets rotation (step 9)
+---
+Task ID: 12-g/12-h
+Agent: Z.ai Code (release engineer + orchestrator)
+Task: BlackHornet Rebuild 2026 — wipe, rebuild, ship v7.0.0
+
+Work Log:
+- Backup: 6 mirror clones (137 refs) + union.git (146 refs) + blackhornet-ALL-20261027.bundle (2.8 MB) di /home/z/blackhornet-remotes-backup; integrity verify 82fb90fc + 77e47311 OK
+- DELETED semua 6 remote (GH x3 204, CB x2 204, GL 202 async) — post-verify 404 kecuali GL
+- Wave 1 agents (paralel): 12-c researcher (hydro/infinity: Apache-2.0, RAP+MCP bridge, strangler-fig 0-5), 12-d-1 architect (5 codebase tergabung; Omega/Council simulated; harness 224 file mati; gems list; docs/ARCHITECTURE.md), 12-d-2 auditor (CRITICAL: .env.hermes ~50 kredensial di 36 commit history; tests 366 nyata; packaging ready)
+- 12-e planner: PLAN.md (13 DROP / 15 KEEP / 9 FIX, ship checklist, Rust+Infinity roadmap)
+- Wave 2 agents (paralel): 12-f-1 backend-dev (drop 12 item ~504 file, tree 2435->440, fix 9/9, tests 368 green, pydantic v2-only, hermes_quant network guard, DEGRADED markers), 12-f-2 docs (README 103 baris jujur, CHANGELOG, ARCHITECTURE refresh, scrub 0 hits)
+- Release fix tambahan: scripts/test_colony_bridge.py subscribe salah tipe + src/core/event_bus.py dual-type-system key bug (bh_types vs colony_types) -> 408 passed / 0 failed
+- Fresh history: orphan commit 93f745e + tag v7.0.0, 440 file, staged scrub clean, depth 1
+- Recreate remote: GH2/GH1/GH-org/CB-org OK; CB personal DITOLAK "quota exceeded" (QNA 726.7 MiB masih menggunung); GL ditunda (old project marked_for_deletion_at 2026-10-27)
+- SHIPPED: main + tag v7.0.0 push ke GH mulkymalikuldhrs, GH mulkymalikuldhaher, GH dhaher-labs, CB Dhaher-Labs (semua "[new branch] main -> main" + tag)
+
+Stage Summary:
+- v7.0.0 (93f745e) LIVE di 4/6 remote; 2 pending: CB personal (kuota, butuh user hapus/trim QNA di CB), GL (tunggu deletion finalisasi lalu recreate+push — perintah siap)
+- SECURITY: user WAJIB rotasi semua kredensial yang terleak di history lama: glpat GitLab, token Codeberg, 7 Telegram bot, 5 Groq key, METAMASK/PHANTOM private key, Steem, HF token
+- Artefak lokal: /home/z/blackhornet (canonical, 1-commit history), /home/z/blackhornet-remotes-backup (6 mirror + bundle + DELETION-LOG), /tmp/bh-keep (agent-ctx audit materials)
+- Rust + hydro-project/infinity: roadmap strangler-fig Phase 0-5 ada di PLAN.md; BH_RUNTIME=python default; trading excluded sampai Phase 5+
