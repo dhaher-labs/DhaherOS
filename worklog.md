@@ -1220,3 +1220,39 @@ Stage Summary:
 - RUST PHASE 2 (RUNTIME WEDGE) TUNTAS: thread execution berjalan di Rust di balik BH_RUNTIME=rust, python default byte-identical, money-path tidak disentuh — kriteria terima PLAN §4 baris 2 terpenuhi penuh
 - Roadmap sisa: [x] K2/K4 live [x] D6/ADR-002 [x] dead modules [x] Rust Phase 2 [ ] GL ship (menunggu 404, otomatis) [ ] Rust Phase 3 (memory seam FTS5) → kandidat increment wake-up berikutnya [ ] Rust Phase 4-5 [ ] ROTASI KREDENSIAL (USER ACTION)
 - Tidak ada cron baru; tidak ada token tercetak; worklog append-only; gerbang pytest hijau sebelum & sesudah modifikasi repo
+---
+Task ID: 19-b (sub-run 20261028-235254 +0700 / 20261029-005254 +0800)
+Agent: subagent 19-b (Phase 3 memory seam)
+Task: Phase 3 "Memory seam" — Infinity ConversationStore/StateStore over BH memory via UDS peer; exit criteria "Hibernating agents persist into BH MemoryFederation". Milestone strategy M1 (Rust seam) → M2 (Python peer) → M3 (e2e+doc), commit per milestone.
+
+Work Log:
+- Read infinity-agent-core 0.2.0 sources (traits.rs/stores.rs): real ConversationStore/StateStore shapes pinned (ensure_root_thread/thread_exists/load_history_up_to/append_messages/close_thread; metadata/processed-ids/subscriptions) — mapped onto BH concepts, deltas documented.
+- Read src/memory real APIs before designing: SessionMemory (SQLite sessions/messages), MemorySystem+LongTermMemory (SQLite+FTS5), MemoryFederation (in-process share/recall), episodic. Followed Phase 1 peer pattern (agent_tools/uds_server.py, jeumpa_uds_server.py).
+- M1 rust/crates/bh-rtd/src/memory.rs: bh-rtd-owned traits ConversationStore/StateStore/SharedMemoryStore (R10: zero Infinity types; sync; documented mapping deltas: server-minted thread ids, BH role/content messages, hibernation KV; Infinity processed-id/subscription tables deliberately absent, not faked). UdsMemoryClient implements all three over bh-bridge-uds protocol v1, fail-loud (ok:false→Server, shape drift→Protocol, down peer→Transport). tests/memory.rs: 11 hermetic mock-UDS tests = wire contract reference. Gates green → commit 295fec2.
+- M2 src/memory/rtd_memory_server.py (additive): RtdMemoryUdsServer wrapping existing stack — conversation.* → SessionMemory, state.* → MemorySystem LTM (SQLite+FTS5), federation.share/recall → MemoryFederation, memory.episodes → episodic SQLite, health. Fail-loud -32602 on unknown/closed session + malformed params (never empty-but-successful). conversation.close = hibernate: closed session + MemoryFederation hibernation record + durable hibernate episode. Infinity leading-row-count window slicing peer-side. CLI python3 -m src.memory.rtd_memory_server (SIGTERM clean, 0600 socket, refuses non-socket clobber). tests/memory/test_rtd_memory_peer.py: 18 tests over real UDS+SQLite incl. restart durability. Gates green → commit c881afd.
+- M3 rust/crates/bh-rtd/tests/memory_e2e.rs (2): exit-criteria proof — real Python peer spawned, agent hibernates via UdsMemoryClient (create→append→set_state→close→federation recall→episode), peer SIGKILLed, fresh peer over same SQLite files reads back conversation/closed-status/state/tags/importance/episode; dead peer = Transport error. rust/README.md Phase 3 status section + peer table + remaining-work (ChromaDB read-through = post-MVP remainder, documented in both docstrings, NOT faked). Cargo.toml description updated. Gates green → commit 8df4bb5.
+- Push via scripts/push_all_verify.sh (no gitlab.com).
+
+Stage Summary:
+- Milestones: M1+M2+M3 all complete, each committed at its own green gate.
+- Commits: 295fec2 (M1), c881afd (M2), 8df4bb5 (M3) — on top of 10efef0 (pre-existing docs commit noticed mid-run; baseline described as 748d38b).
+- Files: rust/crates/bh-rtd/src/memory.rs (new), rust/crates/bh-rtd/src/lib.rs (module+docs), rust/crates/bh-rtd/tests/memory.rs (new), rust/crates/bh-rtd/tests/memory_e2e.rs (new), rust/crates/bh-rtd/Cargo.toml (description), rust/README.md (Phase 3 status), src/memory/rtd_memory_server.py (new), tests/memory/test_rtd_memory_peer.py (new).
+- Tests: cargo test --workspace 77 passed / 0 failed (baseline 64 + 11 seam + 2 e2e); clippy --workspace --all-targets 0 warnings; cargo -p bh-rtd --no-default-features green; pytest tests/ -q 463 passed / 22 skipped (baseline 445 + 18 peer).
+- Push: all 5 remotes rc=0 (gh-mulkymalikuldhaher, gh-mulkymalikuldhrs, gh-dhaher-labs, cb-mulkymalikuldhr, cb-Dhaher-Labs) → main 8df4bb5. Anonymous verify: 4/5 OK at 8df4bb5; gh-mulkymalikuldhaher ls-remote=none (push itself rc=0 "Everything up-to-date" — anonymous verification unavailable, repo presumably now private; supervisor to verify with auth).
+- Deviations: none blocking. ChromaDB read-through not implemented (documented post-MVP per mission instruction, no fake). MemoryFederation records are in-process by shipped design; durable hibernation trail = closed session + LTM state + hibernate episode (documented, e2e asserts the restart truth honestly). rustfmt component not installed in toolchain — formatting hand-checked, clippy clean.
+
+---
+Task ID: 19-c (sub-run 2026-10-29 00:30 +0800)
+Agent: supervisor + subagent 19-c (WIP awal dituntaskan supervisor setelah deadline)
+Task: Rust Phase 4 — native RAP tools (PLAN.md §4)
+
+Work Log:
+- Subagent 19-c meninggalkan WIP 3.268 baris (rap_tools/{file,shell,search,native_tool,mod}) tanpa commit & gagal compile (mengarang API: rap_protocol tak ter-link, OpTag::Replace fiktif); supervisor menuntaskan: tambah dep rap-protocol optional (fitur infinity), hapus cabang Replace dari renderer (kontrak generator LCS), fix tipe drain_to_string (Option<JoinHandle>), wire binary (assemble_surface: native selalu + proxy non-native + DirectToolRouter), hapus var mati search.rs
+- 8 bug implementasi tertangkap test inline & diperbaiki: (1) SECURITY — symlink parent escape saat leaf belum ada (validate kini resolvakan leluhur existing terdalam, miror pathlib non-strict resolve); (2) normalize_lexical clamp root (/../etc → /etc); (3) apply_patch destruktif (slice peer membuang konteks → diganti walk unified-diff sungguhan, delta didokumentasikan); (4) code_search per-baris + nomor baris 1-based (paritas peer); (5-7) ekspektasi test yang salah dikoreksi ke paritas peer (fnmatch panjang, list non-rekursif default, local search pattern *=semua ekstensi); (8) wiring modul & dep
+- Test baru: unit inline file/shell/search/native_tool + integrasi daemon nyata (tools/list flag native, write/read dalam sandbox, blocked shell exit -2, proxy-less -32601)
+- Gates: cargo test --workspace 114 passed/0 failed (77 → +37); cargo clippy --workspace --all-targets 0 warning; pytest 463 passed/22 skipped/0 failed (Python tak tersentuh — default BH_RUNTIME=python utuh); secret scan bersih; README Phase 4 + tabel sisa roadmap diperbarui
+- Commit: 5b85289 di main; push 5/5 non-GL diverifikasi ls-remote @ 5b85289 (4 anonim + gh-mulkymalikuldhaher via auth — repo kini privat; token tidak pernah dicetak)
+
+Stage Summary:
+- Phase 4 EXIT CRITERIA terpenuhi: shell/file/search dieksekusi native Rust, TIDAK lewat proxy MCP; tool lain tetap lewat proxy; docker/browser tidak dikerjakan sesuai spec
+- Roadmap tersisa: Phase 5 (hardening/UI) + sisa Phase 0/3 (RAP round-trip, ChromaDB read-through — post-MVP terdokumentasi); GL ship tetap otomatis (watcher); rotasi kredensial tetap USER ACTION
