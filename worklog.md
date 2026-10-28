@@ -1256,3 +1256,26 @@ Work Log:
 Stage Summary:
 - Phase 4 EXIT CRITERIA terpenuhi: shell/file/search dieksekusi native Rust, TIDAK lewat proxy MCP; tool lain tetap lewat proxy; docker/browser tidak dikerjakan sesuai spec
 - Roadmap tersisa: Phase 5 (hardening/UI) + sisa Phase 0/3 (RAP round-trip, ChromaDB read-through — post-MVP terdokumentasi); GL ship tetap otomatis (watcher); rotasi kredensial tetap USER ACTION
+---
+Task ID: 19 (sub-run 2026-10-29 01:53 +0800, wake-up Job 480869 01:53)
+Agent: main (supervisor, single-agent run — tidak pakai subagent)
+
+Work Log:
+- keepalive daemon MATI pasca reset sandbox -> restart nohup pid 1285 (child 1287 ALIVE); dev-server OK; keepalive.log dicatat
+- TOOLCHAIN HILANG total (~/.cargo & ~/.rustup kosong, PATH lenyap) -> reinstall rustup stable 1.99.1 + clippy + (akhir run) rustfmt; KALI ININ DI-PERSISTEN sebagai scripts/install_rust.sh (idempotent, PATH ke .bashrc/.profile) agar reset berikutnya satu perintah
+- GL 13-b: cek 01:54 = HTTP 200 (belum 404) -> tidak ada aksi ship; cron 476769 lanjut per jam
+- Repo state masuk: main=5b85289 (Phase 4 tuntas dari sub-run 00:30); worklog sebelumnya sudah mencatat Phase 3 (19-b) & Phase 4 (19-c)
+- INCREMENT DIPILIH: Rust Phase 5 M1 — watchdog/heartbeat via sleep_until_event_or_input (PLAN §4 baris 5), SATU milestone kecil test-gated
+- Riset API 0.2.0 (sumber published dibaca, bukan dikira-kira): sleep_until_event_or_input = built-in passive Tool (SleepUntilEventOrInputTool); execute() no-op; is_passive() hanya mengatur interruptibility pending call, BUKAN park; park native = turn berakhir setelah tool call pasif lalu driver idle/respawn (system::local::driver); subscriptions = active tool_call_ids di StateStore
+- Implementasi: modul BARU bh_rtd::watchdog (feature bridge, murni klasifikasi): WatchState active|parked|stalled + classify (usia > threshold strictly → stalled; parked selalu menang) + survey → WatchdogReport (counts + stalled_agents sorted) + to_json; evaluasi PULL saat query (tanpa sweeper thread)
+- InfinityHost heartbeat: ThreadEntry + spawned_at/last_event_at/parked; record_event mencatat fakta "tool call TERAKHIR = sleep tool" (sticky lintas event non-tool, clear oleh tool call lain); ThreadStatInfo + last_event_age_ms (u64, floor spawned_at, dihitung di actor thread) + parked
+- Daemon ADDITIVE ONLY: health + watchdog object {stall_threshold_ms, active, parked, stalled, stalled_agents}; list_threads + last_event_age_ms/parked/watch_state; tidak ada signature method berubah — klien Python parse field spesifik (Dict[str,Any]) → aman; BH_RTD_WATCHDOG_MS (default 30000, >=1, parse fail-loud) di bin; doc tabel method + env diperbarui (daemon.rs header, bin env table, adapter contract, README)
+- 2 bug tertangkap test & diperbaiki: (1) signature record_event tak sengaja berubah by-value → dikembalikan by-ref; (2) doc line diawali "+ subscriptions" diurai markdown list → clippy doc_lazy_continuation → redaksi diubah; (3) REDISAIN SEMANTIK test park: asumsi awal "loop lanjut ronde ke-2 setelah sleep call" SALAH — observasi scratch test (tests/scratch_park.rs, dihapus sebelum commit) membuktikan turn pasif = 1 ronde provider saja, lalu idle; rencana ronde test diganti: R0 sleep → park; wake#1 teks → flag TETAP (fakta sticky); wake#2 ToolCall(cancel_subscription id tak dikenal) → flag clear — semua deterministik
+- Gates: cargo test --workspace 130 passed/0 failed (baseline 114 + 7 tests/watchdog.rs + 8 inline modul + 1 e2e park); clippy --workspace --all-targets 0 warning; cargo -p bh-rtd --no-default-features hijau; pytest 463 passed/22 skipped/0 failed = baseline identik (Python tak tersentuh, BH_RUNTIME=python utuh); secret scan diff bersih; token tak pernah tercetak
+- Commit 2180874 di main; push via scripts/push_all_verify.sh: 5/5 rc=0; verifikasi anonim 4/5 OK @ 2180874; gh-mulkymalikuldhaher repo privat (anonim none, pola 19-b) → VERIFIKASI DENGAN AUTH: main @ 2180874 OK (token inline, tak tercetak); tag v7.0.0 TETAP 93f745e
+- rustfmt kini terpasang tapi fmt --check beda gaya dari baseline hand-formatted repo → disiplin run sebelumnya diteruskan: hand-format + clippy clean, tanpa reformat massal
+
+Stage Summary:
+- PHASE 5 M1 (WATCHDOG/HEARTBEAT) TUNTAS: klasifikasi liveness per thread jalan di daemon (health.watchdog + list_threads additive), idiom sleep_until_event_or_input dihormati harfiah (parked = exempt stall), python default byte-identical, money-path tidak disentuh
+- Roadmap sisa: [x] K2/K4 live [x] D6/ADR-002 [x] dead modules [x] Rust Phase 2 [x] Phase 3 M1-M3 [x] Phase 4 [x] Phase 5 M1 watchdog [ ] GL ship (menunggu 404, otomatis via watcher 476769) [ ] Phase 5 M2+ (subscription-aware waking, view_update→ui/server.py, parity checks) [ ] sisa Phase 0/3 post-MVP (RAP round-trip, ChromaDB read-through) [ ] ROTASI KREDENSIAL (USER ACTION, ~50 kredensial)
+- Tidak ada cron baru; worklog append-only; tidak ada token tercetak; semua push terverifikasi ls-remote
