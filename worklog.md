@@ -889,3 +889,38 @@ Stage Summary:
 - BlackHornet v7.0.0 FULLY OPERATIONAL pasca sandbox reset: recovery selesai, semua test suite hijau, engine hidup (SCS 94.0%), dashboard boot OK, colony lifecycle end-to-end OK
 - Single source of truth: HEAD addd9648 di 5/5 remote non-GL; GL ship tertahan oleh deletion-scheduled lama (cron watcher jalan terus)
 - Temuan lingkungan: (1) sandbox reset sekali lagi, recovery playbook re-clone+rustup terbukti andal; (2) process latar belakang tidak persisten antar tool-call — runtime verification harus same-call; (3) API v7: ColonyManager async-first (create/scale/delete/compute_all_health async; get_colony/list_colonies sync; colony_count properti)
+
+---
+Task ID: 13-b
+Agent: cron-gl-ship
+Task: Auto-ship BlackHornet v7.0.0 ke GitLab (Job ID 476769, run 24 @ 2026-10-28 15:15 +08)
+
+Work Log:
+- Baca token GL baris 32 creds.txt via awk (tidak di-echo)
+- GET /api/v4/projects/84098045 attempt 1: HTTP 200
+- Branch (3a): masih 200 -> tidak ada aksi create/push
+
+Stage Summary:
+- HASIL: BELUM TERHAPUS (path: mulkymalikuldhr/blackhornet-deletion_scheduled-84098045, marked_for_deletion_at: 2026-10-27), 24 runs watcher
+- Repo lokal utuh @ addd964 (14-b follow-up) + tag v7.0.0; cargo perlu reinstall (reset sandbox)
+- Exit code 10; watcher tetap aktif per jam
+
+---
+Task ID: 15
+Agent: main
+Task: Maintenance + full run BlackHornet ("ole gas, maintenan, run, jalankan semuanya") @ 2026-10-28 15:15-15:30 +08
+
+Work Log:
+- Cek environment: repo utuh @ addd964 (14-b follow-up), tree bersih, tag v7.0.0 -> 93f745e; cargo hilang (reset sandbox)
+- Reinstall rustup foreground: cargo/rustc 1.99.1 pulih
+- pytest penuh: 408 passed / 22 skipped / 0 failed (naik dari 368, discovery fallback 14-b menambah cakupan)
+- cargo test (rust/ bh-rtd + infinity 0.2.0): 8 passed / 0 failed
+- Legacy selftests discovery: 657 tests OK
+- Bridge/smoke pytest -k: 15 passed / 5 skipped
+- CLI nyata: bh-omega status (SCS 94.0% PROCEED), score, loop #1 (5 tasks planned, 3 executions)
+- Web UI: unified_launcher port 8765 -> 12 components started, HTTP 200 "BlackHornet Graph Dashboard" (tetap berjalan background)
+- verify_remotes.sh: 5/5 OK @ main=addd964 + tag peeled 93f745e (GH personal, GH s, GH dhaher-labs, CB personal, CB Dhaher-Labs)
+
+Stage Summary:
+- Maintenance round 3 ALL GREEN; sistem berjalan: web UI aktif di :8765, cron 13-b run 24 tetap "belum terhapus" (GL project lama masih 200)
+- Tidak ada modifikasi kode; hanya pemulihan toolchain + verifikasi
