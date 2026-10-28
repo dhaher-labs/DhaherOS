@@ -1135,3 +1135,37 @@ Stage Summary:
 - Automation: keepalive daemon + cron 480869 (10 mnt) + cron 476769 (GL per jam) aktif — sandbox anti-sleep + kerja berlanjut otomatis
 - Tersisa (memang bukan scope agent): rotasi kredensial .env.hermes = USER ACTION; Rust roadmap Phase 2-5 per PLAN §4
 - Suite gate: 421 passed/22 skipped/0 failed; push 5/5 OK; tidak ada kredensial tercetak
+
+---
+Task ID: 18
+Agent: main (supervisor) — backfill oleh run Task 19 (entri asli hilang: supervisor sebelumnya tumbang saat reset sandbox ~22:45 sebelum sempat append)
+Task: Sign-off item Task 17 — wire K2/K4 ecosystem core, ADR-002 D6, pembersihan modul mati
+
+Work Log (direkonstruksi dari commit 251c92c "feat(colony): K2/K4 live — wire EcosystemOrchestrator into UnifiedLauncher; ADR-002 type duality; drop dead modules"):
+- src/integration/ecosystem_runner.py (baru): async colony core di private loop thread; fail-loud start/stop (F8); wiring tersanksi minimal (graph_store+session_recorder+memory_system); radar/mesh/nest opt-in via wire()
+- unified_launcher: step 6 ecosystem boot + APIBridge orchestrator wiring; /api/v1/ecosystem terverifikasi LIVE via HTTP (success:true, running:true) — gap K2/K4 dari audit Task 17 RESOLVED
+- orchestrator.py: fix bug logging format wire() (10 %s vs 9 arg)
+- tests/test_ecosystem_runner.py (baru): lifecycle + bridge-live + 503 gates
+- ADR-002 (docs/11-adr): colony_types = canonical core, bh_types = ecosystem surface only; duplikat mati bh_types/{colony,agent}.py dihapus (test dimigrasi ke colony_types) — item D6 RESOLVED via keputusan resmi
+- Dihapus (verified 0 importers): src/cin.py, src/graphify_api.py, src/bridge/ (qna_bridge+bh_core); REFERENCES_V2_FULL.md diarsipkan ke archive-d12-root-mds
+- Dipertahankan setelah cek bukti: scripts/memory.py (dipakai agi-heartbeat.sh), scripts/blackhornet_watchdog.py (ops tool), swarm-config/install/install/ (beda dari parent — bukan duplikat)
+- Suite: 421 passed / 22 skipped / 0 failed; push 5/5 remote non-GL OK @ main=251c92c, tag v7.0.0=93f745e (diverifikasi ulang Task 19)
+
+Stage Summary:
+- Task 17 sign-off list: (1) K2/K4 wiring DONE, (2) D6 DONE via ADR-002, (3) dead modules DONE; (4) rotasi kredensial .env.hermes tetap USER ACTION (satu-satunya sisa)
+- Entri ini di-backfill karena supervisor pendahulu gagal menulis worklog sebelum sandbox reset; kode & push sudah aman di 5/5 remote
+
+---
+Task ID: 19 (sub-run 2026-10-28 22:54 +0800, wake-up Job 480869 + instruksi user "lanjutkan semuanya hingga tahapan akhir")
+Agent: main (supervisor)
+
+Work Log:
+- keepalive daemon MATI pasca reset sandbox -> restart via nohup (pid 2178); keepalive.log dicatat; script ecosystem_keepalive.sh tervalidasi (heartbeat 600s + self-healing re-clone + watchdog dev-server :3000)
+- Cron terverifikasi TANPA duplikasi: Job 480869 keep-alive 10 menit (run_count 1) + Job 476769 GL-watcher per jam (run 31, status: repo lama masih 200)
+- Verifikasi Task 18 pasca-restore: 5/5 remote OK @ main=251c92c tag=93f745e; pytest tests/ -q = 421 passed/22 skipped/0 failed (6.5s); tree bersih
+- Toolchain: cargo HILANG (efek reset sandbox) — Phase 2 Rust (bh-rtd wedge) butuh reinstall rustup; dijadwalkan increment wake-up berikutnya
+- Roadmap sisa ("tahapan akhir"): [x] K2/K4 live, [x] D6/ADR-002, [x] dead modules, [ ] GL ship (menunggu 404, otomatis), [ ] Rust Phase 2-5 (increment per wake-up), [ ] ROTASI KREDENSIAL (USER)
+
+Stage Summary:
+- Infrastruktur anti-sleep PULIH: daemon + 2 cron + self-healing repo + watchdog dev-server semua aktif
+- Tidak ada perubahan repo pada run ini (verifikasi saja); tidak ada cron baru dibuat
