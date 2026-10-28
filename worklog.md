@@ -1279,3 +1279,26 @@ Stage Summary:
 - PHASE 5 M1 (WATCHDOG/HEARTBEAT) TUNTAS: klasifikasi liveness per thread jalan di daemon (health.watchdog + list_threads additive), idiom sleep_until_event_or_input dihormati harfiah (parked = exempt stall), python default byte-identical, money-path tidak disentuh
 - Roadmap sisa: [x] K2/K4 live [x] D6/ADR-002 [x] dead modules [x] Rust Phase 2 [x] Phase 3 M1-M3 [x] Phase 4 [x] Phase 5 M1 watchdog [ ] GL ship (menunggu 404, otomatis via watcher 476769) [ ] Phase 5 M2+ (subscription-aware waking, view_update→ui/server.py, parity checks) [ ] sisa Phase 0/3 post-MVP (RAP round-trip, ChromaDB read-through) [ ] ROTASI KREDENSIAL (USER ACTION, ~50 kredensial)
 - Tidak ada cron baru; worklog append-only; tidak ada token tercetak; semua push terverifikasi ls-remote
+---
+Task ID: 19 (sub-run 2026-10-29 02:13 +0800, wake-up Job 480869 02:13)
+Agent: main (supervisor, single-agent run)
+
+Work Log:
+- keepalive daemon MATI lagi -> restart nohup (child 11885 ALIVE); keepalive.log dicatat
+- GL 13-b: cek 02:13 = HTTP 403 (pola anti-abuse run 30, BUKAN 404) -> tidak ada aksi ship; cron 476769 lanjut per jam
+- Repo state masuk: main=2180874 (Phase 5 M1 watchdog tuntas @ run 01:53, push 5/5)
+- INCREMENT DIPILIH: Phase 5 Python/Rust PARITY CHECKS (kriteria exit Phase 5, item terkecil yang test-gated; subscription-waking & view_update→UI = increment berikutnya)
+- Temuan riset: view_update TIDAK ADA di infinity-agent-core 0.2.0 (rg registry source: 0 hit) — frasa PLAN §4 merujuk konsep koloni (event→UI), bukan tool runtime; didokumentasikan jujur di worklog ini, tidak difake
+- NEW tests/test_rtd_parity.py: suite paritas yang menjalankan BINARY RELEASE ASLI via RtdLauncher ASLI (skip jujur bila binary belum dibangun — skip reason menyebut cargo build --release): health identity+headless brain "none"+watchdog object M1 additive; spawn dua id; refusal bisnis (duplicate/unknown) tetap ok:true accepted:false; capacity 1-slot menolak loud menyebut limit; send_event terbukti sampai (events_seen tumbuh, poll bounded); shutdown_thread detach (thread_id dilapor, event lanjutan ditolak); kontrak graceful stop
+- BUG NYATA TERTANGKAP parity suite: RtdLauncher.SHUTDOWN_METHOD = "host/shutdown" PADAHAL dispatch daemon hanya kenal "shutdown" → graceful request tidak pernah mendarat (dijawab -32601, launcher diam-diam abaikan; cleanup selama ini murni SIGTERM); test lama tak melihatnya karena fake daemon menerima semua method. FIX: SHUTDOWN_METHOD="shutdown" + docstring; assertion jurnal fake-daemon test diupdate
+- 1 bug test sendiri tertangkap: RtdLauncher resolve flavor dari os.environ PROSES (param environ= hanya untuk child) → capacity test awalnya no-op python flavor; fix monkeypatch.setenv("BH_RUNTIME","rust")
+- Release binary dibangun ulang (cargo build -p bh-rtd --release, 1m54s) agar parity suite benar-benar jalan di gate ini
+- typing modernisasi (ruff default terkini, py3.11): dict/X|None/collections.abc di 3 file tersentuh (ruff & mypy hilang pasca reset sandbox → pip install ulang)
+- Gates: pytest 468 passed/22 skipped/0 failed (baseline 463 + 5 parity); ruff clean 3 file; mypy 0 error di 2 file tersentuh (310 error pra-eksisting file lain tak berubah); secret scan diff bersih; Rust tak tersentuh (tidak ada perubahan cargo — binary hanya dibangun untuk suite)
+- Commit 868e77b di main; push via push_all_verify.sh: 5/5 rc=0; verifikasi anonim 4/5 OK @ 868e77b; gh-mulkymalikuldhaher (privat) VERIFIKASI DENGAN AUTH @ 868e77b (token tak tercetak); tag v7.0.0 TETAP 93f745e
+
+Stage Summary:
+- PHASE 5 PARITY CHECKS (item exit criteria) TUNTAS: kontrak semantik koloni terverifikasi end-to-end terhadap daemon asli lewat launcher asli — pertama kalinya pytest menjalankan bh-rtd sungguhan
+- Drift kontrak launcher⇄daemon (host/shutdown vs shutdown) ditemukan & diperbaiki — bukti nilai parity suite
+- Roadmap sisa: [x] K2/K4 [x] D6 [x] dead modules [x] Phase 2 [x] Phase 3 [x] Phase 4 [x] Phase 5 M1 watchdog [x] Phase 5 parity checks [ ] GL ship (menunggu 404, otomatis) [ ] Phase 5 M2+ (subscription-aware waking parked agents; view_update→src/ui/server.py — catatan: tool tak ada di 0.2.0, perlu desain mapping event→UI) [ ] post-MVP (RAP round-trip, ChromaDB read-through) [ ] ROTASI KREDENSIAL (USER ACTION)
+- Tidak ada cron baru; worklog append-only; tidak ada token tercetak
