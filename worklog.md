@@ -867,3 +867,25 @@ Stage Summary:
 - HASIL: BELUM TERHAPUS (path: mulkymalikuldhr/blackhornet-deletion_scheduled-84098045, marked_for_deletion_at: 2026-10-27), 23 runs watcher
 - Repo lokal /home/z/blackhornet @ 58929d3 + tag v7.0.0 utuh
 - Exit code 10; watcher tetap aktif per jam
+
+---
+Task ID: 15
+Agent: z-ai-code (maintenance-run)
+Task: "ole gas, maintenan, run, jalankan, buat semuanya berjalan sebagaimana blackhornet milik kita" — full maintenance + live run validation
+
+Work Log:
+- Maintenance check: /home/z/blackhornet HILANG (sandbox reset lagi) + cargo/rustc hilang -> recovery
+- Recovery repo: re-clone dari GH2 (baris 14 creds.txt, token tidak di-echo) -> origin di-remove; HEAD = addd9648 (14-b follow-up: package-style discovery fallback, 4 files +22/-3), tag v7.0.0 utuh
+- Recovery toolchain: rustup reinstall foreground -> cargo 1.99.1 / rustc 1.99.1
+- pytest tests/: 368 passed, 22 skipped, 0 failed (6.22s)
+- cargo test (bh-rtd + infinity): 8 passed, 0 failed
+- bridge tests (pytest -k bridge): 3 passed, 5 skipped (env-gated)
+- bh-omega CLI: `status` -> SCS 94.0% PROCEED; `loop` -> Loop #1 completed, 5 tasks planned, 3 executions
+- unified_launcher --port 8765: 12 components started (event_bus, graph_store, graph_tracker, memory_system, memory_adapter, api_bridge, web_server, dashboard, provider_hub, keeper_extension, amc_bridge, amc_tools); HTTP 200 "BlackHornet Graph Dashboard"; catatan: background process tidak survive antar shell-call di sandbox (setsid pun tidak) -> boot+curl verified same-call
+- Colony lifecycle smoke (API v7 async/sync campuran, ColonyConfig(name, goal), ColonyScale preset): create -> ColonyStatus.ACTIVE -> scale MEDIUM -> compute_all_health -> list_colonies (12 hands: security/code/research/browser/voice/compute/integration/data/infrastructure/communication/planning/execution) -> delete -> OK
+- Remote sync check + push_all.sh: 5/5 remote OK semua @ main=addd9648, tag v7.0.0=93f745e (GH mulkymalikuldhaher, GH mulkymalikuldhrs, GH dhaher-labs, CB mulkymalikuldhr, CB Dhaher-Labs); GL tetap dikecualikan (watcher cron 13-b per jam, project lama masih 200)
+
+Stage Summary:
+- BlackHornet v7.0.0 FULLY OPERATIONAL pasca sandbox reset: recovery selesai, semua test suite hijau, engine hidup (SCS 94.0%), dashboard boot OK, colony lifecycle end-to-end OK
+- Single source of truth: HEAD addd9648 di 5/5 remote non-GL; GL ship tertahan oleh deletion-scheduled lama (cron watcher jalan terus)
+- Temuan lingkungan: (1) sandbox reset sekali lagi, recovery playbook re-clone+rustup terbukti andal; (2) process latar belakang tidak persisten antar tool-call — runtime verification harus same-call; (3) API v7: ColonyManager async-first (create/scale/delete/compute_all_health async; get_colony/list_colonies sync; colony_count properti)
