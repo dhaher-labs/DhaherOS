@@ -762,3 +762,18 @@ Stage Summary:
 - HASIL: BELUM TERHAPUS (path: mulkymalikuldhr/blackhornet-deletion_scheduled-84098045, marked_for_deletion_at: 2026-10-27) ~14 jam sejak terakhir dicek, total 16 runs watcher
 - Repo lokal /home/z/blackhornet @ 58929d3 + tag v7.0.0 utuh, siap push saat 404
 - Exit code 10; watcher tetap aktif per jam
+
+---
+Task ID: 13-b
+Agent: cron-gl-ship
+Task: Auto-ship BlackHornet v7.0.0 ke GitLab (Job ID 476769, run 17 @ 2026-10-28 08:15 +08)
+
+Work Log:
+- Baca token GL baris 32 creds.txt via awk (tidak di-echo)
+- GET /api/v4/projects/84098045: attempt 1 HTTP 403 (anti-abuse), attempt 2 HTTP 200
+- Branch (3a): masih 200 -> tidak ada aksi create/push
+
+Stage Summary:
+- HASIL: BELUM TERHAPUS (path: mulkymalikuldhr/blackhornet-deletion_scheduled-84098045, marked_for_deletion_at: 2026-10-27), 17 runs watcher
+- Repo lokal /home/z/blackhornet @ 58929d3 + tag v7.0.0 utuh
+- Exit code 10; watcher tetap aktif per jam
