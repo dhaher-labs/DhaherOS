@@ -1105,3 +1105,33 @@ Work Log:
 Stage Summary:
 - HASIL: BELUM TERHAPUS — watcher run ke-31, tunggu 404
 - Exit code: 10
+
+---
+Task ID: 18
+Agent: main (supervisor)
+Task: "lanjutkan semuanya hingga tahapan akhir + siapkan scheduler/automation keep-alive 10 menit" — eksekusi daftar sign-off Task 17 + infrastruktur anti-sleep
+
+Work Log (A — automation):
+- scripts/ecosystem_keepalive.sh (baru): loop 10 menit — heartbeat keepalive.log, flag .sandbox-heartbeat, watchdog dev-server (restart jika mati, guard pgrep anti-duplikat), self-healing repo blackhornet (re-clone otomatis dari GitHub pakai token baris 14, token tak pernah tercetak)
+- BUKTI self-healing: sandbox reset memang terjadi saat pengerjaan (repo + proses mati); keepalive baru otomatis re-clone -> "repo blackhornet PULIH @ 23fb69d" dalam 2 detik
+- Cron agent-wake 10 menit dibuat: job 480869 (fixed_rate 600s, priority 10) — tiap bangun: cek/restart keepalive, baca worklog, kerjakan SATU increment aman bila ada pending, else "keep-alive OK"; cron 13-b GL watcher (476769, per jam) tetap jalan, tidak diduplikasi
+
+Work Log (B — pipeline tahap akhir):
+- Sandbox reset mid-task -> re-clone manual + lanjut; main=23fb69d utuh dari remote
+- K2/K4 wiring: src/integration/ecosystem_runner.py (baru) — EcosystemOrchestrator async di daemon thread dgn event loop pribadi; fail-loud start/stop (F8); wiring minimal tersanksi test (graph_store+session_recorder+memory_system); radar/mesh/nest opt-in via wire(); auto_sync_docs/auto_export_sessions=False (launcher tak boleh menulis docs/track files)
+- unified_launcher.py: step 6 ecosystem + APIBridge orchestrator + stop_all ordering + renumber 7-13
+- BUKTI END-TO-END: bh-colony boot 13 komponen termasuk ecosystem; curl GET /api/v1/ecosystem -> {"success": true, "running": true, colony_id: bh-4cfdaada} — K4 live via HTTP
+- BUG pre-existing ditemukan & diperbaiki: orchestrator.wire() logger.info 10 %s placeholder vs 9 argumen (mcp=%s tanpa arg) — baru kena karena wire() pertama kali dipanggil produksi; fix: tambah mcp_server is not None
+- Test baru tests/test_ecosystem_runner.py: lifecycle start/stop, bridge-live, 503-tanpa-orchestrator; suite 418 -> 421 passed/22 skipped/0 failed
+- D6 dituntaskan via ADR-002 (docs/11-adr/ADR-002-type-system-duality.md): colony_types = core canonical, bh_types = ecosystem surface (tools/messages/memory/ecosystem dipakai agent_tools+orchestrator — BUKTI import); duplikat mati DIHAPUS: bh_types/colony.py (0 importer), bh_types/agent.py (test-only; AgentState kanonik di colony_types/models.py); test_blackhornet_units.py dimigrasi; docstring selftest diselaraskan
+- Modul mati dihapus (verifikasi 0-ref dulu): src/cin.py, src/graphify_api.py, src/bridge/ (bh_core+qna_bridge, tanpa __init__), REFERENCES_V2_FULL.md diarsipkan keluar repo (archive-d12-root-mds)
+- DIPERTAHANKAN setelah cek bukti: scripts/memory.py (konsumen scripts/agi-heartbeat.sh — klaim dead 17-a salah), scripts/blackhornet_watchdog.py (tool ops), swarm-config/install/install/ (beda isi dari parent, bukan dup)
+- Commit 251c92c "feat(colony): K2/K4 live ..."; push 5/5 remote non-GL OK @ main=251c92c, tag v7.0.0 tetap 93f745e; GitLab menyusul via cron 13-b saat 404
+
+Stage Summary:
+- K2/K4: LIVE di bh-colony (dulu 503, kini success:true via HTTP) — item sign-off (1) SELESAI
+- D6: tuntas via ADR-002 + penghapusan duplikat mati — item sign-off (2) SELESAI (konsolidasi penuh = post-v7 sesuai R8)
+- Dead modules: bersih (evidence-based; 3 kandidat ternyata hidup dan DIPERTAHANKAN) — item sign-off (3) SELESAI
+- Automation: keepalive daemon + cron 480869 (10 mnt) + cron 476769 (GL per jam) aktif — sandbox anti-sleep + kerja berlanjut otomatis
+- Tersisa (memang bukan scope agent): rotasi kredensial .env.hermes = USER ACTION; Rust roadmap Phase 2-5 per PLAN §4
+- Suite gate: 421 passed/22 skipped/0 failed; push 5/5 OK; tidak ada kredensial tercetak
