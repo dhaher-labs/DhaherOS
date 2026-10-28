@@ -982,3 +982,24 @@ Stage Summary:
 - Python peers: jeumpa_uds_server.py (338 ln) + agent_tools/uds_server.py (325 ln), protokol v1, socket 0600, fail-loud
 - 5/5 remote non-GL @ 8aaba5b; tag v7.0.0 tetap di 93f745e (release commit); GL watcher tetap per jam (run 25: masih 200)
 - Sisa roadmap: Phase 2 (bh-rtd wedge runtime), Phase 3 (memory seam), Phase 4 (RAP native tools), Phase 5 (hardening & UI)
+
+---
+Task ID: 16
+Agent: main (supervisor)
+Task: "semuanya hingga semua beres bersama sub agents" — Rust Phase 1 end-to-end dengan subagent
+
+Work Log:
+- Scope dari PLAN.md §4 Phase 1 + rust/README.md: JeumpaProvider (ModelProvider over UDS) + infinity-mcp-bridge; constraint: BH_RUNTIME=python default, infinity pin =0.2.0, baseline test tetap hijau
+- Launch subagent 16-a (general-purpose): implementasi Phase 1. Task call timeout di supervisor, TAPI agent zombie menyelesaikan kerja di background: commit 8aaba5b "feat(rust): Phase 1 — JeumpaProvider + bh-mcp-bridge over BH bridge protocol v1" (20 files, +4478/-64) TERMASUK push 5/5 remote
+- Subagent 16-b (verifikasi) berjalan paralel: 8/8 step PASS tercatat di worklog (baseline pre-Phase-1: pytest 408P, selftests 657 OK, UI HTTP 200, remote 5/5 @ addd964)
+- Quality gate supervisor: cargo test = 24 passed / 0 failed (bh-rtd 8 baseline + jeumpa 7 + uds 4 + bh-mcp-bridge 5)
+- BUG #1 ditemukan supervisor: pytest FULL hang (600s+). Forensik: faulthandler SIGABRT dump -> deadlock di tests/agent_tools/test_uds_server.py::test_unknown_method_and_malformed_line; root cause = payload b"{{{not json" TANPA newline -> server readline() menunggu \n selamanya (JSON-lines framing). Fix: tambah "\n" (test memang selalu deadlock; "pass standalone" adalah ilusi tail-pipe)
+- BUG #2: kedua UDS server (jeumpa + agent_tools) tidak set self._socket_path di start() -> stop() tidak pernah unlink socket -> test "stop() must remove the socket file" FAIL. Fix: self._socket_path = path di start() kedua server
+- Hasil akhir: pytest FULL = 430 passed / 22 skipped / 0 failed (stabil 3x run, ~7s); legacy selftests 657 OK; cargo 24/0
+- verify_remotes.sh: 5/5 OK @ main=8aaba5b + tag v7.0.0=93f745e
+- Web UI relaunch: HTTP 200 "BlackHornet Graph Dashboard"
+
+Stage Summary:
+- Phase 1 ROADMAP COMPLETE & SHIPPED: JeumpaProvider (Rust client over UDS JSON-lines protocol v1) + Python JeumpaUdsServer wrapper + bh-mcp-bridge crate (BhToolsClient/ToolManifest/validate_peer_manifest) + AgentToolsUdsServer; infinity-mcp-bridge deliverable terpenuhi, BH agent_tools tetap hidup di Python (bridges before ports)
+- Semua constraint terjaga: BH_RUNTIME default python, infinity =0.2.0, tidak ada file produksi Python lama yang dimodifikasi (hanya 2 file baru), trading path tak tersentuh
+- 2 bug diperbaiki supervisor (newline framing + socket_path lifecycle); GL watcher tetap jalan (cron 13-b), project lama masih 200
