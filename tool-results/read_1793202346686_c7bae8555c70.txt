@@ -1,0 +1,710 @@
+     1→//! The `bh-rtd` daemon — the Phase 2 runtime wedge server (PLAN.md §4).
+     2→//!
+     3→//! A long-lived process that embeds [`crate::infinity_host::InfinityHost`]
+     4→//! (real `infinity-agent-core` threads) behind the BH bridge protocol v1
+     5→//! (`crate::uds`): UTF-8 JSON, one value per `\n`-terminated line over a
+     6→//! Unix domain socket, **one request per connection**:
+     7→//!
+     8→//! * Request: `{"id": <string>, "method": "<name>", "params": {...}}`
+     9→//! * Response (success): `{"id": <echoed>, "ok": true, "result": {...}}`
+    10→//! * Response (failure): `{"id": <echoed-or-null>, "ok": false,
+    11→//!   "error": {"code": <int>, "message": "<string>"}}`
+    12→//!
+    13→//! The Phase 1 envelope rule is preserved: `ok: false` is reserved for
+    14→//! bridge/protocol failures (parse `-32700`, invalid params `-32602`,
+    15→//! unknown method `-32601`, internal `-32603`); *business* outcomes (spawn
+    16→//! refused at capacity, event to an unknown agent, ...) travel as
+    17→//! `ok: true` with `accepted: false` and a human-readable `error` inside
+    18→//! `result` — nothing is silently swallowed on either side.
+    19→//!
+    20→//! ## Methods
+    21→//!
+    22→//! | method | params | result |
+    23→//! |---|---|---|
+    24→//! | `health` | — | `{status, service, protocol, runtime, version, brain, threads, max_threads, timers_pending}` |
+    25→//! | `spawn_thread` | `name` (required), `role?`, `instructions?` | `{accepted, agent_id, thread_id}` |
+    26→//! | `send_event` | `agent_id` (required), `kind?` (`task_assigned`\|`message_received`\|`health_tick`\|`custom`), `payload?` | `{accepted}` |
+    27→//! | `shutdown_thread` | `agent_id` (required) | `{accepted, thread_id}` |
+    28→//! | `list_threads` | — | `{threads: [{agent_id, thread_id, role, events_seen, last_event}]}` |
+    29→//! | `schedule_timer` | `delay_ms` (required > 0), `agent_id?`, `payload?` | `{accepted, timer_id}` |
+    30→//! | `cancel_timer` | `timer_id` (required) | `{accepted}` |
+    31→//! | `list_timers` | — | `{timers: [TimerRecord::to_json()]}` |
+    32→//! | `shutdown` | — | `{status: "shutting_down"}` — stops the daemon after replying |
+    33→//!
+    34→//! `shutdown_thread` detaches the host from the thread (events stop; the
+    35→//! Infinity thread idles out and its history stays in the store —
+    36→//! hibernation semantics). Durable timers are persisted via
+    37→//! [`crate::timers::JsonTimerStore`] and survive daemon restarts; a fired
+    38→//! timer whose target thread is gone (e.g. after a restart, where thread
+    39→//! registries are in-memory until Phase 3) stays `fired` in the journal
+    40→//! instead of being dropped or pretending to be delivered.
+    41→//!
+    42→//! Trust model: the socket is created with `0600` permissions and the
+    43→//! daemon refuses to bind over a socket that is currently being served.
+    44→
+    45→use std::io::{BufRead, BufReader, Write};
+    46→use std::os::unix::net::{UnixListener, UnixStream};
+    47→use std::path::{Path, PathBuf};
+    48→use std::sync::atomic::{AtomicBool, Ordering};
+    49→use std::sync::{Arc, Mutex};
+    50→use std::time::Duration;
+    51→
+    52→use async_trait::async_trait;
+    53→use infinity_provider_protocol::{
+    54→    CompletionError, CompletionRequest, ErrorClass, ModelEntry, ModelProvider,
+    55→};
+    56→use serde_json::{json, Value};
+    57→
+    58→use crate::host::{AgentHost, AgentId, AgentSpec, ColonyEvent, ColonyEventKind, HostError};
+    59→use crate::infinity_host::InfinityHost;
+    60→use crate::timers::{TimerRecord, TimerWheel};
+    61→use crate::uds::{
+    62→    CODE_INTERNAL_ERROR, CODE_INVALID_REQUEST, CODE_PARSE_ERROR, CODE_UNKNOWN_METHOD,
+    63→    PROTOCOL_VERSION,
+    64→};
+    65→
+    66→/// Environment variable: UDS path the daemon listens on.
+    67→pub const ENV_SOCKET: &str = "BH_RTD_SOCKET";
+    68→/// Environment variable: directory for the durable timer journal.
+    69→pub const ENV_STATE_DIR: &str = "BH_RTD_STATE_DIR";
+    70→/// Environment variable: bounded sub-agent pool size (default 16).
+    71→pub const ENV_MAX_THREADS: &str = "BH_RTD_MAX_THREADS";
+    72→/// Environment variable: UDS path of the Python Jeumpa brain peer
+    73→/// (`src/colony/jeumpa_uds_server.py`). Absent → the daemon runs without a
+    74→/// brain (thread lifecycle works; completion rounds fail loud).
+    75→pub const ENV_BRAIN_SOCKET: &str = "BH_RTD_BRAIN_SOCKET";
+    76→/// Environment variable: brain model id (default `default`, the Jeumpa
+    77→/// provider's first task profile).
+    78→pub const ENV_BRAIN_MODEL: &str = "BH_RTD_BRAIN_MODEL";
+    79→
+    80→/// Default bounded pool size.
+    81→pub const DEFAULT_MAX_THREADS: usize = 16;
+    82→
+    83→/// Daemon configuration (the binary maps env vars / CLI flags onto this).
+    84→#[derive(Clone, Debug)]
+    85→pub struct DaemonConfig {
+    86→    /// UDS path to listen on.
+    87→    pub socket_path: PathBuf,
+    88→    /// Directory holding the durable timer journal (`timers.json`).
+    89→    pub state_dir: PathBuf,
+    90→    /// Bounded sub-agent pool size (`spawn_thread` fails at capacity).
+    91→    pub max_threads: usize,
+    92→    /// Jeumpa brain peer socket, if a brain is wired.
+    93→    pub brain_socket: Option<PathBuf>,
+    94→    /// Brain model id resolved from the provider catalog.
+    95→    pub brain_model: String,
+    96→}
+    97→
+    98→/// Errors from [`run_daemon`]. All fatal, all reported (no silent exit).
+    99→#[derive(Clone, Debug, PartialEq, Eq)]
+   100→pub enum DaemonError {
+   101→    /// The UDS could not be bound (or is already served by a live daemon).
+   102→    Socket(String),
+   103→    /// The embedded host failed to start or shut down.
+   104→    Host(String),
+   105→    /// The durable timer store failed.
+   106→    Timer(String),
+   107→    /// Misc I/O failure.
+   108→    Io(String),
+   109→}
+   110→
+   111→impl core::fmt::Display for DaemonError {
+   112→    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+   113→        match self {
+   114→            DaemonError::Socket(m) => write!(f, "bh-rtd socket error: {m}"),
+   115→            DaemonError::Host(m) => write!(f, "bh-rtd host error: {m}"),
+   116→            DaemonError::Timer(m) => write!(f, "bh-rtd timer error: {m}"),
+   117→            DaemonError::Io(m) => write!(f, "bh-rtd io error: {m}"),
+   118→        }
+   119→    }
+   120→}
+   121→
+   122→impl std::error::Error for DaemonError {}
+   123→
+   124→/// A provider that advertises the configured model but fails every
+   125→/// completion round — the honest "no brain wired" mode. Thread lifecycle
+   126→/// (spawn / send / list / detach / timers) still works; the first
+   127→/// completion fails loud with `Fatal` (no retry, no fabrication).
+   128→pub struct NoBrainProvider {
+   129→    entry: ModelEntry,
+   130→}
+   131→
+   132→#[async_trait]
+   133→impl ModelProvider for NoBrainProvider {
+   134→    async fn list_models(
+   135→        &self,
+   136→    ) -> Result<Vec<ModelEntry>, Box<dyn std::error::Error + Send + Sync>> {
+   137→        Ok(vec![self.entry.clone()])
+   138→    }
+   139→
+   140→    async fn invoke_model(
+   141→        &self,
+   142→        _model_id: &str,
+   143→        _request: CompletionRequest,
+   144→    ) -> Result<infinity_provider_protocol::ModelStream, CompletionError> {
+   145→        Err(CompletionError::provider(
+   146→            ErrorClass::Fatal,
+   147→            "bh-rtd has no brain configured: set BH_RTD_BRAIN_SOCKET to the \
+   148→             jeumpa_uds_server.py socket",
+   149→        ))
+   150→    }
+   151→}
+   152→
+   153→/// Build the daemon's model provider from its configuration.
+   154→///
+   155→/// Returns the provider and a human-readable `brain` descriptor for
+   156→/// `health`.
+   157→pub fn build_provider(config: &DaemonConfig) -> (Arc<dyn ModelProvider>, String) {
+   158→    match &config.brain_socket {
+   159→        Some(path) => (
+   160→            Arc::new(crate::jeumpa::JeumpaProvider::new(path)),
+   161→            format!("jeumpa:{}", path.display()),
+   162→        ),
+   163→        None => (
+   164→            Arc::new(NoBrainProvider {
+   165→                entry: ModelEntry {
+   166→                    model_id: config.brain_model.clone(),
+   167→                    display_name: "bh-rtd/no-brain".into(),
+   168→                    context_window: 8192,
+   169→                    max_output_tokens: None,
+   170→                    supports_image_input: false,
+   171→                },
+   172→            }),
+   173→            "none".into(),
+   174→        ),
+   175→    }
+   176→}
+   177→
+   178→/// Mutable daemon state shared by dispatchers.
+   179→pub struct DaemonState {
+   180→    stop: AtomicBool,
+   181→    /// Human-readable brain descriptor (for `health`).
+   182→    brain: String,
+   183→    /// Configured pool limit (for `health`).
+   184→    max_threads: usize,
+   185→}
+   186→
+   187→impl DaemonState {
+   188→    /// Whether a graceful stop was requested.
+   189→    pub fn stop_requested(&self) -> bool {
+   190→        self.stop.load(Ordering::SeqCst)
+   191→    }
+   192→
+   193→    /// Build the shared state for [`run_daemon`] / [`dispatch`].
+   194→    pub fn new(brain: String, max_threads: usize) -> Self {
+   195→        Self {
+   196→            stop: AtomicBool::new(false),
+   197→            brain,
+   198→            max_threads,
+   199→        }
+   200→    }
+   201→}
+   202→
+   203→/// The daemon's shared host cell: `None` once the daemon is shutting down.
+   204→type SharedHost = Mutex<Option<InfinityHost>>;
+   205→
+   206→/// Bind the daemon's UDS: refuse a socket that is currently served, unlink
+   207→/// a stale one, create with `0600`.
+   208→pub fn bind_socket(path: &Path) -> Result<UnixListener, DaemonError> {
+   209→    if path.exists() {
+   210→        if UnixStream::connect(path).is_ok() {
+   211→            return Err(DaemonError::Socket(format!(
+   212→                "{} is already served by a live daemon",
+   213→                path.display()
+   214→            )));
+   215→        }
+   216→        std::fs::remove_file(path)
+   217→            .map_err(|e| DaemonError::Socket(format!("stale socket {}: {e}", path.display())))?;
+   218→    }
+   219→    if let Some(parent) = path.parent() {
+   220→        if !parent.as_os_str().is_empty() {
+   221→            std::fs::create_dir_all(parent)
+   222→                .map_err(|e| DaemonError::Socket(format!("mkdir {}: {e}", parent.display())))?;
+   223→        }
+   224→    }
+   225→    let listener = UnixListener::bind(path)
+   226→        .map_err(|e| DaemonError::Socket(format!("bind {}: {e}", path.display())))?;
+   227→    #[cfg(unix)]
+   228→    {
+   229→        use std::os::unix::fs::PermissionsExt;
+   230→        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+   231→    }
+   232→    Ok(listener)
+   233→}
+   234→
+   235→/// Run the daemon until the `shutdown` method is served (or the timer store
+   236→/// fails fatally). Cleans up the socket and shuts the host down on exit.
+   237→pub fn run_daemon(config: DaemonConfig) -> Result<(), DaemonError> {
+   238→    if config.max_threads == 0 {
+   239→        return Err(DaemonError::Host("max_threads must be >= 1".into()));
+   240→    }
+   241→    let (provider, brain) = build_provider(&config);
+   242→    let host: Arc<SharedHost> = Arc::new(Mutex::new(Some(
+   243→        InfinityHost::start(crate::infinity_host::InfinityHostConfig {
+   244→            provider,
+   245→            model_id: config.brain_model.clone(),
+   246→            max_threads: config.max_threads,
+   247→        })
+   248→        .map_err(|e| DaemonError::Host(e.to_string()))?,
+   249→    )));
+   250→
+   251→    std::fs::create_dir_all(&config.state_dir)
+   252→        .map_err(|e| DaemonError::Io(format!("mkdir {}: {e}", config.state_dir.display())))?;
+   253→    let wheel = Arc::new(
+   254→        TimerWheel::new(Box::new(crate::timers::JsonTimerStore::new(
+   255→            config.state_dir.join("timers.json"),
+   256→        )))
+   257→        .map_err(|e| DaemonError::Timer(e.to_string()))?,
+   258→    );
+   259→
+   260→    let state = Arc::new(DaemonState::new(brain, config.max_threads));
+   261→
+   262→    // Durable-timer ticker: pops due timers and delivers them to live
+   263→    // threads. A store failure here is fatal (fail-loud): the daemon stops
+   264→    // rather than running with timers it cannot persist.
+   265→    {
+   266→        let wheel = Arc::clone(&wheel);
+   267→        let host = Arc::clone(&host);
+   268→        let state = Arc::clone(&state);
+   269→        std::thread::Builder::new()
+   270→            .name("bh-rtd-timers".into())
+   271→            .spawn(move || ticker_loop(&wheel, &host, &state))
+   272→            .map_err(|e| DaemonError::Io(format!("spawn timer ticker: {e}")))?;
+   273→    }
+   274→
+   275→    let listener = bind_socket(&config.socket_path)?;
+   276→    listener
+   277→        .set_nonblocking(true)
+   278→        .map_err(|e| DaemonError::Socket(format!("nonblocking: {e}")))?;
+   279→    eprintln!(
+   280→        "bh-rtd-daemon v{} listening on {} (brain: {})",
+   281→        env!("CARGO_PKG_VERSION"),
+   282→        config.socket_path.display(),
+   283→        state.brain,
+   284→    );
+   285→
+   286→    while !state.stop_requested() {
+   287→        match listener.accept() {
+   288→            Ok((stream, _addr)) => {
+   289→                let host = Arc::clone(&host);
+   290→                let wheel = Arc::clone(&wheel);
+   291→                let state = Arc::clone(&state);
+   292→                let _ = std::thread::Builder::new()
+   293→                    .name("bh-rtd-dispatch".into())
+   294→                    .spawn(move || {
+   295→                        let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
+   296→                        serve_one(stream, &host, &wheel, &state);
+   297→                    });
+   298→            }
+   299→            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+   300→                std::thread::sleep(Duration::from_millis(25));
+   301→            }
+   302→            Err(e) => {
+   303→                let err = DaemonError::Socket(format!("accept: {e}"));
+   304→                shutdown_quietly(&config.socket_path, &host);
+   305→                return Err(err);
+   306→            }
+   307→        }
+   308→    }
+   309→
+   310→    shutdown_quietly(&config.socket_path, &host);
+   311→    Ok(())
+   312→}
+   313→
+   314→fn shutdown_quietly(socket_path: &Path, host: &Arc<SharedHost>) {
+   315→    let _ = std::fs::remove_file(socket_path);
+   316→    // `take()` empties the cell so late dispatchers/ticker see a stopped
+   317→    // daemon instead of racing a half-shutdown host.
+   318→    if let Ok(mut cell) = host.lock() {
+   319→        if let Some(host) = cell.take() {
+   320→            let _ = host.shutdown();
+   321→        }
+   322→    }
+   323→}
+   324→
+   325→/// One request per connection: read one line, dispatch, write one line.
+   326→fn serve_one(
+   327→    stream: UnixStream,
+   328→    host: &Arc<SharedHost>,
+   329→    wheel: &TimerWheel,
+   330→    state: &DaemonState,
+   331→) {
+   332→    let mut reader = BufReader::new(match stream.try_clone() {
+   333→        Ok(s) => s,
+   334→        Err(_) => return,
+   335→    });
+   336→    let mut line = String::new();
+   337→    if reader.read_line(&mut line).unwrap_or(0) == 0 {
+   338→        return; // peer connected and left without sending (e.g. liveness probe)
+   339→    }
+   340→    let response = dispatch(line.trim(), host, wheel, state);
+   341→    let mut writer = reader.get_mut();
+   342→    let mut bytes = response.to_string().into_bytes();
+   343→    bytes.push(b'\n');
+   344→    let _ = writer.write_all(&bytes);
+   345→    let _ = writer.flush();
+   346→}
+   347→
+   348→/// Timer ticker body: pop due timers, attempt delivery, journal the result.
+   349→fn ticker_loop(wheel: &TimerWheel, host: &Arc<SharedHost>, state: &DaemonState) {
+   350→    while !state.stop_requested() {
+   351→        std::thread::sleep(Duration::from_millis(25));
+   352→        let due = match wheel.due() {
+   353→            Ok(due) => due,
+   354→            Err(e) => {
+   355→                eprintln!("bh-rtd-daemon fatal: timer store failure: {e}");
+   356→                state.stop.store(true, Ordering::SeqCst);
+   357→                return;
+   358→            }
+   359→        };
+   360→        for record in due {
+   361→            deliver_timer(wheel, host, record);
+   362→        }
+   363→    }
+   364→}
+   365→
+   366→fn deliver_timer(wheel: &TimerWheel, host: &Arc<SharedHost>, record: TimerRecord) {
+   367→    let delivered = match &record.agent_id {
+   368→        None => true, // fired, no delivery target required
+   369→        Some(agent_id) => {
+   370→            let payload = json!({
+   371→                "timer_id": record.id.0,
+   372→                "payload": record.payload,
+   373→            });
+   374→            let event = ColonyEvent {
+   375→                kind: ColonyEventKind::Custom,
+   376→                payload_json: payload.to_string(),
+   377→            };
+   378→            let outcome = host.lock().ok().and_then(|mut cell| {
+   379→                cell.as_mut()
+   380→                    .map(|host| host.send_event(&AgentId(agent_id.clone()), event))
+   381→            });
+   382→            match outcome {
+   383→                Some(Ok(())) => true,
+   384→                Some(Err(e)) => {
+   385→                    eprintln!("bh-rtd-daemon: timer delivery failed: {e}");
+   386→                    false
+   387→                }
+   388→                None => {
+   389→                    eprintln!("bh-rtd-daemon: host unavailable; timer not delivered");
+   390→                    false
+   391→                }
+   392→            }
+   393→        }
+   394→    };
+   395→    if delivered {
+   396→        if let Err(e) = wheel.mark_delivered(&record.id) {
+   397→            eprintln!("bh-rtd-daemon: marking timer delivered failed: {e}");
+   398→        }
+   399→    } else {
+   400→        // Stays `fired` in the journal: honest, never re-fired, never
+   401→        // reported as delivered.
+   402→        eprintln!(
+   403→            "bh-rtd-daemon: timer {} fired but its target agent is gone",
+   404→            record.id.0
+   405→        );
+   406→    }
+   407→}
+   408→
+   409→/// Dispatch one request line to one response envelope (pure function over
+   410→/// shared state; also exercised directly by unit tests).
+   411→pub fn dispatch(
+   412→    request_line: &str,
+   413→    host: &Arc<SharedHost>,
+   414→    wheel: &TimerWheel,
+   415→    state: &DaemonState,
+   416→) -> Value {
+   417→    let parsed: Value = match serde_json::from_str(request_line) {
+   418→        Ok(v) => v,
+   419→        Err(e) => {
+   420→            return error_envelope(Value::Null, CODE_PARSE_ERROR, format!("not valid JSON: {e}"))
+   421→        }
+   422→    };
+   423→    let id = parsed.get("id").cloned().unwrap_or(Value::Null);
+   424→    let Some(method) = parsed.get("method").and_then(Value::as_str) else {
+   425→        return error_envelope(id, CODE_INVALID_REQUEST, "request missing string 'method'");
+   426→    };
+   427→    let params = parsed.get("params").cloned().unwrap_or_else(|| json!({}));
+   428→
+   429→    match method {
+   430→        "health" => health(host, wheel, state, id),
+   431→        "spawn_thread" => spawn_thread(host, params, id),
+   432→        "send_event" => send_event(host, params, id),
+   433→        "shutdown_thread" => shutdown_thread(host, params, id),
+   434→        "list_threads" => list_threads(host, id),
+   435→        "schedule_timer" => schedule_timer(wheel, params, id),
+   436→        "cancel_timer" => cancel_timer(wheel, params, id),
+   437→        "list_timers" => list_timers(wheel, id),
+   438→        "shutdown" => {
+   439→            state.stop.store(true, Ordering::SeqCst);
+   440→            ok_envelope(id, json!({"status": "shutting_down"}))
+   441→        }
+   442→        other => error_envelope(id, CODE_UNKNOWN_METHOD, format!("unknown method {other:?}")),
+   443→    }
+   444→}
+   445→
+   446→fn ok_envelope(id: Value, result: Value) -> Value {
+   447→    json!({"id": id, "ok": true, "result": result})
+   448→}
+   449→
+   450→fn error_envelope(id: Value, code: i64, message: String) -> Value {
+   451→    json!({"id": id, "ok": false, "error": {"code": code, "message": message}})
+   452→}
+   453→
+   454→/// Render a [`HostError`] as a business failure result (`accepted: false`).
+   455→fn business_failure(e: &HostError) -> Value {
+   456→    json!({"accepted": false, "error": e.to_string()})
+   457→}
+   458→
+   459→/// Whether a host error is a request-target outcome (→ `accepted: false`)
+   460→/// rather than a broken daemon (→ `ok: false` internal error).
+   461→fn is_business_error(e: &HostError) -> bool {
+   462→    matches!(
+   463→        e,
+   464→        HostError::UnknownAgent(_) | HostError::Capacity { .. } | HostError::DuplicateAgent(_)
+   465→    )
+   466→}
+   467→
+   468→/// Run `f` with the live host; `None` after the daemon started shutting
+   469→/// down (surfaced as an internal error, never as fake success).
+   470→fn with_host<T>(
+   471→    host: &Arc<SharedHost>,
+   472→    f: impl FnOnce(&mut InfinityHost) -> Result<T, HostError>,
+   473→) -> Result<T, HostError> {
+   474→    let mut cell = host
+   475→        .lock()
+   476→        .map_err(|_| HostError::Shutdown("host mutex poisoned".into()))?;
+   477→    match cell.as_mut() {
+   478→        Some(host) => f(host),
+   479→        None => Err(HostError::Shutdown("daemon is shutting down".into())),
+   480→    }
+   481→}
+   482→
+   483→fn health(host: &Arc<SharedHost>, wheel: &TimerWheel, state: &DaemonState, id: Value) -> Value {
+   484→    let threads = with_host(host, |h| h.thread_stats().map(|s| s.len()));
+   485→    let timers_pending = wheel.pending_count();
+   486→    match (threads, timers_pending) {
+   487→        (Ok(threads), Ok(timers_pending)) => ok_envelope(
+   488→            id,
+   489→            json!({
+   490→                "status": "ok",
+   491→                "service": "bh-rtd",
+   492→                "protocol": PROTOCOL_VERSION,
+   493→                "runtime": "rust",
+   494→                "version": env!("CARGO_PKG_VERSION"),
+   495→                "brain": state.brain,
+   496→                "threads": threads,
+   497→                "max_threads": state.max_threads,
+   498→                "timers_pending": timers_pending,
+   499→            }),
+   500→        ),
+   501→        (Err(e), _) | (_, Err(e)) => error_envelope(id, CODE_INTERNAL_ERROR, format!("health failed: {e}")),
+   502→    }
+   503→}
+   504→
+   505→fn spawn_thread(host: &Arc<SharedHost>, params: Value, id: Value) -> Value {
+   506→    let Some(name) = params
+   507→        .get("name")
+   508→        .and_then(Value::as_str)
+   509→        .map(str::trim)
+   510→        .filter(|s| !s.is_empty())
+   511→        .map(str::to_owned)
+   512→    else {
+   513→        return error_envelope(
+   514→            id,
+   515→            CODE_INVALID_REQUEST,
+   516→            "spawn_thread requires non-empty string 'name'".into(),
+   517→        );
+   518→    };
+   519→    let role = params
+   520→        .get("role")
+   521→        .and_then(Value::as_str)
+   522→        .unwrap_or("worker")
+   523→        .to_owned();
+   524→    let instructions = params
+   525→        .get("instructions")
+   526→        .and_then(Value::as_str)
+   527→        .unwrap_or("")
+   528→        .to_owned();
+   529→
+   530→    let outcome = with_host(host, |h| {
+   531→        h.spawn_thread_full(AgentSpec {
+   532→            name: name.clone(),
+   533→            role,
+   534→            instructions,
+   535→        })
+   536→    });
+   537→    match outcome {
+   538→        Ok((agent_id, thread_id)) => ok_envelope(
+   539→            id,
+   540→            json!({
+   541→                "accepted": true,
+   542→                "agent_id": agent_id.0,
+   543→                "thread_id": thread_id,
+   544→            }),
+   545→        ),
+   546→        Err(e) if is_business_error(&e) => ok_envelope(id, business_failure(&e)),
+   547→        Err(e) => error_envelope(id, CODE_INTERNAL_ERROR, format!("spawn_thread failed: {e}")),
+   548→    }
+   549→}
+   550→
+   551→fn send_event(host: &Arc<SharedHost>, params: Value, id: Value) -> Value {
+   552→    let Some(agent_id) = params
+   553→        .get("agent_id")
+   554→        .and_then(Value::as_str)
+   555→        .map(str::trim)
+   556→        .filter(|s| !s.is_empty())
+   557→        .map(str::to_owned)
+   558→    else {
+   559→        return error_envelope(
+   560→            id,
+   561→            CODE_INVALID_REQUEST,
+   562→            "send_event requires non-empty string 'agent_id'".into(),
+   563→        );
+   564→    };
+   565→    let kind = match params.get("kind").and_then(Value::as_str) {
+   566→        None | Some("custom") => ColonyEventKind::Custom,
+   567→        Some("task_assigned") => ColonyEventKind::TaskAssigned,
+   568→        Some("message_received") => ColonyEventKind::MessageReceived,
+   569→        Some("health_tick") => ColonyEventKind::HealthTick,
+   570→        Some(other) => {
+   571→            return error_envelope(
+   572→                id,
+   573→                CODE_INVALID_REQUEST,
+   574→                format!(
+   575→                    "unknown event kind {other:?} (expected task_assigned, \
+   576→                     message_received, health_tick, or custom)"
+   577→                ),
+   578→            )
+   579→        }
+   580→    };
+   581→    // A JSON string payload is delivered verbatim as the thread input text;
+   582→    // any other JSON value is serialized so its structure survives.
+   583→    let payload_json = match params.get("payload") {
+   584→        None | Some(Value::Null) => "{}".to_owned(),
+   585→        Some(Value::String(s)) => s.clone(),
+   586→        Some(other) => other.to_string(),
+   587→    };
+   588→
+   589→    let outcome = with_host(host, |h| {
+   590→        h.send_event(
+   591→            &AgentId(agent_id),
+   592→            ColonyEvent {
+   593→                kind,
+   594→                payload_json,
+   595→            },
+   596→        )
+   597→    });
+   598→    match outcome {
+   599→        Ok(()) => ok_envelope(id, json!({"accepted": true})),
+   600→        Err(e) if is_business_error(&e) => ok_envelope(id, business_failure(&e)),
+   601→        Err(e) => error_envelope(id, CODE_INTERNAL_ERROR, format!("send_event failed: {e}")),
+   602→    }
+   603→}
+   604→
+   605→fn shutdown_thread(host: &Arc<SharedHost>, params: Value, id: Value) -> Value {
+   606→    let Some(agent_id) = params
+   607→        .get("agent_id")
+   608→        .and_then(Value::as_str)
+   609→        .map(str::trim)
+   610→        .filter(|s| !s.is_empty())
+   611→        .map(str::to_owned)
+   612→    else {
+   613→        return error_envelope(
+   614→            id,
+   615→            CODE_INVALID_REQUEST,
+   616→            "shutdown_thread requires non-empty string 'agent_id'".into(),
+   617→        );
+   618→    };
+   619→    let outcome = with_host(host, |h| h.detach_agent(&AgentId(agent_id)));
+   620→    match outcome {
+   621→        Ok(thread_id) => ok_envelope(id, json!({"accepted": true, "thread_id": thread_id})),
+   622→        Err(e) if is_business_error(&e) => ok_envelope(id, business_failure(&e)),
+   623→        Err(e) => {
+   624→            error_envelope(id, CODE_INTERNAL_ERROR, format!("shutdown_thread failed: {e}"))
+   625→        }
+   626→    }
+   627→}
+   628→
+   629→fn list_threads(host: &Arc<SharedHost>, id: Value) -> Value {
+   630→    let outcome = with_host(host, |h| h.thread_stats());
+   631→    match outcome {
+   632→        Ok(stats) => {
+   633→            let threads: Vec<Value> = stats
+   634→                .into_iter()
+   635→                .map(|s| {
+   636→                    json!({
+   637→                        "agent_id": s.agent_id,
+   638→                        "thread_id": s.thread_id,
+   639→                        "role": s.role,
+   640→                        "events_seen": s.events_seen,
+   641→                        "last_event": s.last_event,
+   642→                    })
+   643→                })
+   644→                .collect();
+   645→            ok_envelope(id, json!({ "threads": threads }))
+   646→        }
+   647→        Err(e) => error_envelope(id, CODE_INTERNAL_ERROR, format!("list_threads failed: {e}")),
+   648→    }
+   649→}
+   650→
+   651→fn schedule_timer(wheel: &TimerWheel, params: Value, id: Value) -> Value {
+   652→    let Some(delay_ms) = params.get("delay_ms").and_then(Value::as_u64).filter(|d| *d > 0) else {
+   653→        return error_envelope(
+   654→            id,
+   655→            CODE_INVALID_REQUEST,
+   656→            "schedule_timer requires u64 'delay_ms' > 0".into(),
+   657→        );
+   658→    };
+   659→    let agent_id = params
+   660→        .get("agent_id")
+   661→        .and_then(Value::as_str)
+   662→        .map(str::trim)
+   663→        .filter(|s| !s.is_empty())
+   664→        .map(str::to_owned);
+   665→    let payload = params.get("payload").cloned().unwrap_or(Value::Null);
+   666→
+   667→    match wheel.schedule(delay_ms, agent_id, payload) {
+   668→        Ok(timer_id) => ok_envelope(id, json!({"accepted": true, "timer_id": timer_id.0})),
+   669→        Err(e) => error_envelope(id, CODE_INTERNAL_ERROR, format!("schedule_timer failed: {e}")),
+   670→    }
+   671→}
+   672→
+   673→fn cancel_timer(wheel: &TimerWheel, params: Value, id: Value) -> Value {
+   674→    let Some(timer_id) = params
+   675→        .get("timer_id")
+   676→        .and_then(Value::as_str)
+   677→        .map(str::trim)
+   678→        .filter(|s| !s.is_empty())
+   679→        .map(str::to_owned)
+   680→    else {
+   681→        return error_envelope(
+   682→            id,
+   683→            CODE_INVALID_REQUEST,
+   684→            "cancel_timer requires non-empty string 'timer_id'".into(),
+   685→        );
+   686→    };
+   687→    match wheel.cancel(&crate::timers::TimerId(timer_id.clone())) {
+   688→        Ok(true) => ok_envelope(id, json!({"accepted": true})),
+   689→        Ok(false) => ok_envelope(
+   690→            id,
+   691→            json!({"accepted": false, "error": format!("timer {timer_id:?} already fired/cancelled")}),
+   692→        ),
+   693→        Err(crate::timers::TimerError::UnknownTimer(_)) => ok_envelope(
+   694→            id,
+   695→            json!({"accepted": false, "error": format!("unknown timer id {timer_id:?}")}),
+   696→        ),
+   697→        Err(e) => error_envelope(id, CODE_INTERNAL_ERROR, format!("cancel_timer failed: {e}")),
+   698→    }
+   699→}
+   700→
+   701→fn list_timers(wheel: &TimerWheel, id: Value) -> Value {
+   702→    match wheel.snapshot() {
+   703→        Ok(timers) => {
+   704→            let timers: Vec<Value> = timers.iter().map(TimerRecord::to_json).collect();
+   705→            ok_envelope(id, json!({ "timers": timers }))
+   706→        }
+   707→        Err(e) => error_envelope(id, CODE_INTERNAL_ERROR, format!("list_timers failed: {e}")),
+   708→    }
+   709→}
+   710→

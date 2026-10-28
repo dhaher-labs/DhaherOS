@@ -1,0 +1,713 @@
+     1→     1→//! Building an [`AgentSystem`]: the entry point of the high-level API.
+     2→     2→
+     3→     3→use rap_protocol::ThreadId;
+     4→     4→use std::rc::Rc;
+     5→     5→
+     6→     6→use async_trait::async_trait;
+     7→     7→use tokio::sync::{mpsc, oneshot};
+     8→     8→
+     9→     9→use crate::message::InputMessage;
+    10→    10→use crate::tools::Tool;
+    11→    11→use crate::traits::{ConversationStore, InputSender, StateStore};
+    12→    12→use rap_client::http::HttpClient;
+    13→    13→use rap_client::notifier::RapNotifier;
+    14→    14→
+    15→    15→use super::config::{StaticThreadConfig, ThreadConfigSource};
+    16→    16→use super::defer::DeferQueue;
+    17→    17→use super::local::ChannelSender;
+    18→    18→use super::local::{
+    19→    19→    LaunchRegistry, LaunchingSystem, RunningSystem, UnionConfigSource, UnionModelSource,
+    20→    20→};
+    21→    21→use super::model::ModelSource;
+    22→    22→use super::observer::ThreadObserver;
+    23→    23→use super::thread::{StepOutcome, Thread};
+    24→    24→
+    25→    25→type BoxError = Box<dyn std::error::Error + Send + Sync>;
+    26→    26→
+    27→    27→type BuildParts<C, S, M, H> = (
+    28→    28→    Rc<SystemInner<C, S, M, H>>,
+    29→    29→    Option<mpsc::UnboundedReceiver<(InputMessage, String)>>,
+    30→    30→);
+    31→    31→
+    32→    32→/// A placeholder [`HttpClient`] used as the default when no RAP notifier is
+    33→    33→/// configured. Its methods are never invoked.
+    34→    34→#[derive(Clone)]
+    35→    35→pub struct NoRapHttp;
+    36→    36→
+    37→    37→#[derive(Debug)]
+    38→    38→pub struct NoRapHttpError;
+    39→    39→
+    40→    40→impl std::fmt::Display for NoRapHttpError {
+    41→    41→    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    42→    42→        write!(f, "no HTTP client configured")
+    43→    43→    }
+    44→    44→}
+    45→    45→
+    46→    46→impl std::error::Error for NoRapHttpError {}
+    47→    47→
+    48→    48→#[async_trait]
+    49→    49→impl HttpClient for NoRapHttp {
+    50→    50→    type Error = NoRapHttpError;
+    51→    51→
+    52→    52→    async fn post(&self, _url: &str, _body: &str) -> Result<u16, NoRapHttpError> {
+    53→    53→        Err(NoRapHttpError)
+    54→    54→    }
+    55→    55→
+    56→    56→    async fn get(&self, _url: &str) -> Result<(u16, Vec<u8>), NoRapHttpError> {
+    57→    57→        Err(NoRapHttpError)
+    58→    58→    }
+    59→    59→}
+    60→    60→
+    61→    61→/// Shared configuration of an agent system, referenced by every [`Thread`].
+    62→    62→pub(crate) struct SystemInner<C, S, M, H>
+    63→    63→where
+    64→    64→    C: ConversationStore,
+    65→    65→    S: StateStore,
+    66→    66→    M: InputSender,
+    67→    67→    H: HttpClient,
+    68→    68→{
+    69→    69→    pub conversation_store: C,
+    70→    70→    pub state_store: S,
+    71→    71→    pub model: Box<dyn ModelSource>,
+    72→    72→    pub config: Box<dyn ThreadConfigSource<M, H>>,
+    73→    73→    pub sender: M,
+    74→    74→    pub callback_url: String,
+    75→    75→    pub builtin_tools: bool,
+    76→    76→    pub tokio_sleep_tools: bool,
+    77→    77→}
+    78→    78→
+    79→    79→/// Builder for an [`AgentSystem`].
+    80→    80→///
+    81→    81→/// Two construction modes decide how messages flow back into the system:
+    82→    82→///
+    83→    83→/// - [`AgentSystemBuilder::new`] takes the platform's own [`InputSender`]
+    84→    84→///   (e.g. an SQS sender on Lambda). The built system exposes the **step
+    85→    85→///   API**: the platform delivers each thread's message batches and calls
+    86→    86→///   [`AgentSystem::step`] per batch.
+    87→    87→/// - [`AgentSystemBuilder::new_local`] creates an internal in-process queue
+    88→    88→///   ([`ChannelSender`]). [`start`](Self::start) then runs the full
+    89→    89→///   actor-system-style driver: a router that spawns one worker per thread,
+    90→    90→///   batches inputs, handles interruption, deferral, idling, and
+    91→    91→///   auto-compaction.
+    92→    92→///
+    93→    93→/// Tool/prompt configuration is either **static** (the `tools`,
+    94→    94→/// `extra_system_prompt`, and `rap_notifier` methods — every thread sees the
+    95→    95→/// same set) or **dynamic** via [`thread_config`](Self::thread_config), which
+    96→    96→/// resolves a [`ThreadConfig`](super::ThreadConfig) per thread load. The
+    97→    97→/// built-in thread and subscription tools (`spawn_thread`,
+    98→    98→/// `report_to_parent`, `close_thread`, `send_message_to_child`,
+    99→    99→/// `cancel_subscription`, `sleep_until_event_or_input`) are added on top in
+   100→   100→/// both cases; disable with
+   101→   101→/// [`without_builtin_tools`](Self::without_builtin_tools).
+   102→   102→pub struct AgentSystemBuilder<C, S, M, H = NoRapHttp>
+   103→   103→where
+   104→   104→    C: ConversationStore,
+   105→   105→    S: StateStore,
+   106→   106→    M: InputSender,
+   107→   107→    H: HttpClient,
+   108→   108→{
+   109→   109→    conversation_store: C,
+   110→   110→    state_store: S,
+   111→   111→    model: Box<dyn ModelSource>,
+   112→   112→    tools: Vec<Box<dyn Tool<M>>>,
+   113→   113→    config: Option<Box<dyn ThreadConfigSource<M, H>>>,
+   114→   114→    sender: M,
+   115→   115→    local_rx: Option<mpsc::UnboundedReceiver<(InputMessage, String)>>,
+   116→   116→    extra_system_prompt: Option<String>,
+   117→   117→    callback_url: String,
+   118→   118→    rap_notifier: Option<RapNotifier<H>>,
+   119→   119→    builtin_tools: bool,
+   120→   120→    tokio_sleep_tools: bool,
+   121→   121→    launch_registry: Option<LaunchRegistry<M>>,
+   122→   122→}
+   123→   123→
+   124→   124→impl<C, S, M, H> AgentSystemBuilder<C, S, M, H>
+   125→   125→where
+   126→   126→    C: ConversationStore + 'static,
+   127→   127→    S: StateStore + 'static,
+   128→   128→    M: InputSender + 'static,
+   129→   129→    H: HttpClient + 'static,
+   130→   130→{
+   131→   131→    /// Shared constructor: `local_rx` is `Some` exactly when the sender is
+   132→   132→    /// the internal in-process queue created by [`new_local`].
+   133→   133→    ///
+   134→   134→    /// [`new_local`]: AgentSystemBuilder::new_local
+   135→   135→    fn with_sender(
+   136→   136→        conversation_store: C,
+   137→   137→        state_store: S,
+   138→   138→        model: impl ModelSource + 'static,
+   139→   139→        sender: M,
+   140→   140→        local_rx: Option<mpsc::UnboundedReceiver<(InputMessage, String)>>,
+   141→   141→    ) -> Self {
+   142→   142→        AgentSystemBuilder {
+   143→   143→            conversation_store,
+   144→   144→            state_store,
+   145→   145→            model: Box::new(model),
+   146→   146→            tools: Vec::new(),
+   147→   147→            config: None,
+   148→   148→            sender,
+   149→   149→            local_rx,
+   150→   150→            extra_system_prompt: None,
+   151→   151→            callback_url: String::new(),
+   152→   152→            rap_notifier: None,
+   153→   153→            builtin_tools: true,
+   154→   154→            tokio_sleep_tools: false,
+   155→   155→            launch_registry: None,
+   156→   156→        }
+   157→   157→    }
+   158→   158→
+   159→   159→    /// Register an additional tool (static configuration).
+   160→   160→    pub fn tool(mut self, tool: Box<dyn Tool<M>>) -> Self {
+   161→   161→        self.tools.push(tool);
+   162→   162→        self
+   163→   163→    }
+   164→   164→
+   165→   165→    /// Register additional tools (static configuration).
+   166→   166→    pub fn tools(mut self, tools: impl IntoIterator<Item = Box<dyn Tool<M>>>) -> Self {
+   167→   167→        self.tools.extend(tools);
+   168→   168→        self
+   169→   169→    }
+   170→   170→
+   171→   171→    /// Append text to the built-in system prompt (static configuration).
+   172→   172→    pub fn extra_system_prompt(mut self, prompt: impl Into<String>) -> Self {
+   173→   173→        self.extra_system_prompt = Some(prompt.into());
+   174→   174→        self
+   175→   175→    }
+   176→   176→
+   177→   177→    /// Resolve tools, prompt, and notifier dynamically per thread instead of
+   178→   178→    /// using the static `tools`/`extra_system_prompt`/`rap_notifier`
+   179→   179→    /// configuration (which must not be combined with a source). Use this
+   180→   180→    /// when threads need different toolsets — e.g. one session per working
+   181→   181→    /// directory, each with its own tool servers.
+   182→   182→    pub fn thread_config<H2: HttpClient + 'static>(
+   183→   183→        self,
+   184→   184→        source: impl ThreadConfigSource<M, H2> + 'static,
+   185→   185→    ) -> AgentSystemBuilder<C, S, M, H2> {
+   186→   186→        assert!(
+   187→   187→            self.tools.is_empty()
+   188→   188→                && self.extra_system_prompt.is_none()
+   189→   189→                && self.rap_notifier.is_none(),
+   190→   190→            "thread_config replaces the static tools/extra_system_prompt/rap_notifier configuration; do not combine them"
+   191→   191→        );
+   192→   192→        AgentSystemBuilder {
+   193→   193→            conversation_store: self.conversation_store,
+   194→   194→            state_store: self.state_store,
+   195→   195→            model: self.model,
+   196→   196→            tools: Vec::new(),
+   197→   197→            config: Some(Box::new(source)),
+   198→   198→            sender: self.sender,
+   199→   199→            local_rx: self.local_rx,
+   200→   200→            extra_system_prompt: None,
+   201→   201→            callback_url: self.callback_url,
+   202→   202→            rap_notifier: None,
+   203→   203→            builtin_tools: self.builtin_tools,
+   204→   204→            tokio_sleep_tools: self.tokio_sleep_tools,
+   205→   205→            launch_registry: self.launch_registry,
+   206→   206→        }
+   207→   207→    }
+   208→   208→
+   209→   209→    /// The base URL RAP tool servers should POST results to.
+   210→   210→    pub fn callback_url(mut self, url: impl Into<String>) -> Self {
+   211→   211→        self.callback_url = url.into();
+   212→   212→        self
+   213→   213→    }
+   214→   214→
+   215→   215→    /// Do not register the built-in thread/subscription tools. Useful for
+   216→   216→    /// systems that need a minimal or fully custom toolset.
+   217→   217→    pub fn without_builtin_tools(mut self) -> Self {
+   218→   218→        self.builtin_tools = false;
+   219→   219→        self
+   220→   220→    }
+   221→   221→
+   222→   222→    /// Register timed sleep tools backed by in-process tokio timers
+   223→   223→    /// (`sleep`, `sleep_until`). Only suitable for resident runtimes; on
+   224→   224→    /// serverless platforms register durable-timer equivalents instead.
+   225→   225→    pub fn with_tokio_sleep_tools(mut self) -> Self {
+   226→   226→        self.tokio_sleep_tools = true;
+   227→   227→        self
+   228→   228→    }
+   229→   229→
+   230→   230→    /// Configure the notifier that sends best-effort lifecycle notifications
+   231→   231→    /// (tool cancellation, thread closure) to RAP tool servers (static
+   232→   232→    /// configuration; with [`thread_config`](Self::thread_config) the
+   233→   233→    /// notifier comes from each thread's `ThreadConfig` instead).
+   234→   234→    pub fn rap_notifier<H2: HttpClient + 'static>(
+   235→   235→        self,
+   236→   236→        notifier: RapNotifier<H2>,
+   237→   237→    ) -> AgentSystemBuilder<C, S, M, H2> {
+   238→   238→        assert!(
+   239→   239→            self.config.is_none(),
+   240→   240→            "rap_notifier cannot be combined with thread_config; put the notifier in the ThreadConfig instead"
+   241→   241→        );
+   242→   242→        AgentSystemBuilder {
+   243→   243→            conversation_store: self.conversation_store,
+   244→   244→            state_store: self.state_store,
+   245→   245→            model: self.model,
+   246→   246→            tools: self.tools,
+   247→   247→            config: None,
+   248→   248→            sender: self.sender,
+   249→   249→            local_rx: self.local_rx,
+   250→   250→            extra_system_prompt: self.extra_system_prompt,
+   251→   251→            callback_url: self.callback_url,
+   252→   252→            rap_notifier: Some(notifier),
+   253→   253→            builtin_tools: self.builtin_tools,
+   254→   254→            tokio_sleep_tools: self.tokio_sleep_tools,
+   255→   255→            launch_registry: self.launch_registry,
+   256→   256→        }
+   257→   257→    }
+   258→   258→
+   259→   259→    fn build_inner(self) -> BuildParts<C, S, M, H> {
+   260→   260→        let mut config: Box<dyn ThreadConfigSource<M, H>> = match self.config {
+   261→   261→            Some(source) => source,
+   262→   262→            None => Box::new(StaticThreadConfig {
+   263→   263→                tools: self.tools.into_iter().map(Rc::from).collect(),
+   264→   264→                extra_system_prompt: self.extra_system_prompt,
+   265→   265→                rap_notifier: self.rap_notifier,
+   266→   266→            }),
+   267→   267→        };
+   268→   268→        let mut model = self.model;
+   269→   269→        if let Some(registry) = self.launch_registry {
+   270→   270→            config = Box::new(UnionConfigSource {
+   271→   271→                inner: config,
+   272→   272→                registry: registry.clone(),
+   273→   273→                conversation_store: self.conversation_store.clone(),
+   274→   274→            });
+   275→   275→            model = Box::new(UnionModelSource {
+   276→   276→                inner: model,
+   277→   277→                registry,
+   278→   278→                conversation_store: self.conversation_store.clone(),
+   279→   279→            });
+   280→   280→        }
+   281→   281→        (
+   282→   282→            Rc::new(SystemInner {
+   283→   283→                conversation_store: self.conversation_store,
+   284→   284→                state_store: self.state_store,
+   285→   285→                model,
+   286→   286→                config,
+   287→   287→                sender: self.sender,
+   288→   288→                callback_url: self.callback_url,
+   289→   289→                builtin_tools: self.builtin_tools,
+   290→   290→                tokio_sleep_tools: self.tokio_sleep_tools,
+   291→   291→            }),
+   292→   292→            self.local_rx,
+   293→   293→        )
+   294→   294→    }
+   295→   295→
+   296→   296→    /// Build a step-mode system driven by an external transport.
+   297→   297→    pub fn build(self) -> AgentSystem<C, S, M, H> {
+   298→   298→        let (inner, _local_rx) = self.build_inner();
+   299→   299→        AgentSystem { inner }
+   300→   300→    }
+   301→   301→}
+   302→   302→
+   303→   303→impl<C, S, M> AgentSystemBuilder<C, S, M, NoRapHttp>
+   304→   304→where
+   305→   305→    C: ConversationStore + 'static,
+   306→   306→    S: StateStore + 'static,
+   307→   307→    M: InputSender + 'static,
+   308→   308→{
+   309→   309→    /// Start building a system whose loopback path is `sender` (the
+   310→   310→    /// platform's own transport, e.g. SQS). Use
+   311→   311→    /// [`new_local`](AgentSystemBuilder::new_local) for a self-contained
+   312→   312→    /// in-process system.
+   313→   313→    pub fn new(
+   314→   314→        conversation_store: C,
+   315→   315→        state_store: S,
+   316→   316→        model: impl ModelSource + 'static,
+   317→   317→        sender: M,
+   318→   318→    ) -> Self {
+   319→   319→        Self::with_sender(conversation_store, state_store, model, sender, None)
+   320→   320→    }
+   321→   321→}
+   322→   322→
+   323→   323→impl<C, S> AgentSystemBuilder<C, S, ChannelSender, NoRapHttp>
+   324→   324→where
+   325→   325→    C: ConversationStore + 'static,
+   326→   326→    S: StateStore + 'static,
+   327→   327→{
+   328→   328→    /// Start building a self-contained local system with an internal
+   329→   329→    /// in-process input queue. Tools should be registered against
+   330→   330→    /// [`ChannelSender`].
+   331→   331→    pub fn new_local(
+   332→   332→        conversation_store: C,
+   333→   333→        state_store: S,
+   334→   334→        model: impl ModelSource + 'static,
+   335→   335→    ) -> Self {
+   336→   336→        let (sender, rx) = ChannelSender::new_pair();
+   337→   337→        Self::with_sender(conversation_store, state_store, model, sender, Some(rx))
+   338→   338→    }
+   339→   339→}
+   340→   340→
+   341→   341→impl<C, S, H> AgentSystemBuilder<C, S, ChannelSender, H>
+   342→   342→where
+   343→   343→    C: ConversationStore + 'static,
+   344→   344→    S: StateStore + 'static,
+   345→   345→    H: HttpClient + 'static,
+   346→   346→{
+   347→   347→    /// Build a local system without starting it. Most embeddings can call
+   348→   348→    /// [`start`](Self::start) or
+   349→   349→    /// [`start_with_observer`](Self::start_with_observer) directly; use this
+   350→   350→    /// two-phase form when the built [`LocalAgentSystem`] must be held before
+   351→   351→    /// running it. Requires construction via
+   352→   352→    /// [`new_local`](AgentSystemBuilder::new_local).
+   353→   353→    pub fn build_local(mut self) -> LocalAgentSystem<C, S, H> {
+   354→   354→        let registry = LaunchRegistry::default();
+   355→   355→        self.launch_registry = Some(registry.clone());
+   356→   356→        let (inner, local_rx) = self.build_inner();
+   357→   357→        let input_rx = local_rx.expect(
+   358→   358→            "bug: build_local requires a builder created with AgentSystemBuilder::new_local",
+   359→   359→        );
+   360→   360→        LocalAgentSystem {
+   361→   361→            system: AgentSystem { inner },
+   362→   362→            input_rx,
+   363→   363→            registry,
+   364→   364→        }
+   365→   365→    }
+   366→   366→
+   367→   367→    /// Build the local system and start it with the built-in thread-builder
+   368→   368→    /// API: create threads through [`LaunchingSystem::thread_builder`], and
+   369→   369→    /// reattach to existing threads with [`LaunchingSystem::thread_handle`].
+   370→   370→    ///
+   371→   371→    /// Shorthand for [`build_local()`](Self::build_local) followed by
+   372→   372→    /// [`LocalAgentSystem::start`]. Requires construction via
+   373→   373→    /// [`new_local`](AgentSystemBuilder::new_local).
+   374→   374→    pub fn start(self) -> LaunchingSystem<C, S, H> {
+   375→   375→        self.build_local().start()
+   376→   376→    }
+   377→   377→
+   378→   378→    /// Build the local system and start it with a custom [`ThreadObserver`].
+   379→   379→    ///
+   380→   380→    /// Shorthand for [`build_local()`](Self::build_local) followed by
+   381→   381→    /// [`LocalAgentSystem::start_with_observer`], which documents the
+   382→   382→    /// observer contract. Requires construction via
+   383→   383→    /// [`new_local`](AgentSystemBuilder::new_local).
+   384→   384→    pub fn start_with_observer<O, F>(self, make_observer: F) -> RunningSystem<O::SubscribeRequest>
+   385→   385→    where
+   386→   386→        O: ThreadObserver + 'static,
+   387→   387→        F: Fn(&ThreadId<str>) -> O + 'static,
+   388→   388→    {
+   389→   389→        self.build_local().start_with_observer(make_observer)
+   390→   390→    }
+   391→   391→}
+   392→   392→
+   393→   393→/// A configured system of agents sharing stores, tools, and a model source.
+   394→   394→///
+   395→   395→/// Analogous to an actor system: threads (root agents and their subagents)
+   396→   396→/// are the actors, and the [`InputSender`] is how messages are delivered to
+   397→   397→/// them. `AgentSystem` itself holds no running state — each
+   398→   398→/// [`step`](Self::step) loads the thread's state from the stores, runs one
+   399→   399→/// slice, and drops it, which is what makes the step API fit serverless
+   400→   400→/// platforms where nothing survives between slices.
+   401→   401→pub struct AgentSystem<C, S, M, H>
+   402→   402→where
+   403→   403→    C: ConversationStore,
+   404→   404→    S: StateStore,
+   405→   405→    M: InputSender,
+   406→   406→    H: HttpClient,
+   407→   407→{
+   408→   408→    pub(crate) inner: Rc<SystemInner<C, S, M, H>>,
+   409→   409→}
+   410→   410→
+   411→   411→impl<C, S, M, H> AgentSystem<C, S, M, H>
+   412→   412→where
+   413→   413→    C: ConversationStore + 'static,
+   414→   414→    S: StateStore + 'static,
+   415→   415→    M: InputSender + 'static,
+   416→   416→    H: HttpClient + 'static,
+   417→   417→{
+   418→   418→    /// The sender used for the system's loopback path.
+   419→   419→    pub fn sender(&self) -> &M {
+   420→   420→        &self.inner.sender
+   421→   421→    }
+   422→   422→
+   423→   423→    /// Run one step for every thread with messages in `inputs`, concurrently.
+   424→   424→    /// This is the whole per-slice job of a step-mode embedding (e.g. one
+   425→   425→    /// Lambda invocation).
+   426→   426→    ///
+   427→   427→    /// The batch may span multiple threads (`InputMessage::group_id`) — e.g.
+   428→   428→    /// an SQS FIFO delivery with a batch size above 1 can interleave several
+   429→   429→    /// message groups. `step` partitions the batch by thread (preserving
+   430→   430→    /// arrival order within each), applies the deferral policy per thread,
+   431→   431→    /// and then joins the per-thread steps: each loads the thread's history
+   432→   432→    /// and dedup state from the stores, prepares its inputs into history,
+   433→   433→    /// runs at most one completion round, commits durably, and dispatches at
+   434→   434→    /// most one asynchronous tool call. Returns each thread's
+   435→   435→    /// [`StepOutcome`].
+   436→   436→    ///
+   437→   437→    /// Nothing is cached between calls — the loaded thread state lives only
+   438→   438→    /// for the duration of the call, which is what makes this fit serverless
+   439→   439→    /// platforms. Steps must still be serialized per thread *across* calls:
+   440→   440→    /// within a process the `&mut self` receiver enforces it (embeddings
+   441→   441→    /// that want more in-process concurrency build one system per worker
+   442→   442→    /// from their cloneable stores); across processes it is the transport's
+   443→   443→    /// job — e.g. SQS FIFO message groups.
+   444→   444→    ///
+   445→   445→    /// `defer` is consulted once per thread in the batch; a durable
+   446→   446→    /// [`DeferQueue`] implementation serving multi-thread batches should key
+   447→   447→    /// its storage by `InputMessage::group_id`.
+   448→   448→    ///
+   449→   449→    /// If any thread's step fails, the first error is returned — but only
+   450→   450→    /// after every thread's step has run to completion, so one thread's
+   451→   451→    /// failure never aborts another's mid-commit.
+   452→   452→    pub async fn step<O: ThreadObserver, D: DeferQueue>(
+   453→   453→        &mut self,
+   454→   454→        inputs: Vec<(InputMessage, String)>,
+   455→   455→        observer: &O,
+   456→   456→        defer: &mut D,
+   457→   457→    ) -> Result<Vec<(ThreadId, StepOutcome)>, BoxError> {
+   458→   458→        // Partition by thread, preserving arrival order within each thread.
+   459→   459→        let mut groups: Vec<(ThreadId, Vec<(InputMessage, String)>)> = Vec::new();
+   460→   460→        for (msg, id) in inputs {
+   461→   461→            match groups.iter_mut().find(|(g, _)| *g == msg.group_id) {
+   462→   462→                Some((_, batch)) => batch.push((msg, id)),
+   463→   463→                None => groups.push((msg.group_id.clone(), vec![(msg, id)])),
+   464→   464→            }
+   465→   465→        }
+   466→   466→
+   467→   467→        // Load and filter sequentially (the deferral policy needs exclusive
+   468→   468→        // access to the queue), then run the steps concurrently.
+   469→   469→        let mut ready = Vec::new();
+   470→   470→        for (thread_id, batch) in groups {
+   471→   471→            let thread = Thread::load(self.inner.clone(), thread_id.clone()).await?;
+   472→   472→            let batch = thread.filter_deferrable(batch, defer).await?;
+   473→   473→            ready.push((thread_id, thread, batch));
+   474→   474→        }
+   475→   475→
+   476→   476→        let results = futures_util::future::join_all(ready.into_iter().map(
+   477→   477→            |(thread_id, thread, batch)| async move {
+   478→   478→                // Keep the cancel sender alive for the duration of the step:
+   479→   479→                // dropping it would signal cancellation.
+   480→   480→                let (_cancel_tx, cancel_rx) = oneshot::channel();
+   481→   481→                let outcome = thread.step_no_defer(batch, observer, cancel_rx).await;
+   482→   482→                (thread_id, outcome)
+   483→   483→            },
+   484→   484→        ))
+   485→   485→        .await;
+   486→   486→
+   487→   487→        let mut outcomes = Vec::with_capacity(results.len());
+   488→   488→        for (thread_id, outcome) in results {
+   489→   489→            outcomes.push((thread_id, outcome?));
+   490→   490→        }
+   491→   491→        Ok(outcomes)
+   492→   492→    }
+   493→   493→}
+   494→   494→
+   495→   495→/// A built local system: an [`AgentSystem`] plus the receiving end of its
+   496→   496→/// internal input queue.
+   497→   497→///
+   498→   498→/// Call [`start`](LocalAgentSystem::start) to use the built-in
+   499→   499→/// [`ThreadBuilder`](super::local::ThreadBuilder) and [`ThreadHandle`](super::local::ThreadHandle)
+   500→   500→/// convenience API. Call [`start_with_observer`](LocalAgentSystem::start_with_observer)
+   501→   501→/// when the embedding owns event fan-out and thread identity.
+   502→   502→pub struct LocalAgentSystem<C, S, H>
+   503→   503→where
+   504→   504→    C: ConversationStore,
+   505→   505→    S: StateStore,
+   506→   506→    H: HttpClient,
+   507→   507→{
+   508→   508→    pub(crate) system: AgentSystem<C, S, ChannelSender, H>,
+   509→   509→    pub(crate) input_rx: mpsc::UnboundedReceiver<(InputMessage, String)>,
+   510→   510→    pub(crate) registry: LaunchRegistry<ChannelSender>,
+   511→   511→}
+   512→   512→
+   513→   513→impl<C, S, H> LocalAgentSystem<C, S, H>
+   514→   514→where
+   515→   515→    C: ConversationStore + 'static,
+   516→   516→    S: StateStore + 'static,
+   517→   517→    H: HttpClient + 'static,
+   518→   518→{
+   519→   519→    /// The system's [`InputSender`] (for callback servers and external
+   520→   520→    /// injectors).
+   521→   521→    pub fn sender(&self) -> ChannelSender {
+   522→   522→        self.system.inner.sender.clone()
+   523→   523→    }
+   524→   524→}
+   525→   525→#[cfg(test)]
+   526→   526→mod tests {
+   527→   527→    use super::*;
+   528→   528→    use crate::message::{InputMessage, InputMessageContent, OAuthRequired};
+   529→   529→    use crate::stores::{InMemoryConversationStore, InMemoryStateStore};
+   530→   530→    use crate::system::defer::NoDeferral;
+   531→   531→    use crate::system::events::AgentEvent;
+   532→   532→    use crate::system::local::ChannelSender;
+   533→   533→    use crate::system::observer::EventCollector;
+   534→   534→    use crate::system::test_support::*;
+   535→   535→    use crate::system::thread::StepOutcome;
+   536→   536→
+   537→   537→    #[tokio::test(flavor = "current_thread")]
+   538→   538→    async fn step_mode_runs_single_slice() {
+   539→   539→        let local = tokio::task::LocalSet::new();
+   540→   540→        local
+   541→   541→            .run_until(async {
+   542→   542→                let (model, mut ctrl) = model_source(None);
+   543→   543→                let (sender, mut loopback_rx) = ChannelSender::new_pair();
+   544→   544→                let system = AgentSystemBuilder::new(
+   545→   545→                    InMemoryConversationStore::new(),
+   546→   546→                    InMemoryStateStore::new(),
+   547→   547→                    model,
+   548→   548→                    sender,
+   549→   549→                )
+   550→   550→                .build();
+   551→   551→
+   552→   552→                let step = tokio::task::spawn_local(async move {
+   553→   553→                    let mut system = system;
+   554→   554→                    let collector = EventCollector::new();
+   555→   555→                    let outcomes = system
+   556→   556→                        .step(
+   557→   557→                            vec![user_text_input("t1", "hello")],
+   558→   558→                            &collector,
+   559→   559→                            &mut NoDeferral,
+   560→   560→                        )
+   561→   561→                        .await
+   562→   562→                        .expect("step");
+   563→   563→                    (outcomes, collector.take())
+   564→   564→                });
+   565→   565→
+   566→   566→                let _req = ctrl.next_request().await;
+   567→   567→                ctrl.send_text("hi there");
+   568→   568→                ctrl.finish();
+   569→   569→
+   570→   570→                let (outcomes, events) = step.await.expect("join");
+   571→   571→                assert_eq!(outcomes.len(), 1);
+   572→   572→                assert_eq!(outcomes[0].0.as_str(), "t1");
+   573→   573→                assert!(matches!(outcomes[0].1, StepOutcome::Completed { .. }));
+   574→   574→                assert!(events.iter().any(|(t, e)| t.as_str() == "t1"
+   575→   575→                    && matches!(e, AgentEvent::UserInput { text } if text == "hello")));
+   576→   576→                assert!(events.iter().any(|(t, e)| t.as_str() == "t1"
+   577→   577→                    && matches!(e, AgentEvent::TextChunk { text } if text == "hi there")));
+   578→   578→                assert!(
+   579→   579→                    events
+   580→   580→                        .iter()
+   581→   581→                        .any(|(_, e)| matches!(e, AgentEvent::CompletionFinished { .. }))
+   582→   582→                );
+   583→   583→                // Nothing was scheduled for later.
+   584→   584→                assert!(loopback_rx.try_recv().is_err());
+   585→   585→            })
+   586→   586→            .await;
+   587→   587→    }
+   588→   588→
+   589→   589→    #[tokio::test(flavor = "current_thread")]
+   590→   590→    async fn step_mode_runs_multiple_threads_from_one_batch() {
+   591→   591→        let local = tokio::task::LocalSet::new();
+   592→   592→        local
+   593→   593→            .run_until(async {
+   594→   594→                let (model, mut ctrl) = model_source(None);
+   595→   595→                let (sender, _loopback_rx) = ChannelSender::new_pair();
+   596→   596→                let system = AgentSystemBuilder::new(
+   597→   597→                    InMemoryConversationStore::new(),
+   598→   598→                    InMemoryStateStore::new(),
+   599→   599→                    model,
+   600→   600→                    sender,
+   601→   601→                )
+   602→   602→                .build();
+   603→   603→
+   604→   604→                // One delivered batch interleaving two message groups.
+   605→   605→                let step = tokio::task::spawn_local(async move {
+   606→   606→                    let mut system = system;
+   607→   607→                    let collector = EventCollector::new();
+   608→   608→                    let outcomes = system
+   609→   609→                        .step(
+   610→   610→                            vec![
+   611→   611→                                user_text_input("t1", "hello from one"),
+   612→   612→                                user_text_input("t2", "hello from two"),
+   613→   613→                            ],
+   614→   614→                            &collector,
+   615→   615→                            &mut NoDeferral,
+   616→   616→                        )
+   617→   617→                        .await
+   618→   618→                        .expect("step");
+   619→   619→                    (outcomes, collector.take())
+   620→   620→                });
+   621→   621→
+   622→   622→                // The controller serves rounds in FIFO order (responding to one
+   623→   623→                // round at a time), while the system runs both threads' steps
+   624→   624→                // joined on the same task.
+   625→   625→                let _req1 = ctrl.next_request().await;
+   626→   626→                ctrl.send_text("one");
+   627→   627→                ctrl.finish();
+   628→   628→                let _req2 = ctrl.next_request().await;
+   629→   629→                ctrl.send_text("two");
+   630→   630→                ctrl.finish();
+   631→   631→
+   632→   632→                let (outcomes, events) = step.await.expect("join");
+   633→   633→                let mut ids: Vec<&str> = outcomes.iter().map(|(t, _)| t.as_str()).collect();
+   634→   634→                ids.sort_unstable();
+   635→   635→                assert_eq!(ids, ["t1", "t2"]);
+   636→   636→                assert!(
+   637→   637→                    outcomes
+   638→   638→                        .iter()
+   639→   639→                        .all(|(_, o)| matches!(o, StepOutcome::Completed { .. }))
+   640→   640→                );
+   641→   641→                assert!(events.iter().any(|(t, e)| t.as_str() == "t1"
+   642→   642→                    && matches!(e, AgentEvent::TextChunk { text } if text == "one")));
+   643→   643→                assert!(events.iter().any(|(t, e)| t.as_str() == "t2"
+   644→   644→                    && matches!(e, AgentEvent::TextChunk { text } if text == "two")));
+   645→   645→            })
+   646→   646→            .await;
+   647→   647→    }
+   648→   648→
+   649→   649→    /// A batch mixing an out-of-band input (an OAuth challenge, which never
+   650→   650→    /// enters history) with actionable user text: the challenge is surfaced as an
+   651→   651→    /// event, and only the text triggers a completion.
+   652→   652→    #[tokio::test(flavor = "current_thread")]
+   653→   653→    async fn step_mode_surfaces_oauth_and_completes_actionable_input() {
+   654→   654→        let local = tokio::task::LocalSet::new();
+   655→   655→        local
+   656→   656→        .run_until(async {
+   657→   657→            let (model, mut ctrl) = model_source(None);
+   658→   658→            let (sender, _loopback_rx) = ChannelSender::new_pair();
+   659→   659→            let system = AgentSystemBuilder::new(
+   660→   660→                InMemoryConversationStore::new(),
+   661→   661→                InMemoryStateStore::new(),
+   662→   662→                model,
+   663→   663→                sender,
+   664→   664→            )
+   665→   665→            .build();
+   666→   666→
+   667→   667→            let oauth = (
+   668→   668→                InputMessage {
+   669→   669→                    content: InputMessageContent::OAuth(OAuthRequired {
+   670→   670→                        content_type: "oauth_required".into(),
+   671→   671→                        id: "o1".into(),
+   672→   672→                        call_id: None,
+   673→   673→                        auth_url: "https://example.com/auth".into(),
+   674→   674→                    }),
+   675→   675→                    group_id: "t1".into(),
+   676→   676→                    metadata: None,
+   677→   677→                    synthetic: None,
+   678→   678→                    display_as: None,
+   679→   679→                    subscription: false,
+   680→   680→                },
+   681→   681→                uuid::Uuid::new_v4().to_string(),
+   682→   682→            );
+   683→   683→
+   684→   684→            let step = tokio::task::spawn_local(async move {
+   685→   685→                let mut system = system;
+   686→   686→                let collector = EventCollector::new();
+   687→   687→                let outcomes = system
+   688→   688→                    .step(
+   689→   689→                        vec![oauth, user_text_input("t1", "hello")],
+   690→   690→                        &collector,
+   691→   691→                        &mut NoDeferral,
+   692→   692→                    )
+   693→   693→                    .await
+   694→   694→                    .expect("step");
+   695→   695→                (outcomes, collector.take())
+   696→   696→            });
+   697→   697→
+   698→   698→            let _req = ctrl.next_request().await;
+   699→   699→            ctrl.send_text("hi there");
+   700→   700→            ctrl.finish();
+   701→   701→
+   702→   702→            let (outcomes, events) = step.await.expect("join");
+   703→   703→            assert_eq!(outcomes.len(), 1);
+   704→   704→            assert!(matches!(outcomes[0].1, StepOutcome::Completed { .. }));
+   705→   705→            assert!(events.iter().any(|(t, e)| t.as_str() == "t1"
+   706→   706→                && matches!(e, AgentEvent::OAuthRequired { auth_url } if auth_url == "https://example.com/auth")));
+   707→   707→            assert!(events.iter().any(|(t, e)| t.as_str() == "t1"
+   708→   708→                && matches!(e, AgentEvent::UserInput { text } if text == "hello")));
+   709→   709→        })
+   710→   710→        .await;
+   711→   711→    }
+   712→   712→}
+   713→   713→

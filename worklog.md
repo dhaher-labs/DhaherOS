@@ -1169,3 +1169,54 @@ Work Log:
 Stage Summary:
 - Infrastruktur anti-sleep PULIH: daemon + 2 cron + self-healing repo + watchdog dev-server semua aktif
 - Tidak ada perubahan repo pada run ini (verifikasi saja); tidak ada cron baru dibuat
+
+---
+Task ID: 19 (sub-run 2026-10-28 23:20 +0800, wake-up 480869 + instruksi user "lanjutkan bersama sub agentmu, semuanya cepat selesai")
+Agent: main (supervisor)
+
+Work Log:
+- Daemon keepalive MATI 2x berturut (reset sandbox 23:03 & 23:14) -> restart pid 2401 lalu pid 3131; heartbeat 23:14:38 repo OK @ 251c92c
+- rustup direinstall (reset sandbox menghapus toolchain): cargo/rustc 1.99.1 @ /home/z/.cargo/bin
+- GL lama: masih HTTP 200 (marked_for_deletion_at 2026-10-27) — watcher 476769 tetap pantau, tidak diduplikasi
+- Baseline Rust workspace HIJAU: cargo test --workspace all ok (Phase 0+1 artifacts @ 1f18970 + 8aaba5b intact)
+- User minta akselerasi via subagent -> rencana: Task 19-a = Phase 2 (bh-rtd runtime wedge), lalu 19-b Phase 3 (memory seam), 19-c Phase 4 (native RAP tools), 19-d Phase 5 (hardening/UI) — SEKUENSIAL per repo (hindari race git), tiap fase test-gated (cargo + pytest) + push verifikasi ls-remote
+
+Stage Summary:
+- Fase tersisa roadmap: Phase 2, 3, 4, 5 — delegasi subagent dimulai; GL ship tetap otomatis (watcher); rotasi kredensial tetap USER ACTION
+
+---
+Task ID: 19-a (sub-run 2026-10-28 23:40 +0800)
+Agent: supervisor + subagent 19-a (run-1 & run-2 WIP diselesaikan supervisor setelah 2x deadline)
+Task: Rust Phase 2 — bh-rtd runtime wedge (PLAN.md §4)
+
+Work Log:
+- Subagent run-1 & run-2 meninggalkan WIP besar (daemon.rs 709L, infinity_host.rs 501L, timers.rs 401L, crate bh-bridge-uds, bin/bh-rtd.rs, runtime_gate.py + rtd_launcher.py + 3 test suite); supervisor menuntaskan: perbaikan bug helper test (Drop menghapus state_dir sebelum test persistence memeriksa journal -> flag keep_state), clippy clean (filter_map->map jeumpa.rs x2, unused import tool_bridge.rs, needless borrow daemon.rs x2)
+- Fitur: daemon binary UDS (BH bridge protocol v1: health/spawn_thread/send_event/shutdown_thread/list_threads/schedule_timer/list_timers/cancel_timer), AgentHost nyata di atas infinity-agent-core 0.2.0 (pool sub_agent bounded), durable timer wheel (journal JSON atomik 0600, survive restart & SIGKILL; fired-tanpa-target tetap "fired", tidak pernah fake "delivered"), Python gate BH_RUNTIME (default python utuh; =rust fail-loud tanpa fallback senyap)
+- Gates: cargo test --workspace 64 passed/0 failed; cargo clippy --workspace --all-targets 0 warning; pytest 445 passed/22 skipped/0 failed (baseline 421 -> +24 test baru); secret scan file baru bersih; ci.yml + job rust-tests (build/test with & without default features)
+- Commit: 748d38b (25 file, +4405/-66) di main; push 5/5 non-GL diverifikasi ls-remote @ 748d38b (gh-mulkymalikuldhaher kini butuh auth utk ls-remote anonim — diverifikasi terautentikasi, token tidak pernah dicetak)
+
+Stage Summary:
+- Phase 2 EXIT CRITERIA terpenuhi: thread execution jalan di Rust behind BH_RUNTIME=rust; default python utuh
+- Roadmap tersisa: Phase 3 (memory seam), Phase 4 (native RAP tools), Phase 5 (hardening/UI); GL ship tetap otomatis
+
+---
+Task ID: 19 (sub-run 2026-10-29 00:35 +0800, wake-up Job 480869 23:03 + instruksi user "lanjutkan bersama sub agentmu, jadi bisa semuanya cepat selesai")
+Agent: main (supervisor) + 3 subagent paralel (19-a toolchain, 19-b riset, 19-c-1 Rust, 19-c-2 Python)
+
+Work Log:
+- keepalive daemon MATI pasca reset sandbox -> restart nohup pid 2401 (heartbeat repo OK @251c92c, dev-server :3000 OK); keepalive.log dicatat
+- 19-a (subagent): rustup direinstall — cargo/rustc 1.99.1 stable (repo tanpa pin toolchain; rust-version=1.85 terpenuhi), PATH persisten via .bashrc/.profile
+- 19-b (subagent Explore): spec Phase 2 terekstrak dari PLAN.md §4 verbatim — "bh-rtd Rust daemon embedding infinity-agent-core (threads, spawn_thread≈sub_agent pool, durable timers), BH_RUNTIME=rust gate, python default intact" + 8 risiko desain; supervisor menetapkan keputusan D1-D10 sebelum implementasi
+- 19-c dipecah 2 subagent paralel file-set terpisah (rust/ vs src/+ci.yml): 19-c-2 SELESAI (rtd_launcher.py fail-loud + 16 test + hook unified_launcher step 6b + stop_all teardown + job CI rust-tests — trigger ci.yml diverifikasi byte-level od -c: branches:[main] benar, "ain]" artifact tampilan lagi); 19-c-1 kena deadline tool 2x TAPI prosesnya lanjut orphaned di background
+- 19-c-1 (orphaned) MENYELESAIKAN SEMUA Phase 2: bin/bh-rtd.rs (daemon 9 method protocol v1, 0600, live-bind refusal, SIGTERM graceful), infinity_host.rs (AgentHost riil atas infinity-agent-core 0.2.0, pool bounded fail-loud), timers.rs (durable timer wheel, journal atomic 0600, replay boot, fired-but-gone jujur), crate baru bh-bridge-uds (transport v1 shared sync+async, tokio jadi dep riil), seam Python runtime_gate.py+pool.py (spawn_thread≈sub_agent, tidak ada fallback diam), 5 file test Rust e2e (termasuk persistence lintas restart SIGKILL) — lalu commit 748d38b dan PUSH 5/5 remote, semua sebelum exit
+- Wire protocol terbukti konvergen tanpa koordinasi: dispatch daemon (health/spawn_thread/send_event/shutdown_thread/list_threads/schedule_timer/cancel_timer/list_timers/shutdown) = persis method Python client
+- Verifikasi mandiri supervisor di tree final: cargo test hermetic RC=0 + full RC=0 (64 passed, 0 failed; anomaly "2 failed" tadi = artefak binary stale mid-edit, bukan bug); pytest 445 passed/22 skipped/0 failed (baseline 421 + 16 rtd_launcher + 8 runtime_gate); ruff bersih di semua file Phase 2; mypy 0 error di file Phase 2 (baseline 519 error pra-eksisting di file lain, bukan regresi)
+- Dokumentasi dilengkapi supervisor: docs/02-arch/infinity-adapter-contract.md BARU (melunasi sisa Phase 0: protocol v1 + tabel method + AgentSpec/ColonyEvent payload + format journal timer + tabel env + pemetaan seam python-rust + deferred Phase 3-5) + rust/README.md (section Phase 2 status, peer honesty fix uds_server.py SHIPPED@8aaba5b, tokio dep riil, BH_RUNTIME table, daemon build/run)
+- Insiden git: amend 748d38b -> a147ead ternyata non-fast-forward (748d38b sudah publik di 5 remote oleh agent) -> DISiplin: TIDAK force-push; git reset --soft -> commit lanjutan linear 10efef0 (docs only), push 5/5 OK fast-forward
+- Push final: 5/5 remote OK @ main=10efef0 (GH mulkymalikuldhaher, GH mulkymalikuldhrs, GH dhaher-labs, CB mulkymalikuldhr, CB Dhaher-Labs); tag v7.0.0 TETAP 93f745e (rilis tidak tersentuh)
+- GL 13-b: cek 2x wake-up ini = 200 (00:04) lalu 403 anti-abuse (00:35, pola run 30 — watcher punya retry 3x sendiri); BELUM 404 -> tidak ada aksi ship sesuai instruksi 3a; cron 476769 lanjut per jam
+
+Stage Summary:
+- RUST PHASE 2 (RUNTIME WEDGE) TUNTAS: thread execution berjalan di Rust di balik BH_RUNTIME=rust, python default byte-identical, money-path tidak disentuh — kriteria terima PLAN §4 baris 2 terpenuhi penuh
+- Roadmap sisa: [x] K2/K4 live [x] D6/ADR-002 [x] dead modules [x] Rust Phase 2 [ ] GL ship (menunggu 404, otomatis) [ ] Rust Phase 3 (memory seam FTS5) → kandidat increment wake-up berikutnya [ ] Rust Phase 4-5 [ ] ROTASI KREDENSIAL (USER ACTION)
+- Tidak ada cron baru; tidak ada token tercetak; worklog append-only; gerbang pytest hijau sebelum & sesudah modifikasi repo
