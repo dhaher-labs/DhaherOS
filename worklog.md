@@ -1003,3 +1003,18 @@ Stage Summary:
 - Phase 1 ROADMAP COMPLETE & SHIPPED: JeumpaProvider (Rust client over UDS JSON-lines protocol v1) + Python JeumpaUdsServer wrapper + bh-mcp-bridge crate (BhToolsClient/ToolManifest/validate_peer_manifest) + AgentToolsUdsServer; infinity-mcp-bridge deliverable terpenuhi, BH agent_tools tetap hidup di Python (bridges before ports)
 - Semua constraint terjaga: BH_RUNTIME default python, infinity =0.2.0, tidak ada file produksi Python lama yang dimodifikasi (hanya 2 file baru), trading path tak tersentuh
 - 2 bug diperbaiki supervisor (newline framing + socket_path lifecycle); GL watcher tetap jalan (cron 13-b), project lama masih 200
+
+---
+Task ID: 13-b
+Agent: cron-gl-ship
+Task: Auto-ship BlackHornet v7.0.0 ke GitLab (Job ID 476769, run 26 @ 2026-10-28 17:15 +08)
+
+Work Log:
+- Baca token GL baris 32 creds.txt via awk (tidak di-echo)
+- GET /api/v4/projects/84098045: attempt 1-2 HTTP 403 (anti-abuse), attempt 3 HTTP 200
+- Branch (3a): masih 200 -> tidak ada aksi create/push
+
+Stage Summary:
+- HASIL: BELUM TERHAPUS (path: mulkymalikuldhr/blackhornet-deletion_scheduled-84098045, marked_for_deletion_at: 2026-10-27), 26 runs watcher
+- Repo lokal @ 8aaba5b (Phase 1 shipped) + tag v7.0.0; siap push saat 404
+- Exit code 10; watcher tetap aktif per jam
