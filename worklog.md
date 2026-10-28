@@ -924,3 +924,61 @@ Work Log:
 Stage Summary:
 - Maintenance round 3 ALL GREEN; sistem berjalan: web UI aktif di :8765, cron 13-b run 24 tetap "belum terhapus" (GL project lama masih 200)
 - Tidak ada modifikasi kode; hanya pemulihan toolchain + verifikasi
+
+---
+Task ID: 13-b
+Agent: cron-gl-ship
+Task: Auto-ship BlackHornet v7.0.0 ke GitLab (Job ID 476769, run 25 @ 2026-10-28 16:15 +08)
+
+Work Log:
+- GET /api/v4/projects/84098045: attempt 1 HTTP 403, attempt 2 HTTP 200
+- Branch (3a): masih 200 -> tidak ada aksi create/push
+
+Stage Summary:
+- HASIL: BELUM TERHAPUS (deletion_scheduled-84098045, marked 2026-10-27), 25 runs watcher
+- Exit code 10
+---
+Task ID: 16-b
+Agent: subagent-ops-sweep
+Task: Python-side full verification sweep + web UI relaunch
+
+Work Log:
+- Repo sanity: HEAD addd9648bfe6849d83db18ff045148d1434f555e, tag v7.0.0; ANOMALI: tree TIDAK bersih — 11 entri pre-existing dari agent Rust (rust/* modified + bh-mcp-bridge, jeumpa/uds files, src/colony/jeumpa_uds_server.py untracked); sweep berjalan TANPA mengubah file repo (0 file dibuat/diubah oleh 16-b)
+- Step 1 pytest -q: 408 passed, 22 skipped, 0 failed (10.37s), 14 warnings (PytestReturnNotNoneWarning di scripts/test_colony_bridge.py) — sama dengan baseline task 15
+- Step 2 legacy selftests (unittest discover tests/selftests *_tests.py): Ran 657 tests in 5.877s — OK
+- Step 3 pytest -k "bridge or smoke": 15 passed, 5 skipped, 410 deselected (1.44s)
+- Step 4 Omega CLI: status -> OmegaEngine v5.0, Running: True, SCS 94.0% — PROCEED (0 projects scored, 0 council sessions); loop -> Loop #1 completed, 5 tasks planned, 3 executions, priority queue 0
+- Step 5 Web UI same-call: unified_launcher --port 8765 -> HTTP 200, <title>BlackHornet Graph Dashboard</title>, log tail: "UnifiedLauncher: started 12 components" = event_bus, graph_store, graph_tracker, memory_system, memory_adapter, api_bridge, web_server, dashboard, provider_hub, keeper_extension, amc_bridge, amc_tools (0 tools)
+- Step 6 colony lifecycle probe (introspect-first via inspect.signature): ColonyConfig pydantic(**data); ColonyScale = MICRO/SMALL/MEDIUM/LARGE; create_colony(config) ASYNC -> colony_id=167242854a37 status=ColonyStatus.ACTIVE; get_colony(colony_id) SYNC -> name=ops-probe-16b status=ACTIVE; scale_colony(colony_id, scale) ASYNC MEDIUM -> ACTIVE; compute_all_health() ASYNC -> 1 key; list_colonies() SYNC -> 1 entri ('ops-probe-16b','active'); delete_colony(colony_id) ASYNC -> True; list setelah delete -> 0. Semua lewat helper inspect.isawaitable — signature persis seperti yang diharapkan, tidak ada adaptasi diperlukan
+- Step 7 verify_remotes.sh: 5/5 OK — GH mulkymalikuldhaher, GH mulkymalikuldhrs, GH dhaher-labs (org), CB mulkymalikuldhr, CB Dhaher-Labs (org); semua main=addd9648bfe6849d83db18ff045148d1434f555e tag(v7.0.0)=93f745edd2d9883f9a2e54f4feaddcb15b63289c; TOTAL: 5/5 remote OK, 0 fail
+- Step 8 persistence check (bash call baru): curl -> HTTP 000 (exit 7 connection refused) — mengonfirmasi trait sandbox: background process mati antar tool-call; bukan bug produk
+- ANOMALI lingkungan: 2 file baru muncul di repo MID-SWEEP (src/agent_tools/uds_server.py, tests/test_jeumpa_uds_server.py; git status 11 -> 13 entri) — bukan buatan agent ini; ada agent lain (UDS/jeumpa) aktif paralel di workspace yang sama
+
+Stage Summary:
+- 8/8 step PASS: pytest 408P/22S/0F, selftests 657 OK, bridge/smoke 15P/5S, SCS 94.0% PROCEED + loop 5/3, UI HTTP 200 + 12 komponen, colony lifecycle end-to-end OK (ACTIVE -> scale -> health -> delete), remote 5/5 @ addd9648 / tag 93f745e, persistence HTTP 000 = sandbox trait
+- NOL modifikasi kode oleh agent 16-b; hanya append worklog + file sementara /tmp/bh_launcher_16b.log, /tmp/bh_ui_16b.html
+- Watch: tree repo sedang dimodifikasi agent Rust paralel (rust/* + jeumpa/uds); baseline 408 test bisa bergeser pada sweep berikutnya
+
+---
+Task ID: 16
+Agent: main (+subagents 16-a, 16-b)
+Task: "semuanya hingga semua beres bersama sub agents" — Rust Phase 1 completion + full sweep + ship @ 2026-10-28 16:15-17:00 +08
+
+Work Log:
+- Cron 13-b run 25: GET 84098045 -> 200 (1x403 retry), BELUM TERHAPUS, exit 10
+- Dispatch 2 subagents paralel: 16-a (Rust Phase 1 dev, general-purpose) + 16-b (ops sweep, general-purpose)
+- 16-b SELESAI: 8/8 PASS (pytest 408/22, selftests 657 OK, bridge 15/5, SCS 94.0% PROCEED, UI boot 12 komponen HTTP 200, colony lifecycle e2e OK, 5/5 remote @ addd964); worklog di-append oleh 16-b
+- 16-a TIMEOUT (context deadline exceeded) sebelum lapor, tapi kerja terlanjur di disk bersama kerja Phase 1 window sebelumnya (semuanya belum di-commit)
+- Main ambil alih penyelesaian 16-a: cargo hilang lagi (reset sandbox) -> reinstall 1.99.1
+- cargo test: 41 passed / 0 failed (bh-rtd 8 -> workspace 41: jeumpa.rs 424 ln, uds.rs 209, bh-mcp-bridge catalog+tool_bridge, agent_wiring.rs 348 ln end-to-end offline Infinity agent + BH brain + tools)
+- pytest hang terdeteksi: test_malformed_json_line_answers_null_id_and_connection_survives menulis request kedua TANPA "\n" -> server readline() blocking selamanya; FIX 1 baris di tests/test_jeumpa_uds_server.py (tambah "\n") -> 22 UDS tests pass
+- pytest penuh pasca-fix: 430 passed / 22 skipped / 0 failed (naik dari 408, +22 UDS tests)
+- Doc hygiene: 3 komentar Rust "planned, not yet written" diperbarui (Python peers sudah shipped)
+- COMMIT 8aaba5b "feat(rust): Phase 1 — JeumpaProvider + bh-mcp-bridge over BH bridge protocol v1" (20 files: 9 rust baru/modif, 2 Python peers, 2 test file Python, README/Cargo)
+- push_all.sh: 5/5 remote addd964..8aaba5b OK; verify_remotes.sh: 5/5 OK main=8aaba5b tag peeled=93f745e
+
+Stage Summary:
+- RUST PHASE 1 DONE & SHIPPED: kriteria exit PLAN.md ("An Infinity agent with 100% BH brain + tools") terpenuhi offline via bh-mcp-bridge/tests/agent_wiring.rs; JeumpaProvider = infinity ModelProvider; Python tetap default runtime (BH_RUNTIME=python), money-path trading tidak disentuh
+- Python peers: jeumpa_uds_server.py (338 ln) + agent_tools/uds_server.py (325 ln), protokol v1, socket 0600, fail-loud
+- 5/5 remote non-GL @ 8aaba5b; tag v7.0.0 tetap di 93f745e (release commit); GL watcher tetap per jam (run 25: masih 200)
+- Sisa roadmap: Phase 2 (bh-rtd wedge runtime), Phase 3 (memory seam), Phase 4 (RAP native tools), Phase 5 (hardening & UI)
