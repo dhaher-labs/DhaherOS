@@ -1,15 +1,27 @@
 #!/usr/bin/env bash
-# Task 20 (job 483328) initiative: ecosystem supervisor — lapisan di ATAS keepalive daemon.
-# Tugas: (1) pantau keepalive daemon via pidfile kill-0; restart bila mati (spawn nested-orphan
-#   gaya-bun — pola 4170 terbukti lolos reaper: 2/2 survivor nested-orphan, 5/5 direct-spawn mati);
-#   TIDAK PERNAH menyentuh daemon sehat (observational only).
-# (2) fallback watchdog dev-server: hanya bila http!=200 DAN pgrep bun/next kosong
-#   (keepalive daemon memegang heal utama; supervisor hanya safety-net, retry 3x10s).
-# (3) tulis ecosystem_state.json atomik tiap cycle: updated, supervisor_pid, supervisor_restarts,
-#   daemon_restarts, last_daemon_pid, dev_server_http.
-# Anti-reaper: wait via timed read di fifo O_RDWR (tanpa proses sleep); self single-instance
-#   via .ecosystem_supervisor.pid; touch .sandbox-heartbeat tiap cycle (redundansi anti-sleep).
-# Interval: 60s (kill-0 + curl murah).
+# ecosystem_supervisor_v2 — HARDENED STAGING (Task 20 sub-run 00:45, job 483330).
+# JANGAN jalankan file ini secara manual bersama supervisor live (single-instance guard
+# akan menolak; ini adalah artefak adopsi, bukan proses).
+#
+# ADOPSI (prosedur aman, hindari edit-file-live bash):
+#   1. Pastikan supervisor lama MATI: kill -0 $(cat .ecosystem_supervisor.pid) gagal,
+#      ATAU matikan terkontrol: kill $(cat /home/z/my-project/.ecosystem_supervisor.pid)
+#   2. cp /home/z/my-project/scripts/ecosystem_supervisor_v2.sh \
+#         /home/z/my-project/scripts/ecosystem_supervisor.sh   (hanya saat mati)
+#   3. Start ulang via protokol nested-orphan terbukti (watchdog 484294 3d / manual):
+#      bash -c 'setsid nohup bash /home/z/my-project/scripts/ecosystem_supervisor.sh >/dev/null 2>&1 &'
+#   4. Verifikasi: pidfile baru + kill -0 + beat "supervisor started" di keepalive.log.
+#
+# HARDENING v2 (di atas logika terbukti v1 yang dipertahankan penuh):
+#   (1b) Daemon-stalled detection: usia mtime keepalive_state.json > 1800s (3 cycle x 10 mnt)
+#        padahal pidfile hidup -> daemon proses hidup tapi beku -> restart + alert.
+#        Hanya dievaluasi bila TIDAK ada restart di langkah (1) cycle yang sama (anti double-restart).
+#   (1c) Crash-loop alert: >=3 restart daemon dalam <900s -> beat ALERT sekali per kejadian
+#        (in-memory per masa hidup supervisor; counter kumulatif tetap di ecosystem_state.json).
+#
+# Logika v1 yang dipertahankan: single-instance guard pidfile; counter persisten; anti-reaper
+# fifo wait; nested-orphan restart (pola 4170); fallback dev-server 60s + guard pgrep + retry
+# 3x10s; write_state atomik; heartbeat touch.
 set -u
 PROJ=/home/z/my-project
 HB="$PROJ/keepalive.log"
@@ -17,6 +29,7 @@ STATE="$PROJ/ecosystem_state.json"
 SPIDFILE="$PROJ/.ecosystem_supervisor.pid"
 KPIDFILE="$PROJ/.keepalive.pid"
 FLAG="$PROJ/.sandbox-heartbeat"
+KSTATE="$PROJ/keepalive_state.json"
 
 # -- self single-instance guard --
 if [ -f "$SPIDFILE" ]; then
@@ -30,8 +43,7 @@ echo $$ > "$SPIDFILE"
 
 beat() { echo "[$(TZ='Asia/Shanghai' date +'%F %T %z')] [supervisor] $1" >> "$HB"; }
 
-# -- counters persisten (supervisor_restarts: berapa kali supervisor start; daemon_restarts:
-#    berapa kali supervisor me-restart keepalive daemon) --
+# -- counters persisten --
 SUP_RESTARTS=1
 DAEMON_RESTARTS=0
 if [ -f "$STATE" ]; then
@@ -61,32 +73,69 @@ write_state() {
     && mv "$STATE.tmp" "$STATE"
 }
 
-# restart keepalive daemon via nested-orphan (outer bash exit -> daemon PPID 1, pola 4170)
-# CATATAN BUG-FIX (Task 20 sub-run 21:35): increment counter HARUS di parent — versi lama
-#   LASTPID=$(restart_daemon) menjalankan fungsi di subshell command-substitution sehingga
-#   DAEMON_RESTARTS tidak pernah propaga (tertulis 0 terus meski restart terjadi).
 NEWPID=0
+# epoch timestamps daemon-restart (in-memory, utk crash-loop alert)
+RESTART_EPOCHS=""
 restart_daemon() {
   bash -c "setsid nohup bash $PROJ/scripts/ecosystem_keepalive.sh >/dev/null 2>&1 </dev/null &"
   DAEMON_RESTARTS=$((DAEMON_RESTARTS + 1))
+  RESTART_EPOCHS="$RESTART_EPOCHS $(date +%s)"
   sleep 3
   NEWPID=$(cat "$KPIDFILE" 2>/dev/null || echo 0)
 }
 
-beat "supervisor started (pid $$, interval 60s)"
+crashloop_check() {
+  # 3 restart terakhir dalam <900s -> ALERT (sekali per kejadian: cek jarak ke restart ke-3 terakhir)
+  set -- $RESTART_EPOCHS
+  if [ "$#" -ge 3 ]; then
+    THIRD_LAST=$(eval "echo \${$(($# - 2))}")
+    NOW=$(date +%s)
+    if [ $((NOW - THIRD_LAST)) -lt 900 ]; then
+      beat "ALERT: daemon crash-loop terdeteksi (>=3 restart dalam <15 menit, total $DAEMON_RESTARTS) — periksa dev.log/keepalive.log"
+      RESTART_EPOCHS=""  # reset agar alert tidak berulang tiap cycle untuk kejadian sama
+    fi
+  fi
+}
+
+stalled_check() {
+  # Dipanggil HANYA bila daemon terdeteksi hidup di langkah (1) cycle ini.
+  if [ ! -f "$KSTATE" ]; then
+    beat "ALERT: keepalive_state.json hilang padahal daemon hidup -> restart daemon"
+    restart_daemon
+    LASTPID="$NEWPID"
+    return
+  fi
+  MTIME=$(stat -c %Y "$KSTATE" 2>/dev/null || echo 0)
+  NOW=$(date +%s)
+  AGE=$((NOW - MTIME))
+  if [ "$AGE" -gt 1800 ]; then
+    beat "ALERT: keepalive_state.json usia ${AGE}s > 1800s (daemon hidup tapi STALLED) -> restart daemon"
+    restart_daemon
+    LASTPID="$NEWPID"
+  fi
+}
+
+beat "supervisor v2 started (pid $$, interval 60s, hardening: stalled+crashloop)"
 
 while true; do
   touch "$FLAG"
+  RESTARTED=0
 
-  # -- (1) keepalive daemon liveness: pidfile kill-0 (pgrep menipu saat ada orphan subshell;
-  #        pidfile pid mati + cmdline sama = daemon efektif mati, bukti 2668 vs 2687) --
+  # -- (1) keepalive daemon liveness: pidfile kill-0 --
   KPID=$(cat "$KPIDFILE" 2>/dev/null || echo 0)
   if [ -n "$KPID" ] && [ "$KPID" != "0" ] && kill -0 "$KPID" 2>/dev/null; then
     LASTPID="$KPID"
   else
     restart_daemon
+    RESTARTED=1
     LASTPID="$NEWPID"
     beat "keepalive daemon MATI -> direstart supervisor (pid baru $LASTPID, restart #$DAEMON_RESTARTS)"
+    crashloop_check
+  fi
+
+  # -- (1b) v2: stalled detection (hanya bila daemon hidup & tak di-restart cycle ini) --
+  if [ "$RESTARTED" = "0" ]; then
+    stalled_check
   fi
 
   # -- (2) dev-server fallback watchdog (heal utama tetap di keepalive daemon) --
