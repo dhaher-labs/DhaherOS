@@ -1335,3 +1335,15 @@ Task: Tema (a) hardening supervisor keepalive — 3 perbaikan berbasis bukti ins
 - GATES: pytest TIDAK diwajibkan (repo tak diubah; baseline riil terakhir 486/28 @ 836a406 Task 19 20:47 — catatan: baseline 468/22 di payload cron ini STALE, benar 486/28); bash -n OK; tanpa push (tanpa perubahan repo); tanpa token di output (GH2 di skrip dibaca var, tidak di-echo)
 - SISA PENDING: (1) mypy slice 8b4: integration.py 25 error (penutup keluarga Logger 142); (2) runtime-hardening: guard hermes_constants plugins:110; (3) GL 13-b watcher; (4) USER ACTION: /start bot, rotasi token, visibility gh-mulkymalikuldhaher; (5) tema (c) docs ops + tema (d) roadmap; (6) Phase 5 hook
 - Safety: tanpa echo token; tanpa cron baru; tanpa force-push; worklog append-only
+
+---
+Task ID: 19 sub-run 20:56 (2026-10-29 +0800, cron 480869 wake-up; payload 20:54)
+Agent: wake-up-480869
+Task: Rutin keep-alive + SATU increment test-gated: mypy slice 8b4 — integration.py 25 error; KELUARGA LOGGER KWARGS 142 TUNTAS
+- KEEPALIVE: daemon hidup (pid sesuai state 2668; state json fresh 20:52:42 <30 menit — mekanisme baru Task 20 bekerja); GL-watcher 476769 TIDAK diduplikasi (13-b 20:17 masih 200; jadwal ~21:15)
+- INCREMENT (repo /home/z/blackhornet): 16 call-site terakhir di integration.py konversi structlog-style kwargs -> %-interpolation lazy: engine_initialised 2-kwarg, health_stop_failed_during_shutdown, llm_scan_integrated 2-kwarg, data_scan_integrated, full_scan_complete 4-kwarg, test_provider_unknown, test_provider_complete 2-kwarg, manual_health_check_complete, router_sync_no_file, router_synced_from_file, router_sync_failed, router_sync_unexpected, state_loaded, state_load_failed, state_saved, state_save_failed; str(exc) -> exc lazy konsisten
+- MILESTONE: keluarga [call-arg] Logger kwargs 142 error (9 file auto_discovery) LENGKAP dibersihkan dalam 5 slice (8a: cli+fallback 10; 8b1: config_manager+cost_tracker 28; 8b2: router+data_scanner 36; 8b3a: health+llm_scanner 43; 8b4: integration 25) — semua crash laten TypeError stdlib-logger tereliminasi, pola %-interpolation mapan repo diterapkan konsisten
+- GATE: mypy verbatim 369 -> 344 (-25 PERSIS; kumulatif 583 -> 344; 79 file); ruff 0.17.3 (pin CI exact) All checks passed; pytest 486 passed / 28 skipped IDENTIK (7.99s); secret-scan diff CLEAN; 1 file, +25/-25
+- COMMIT+PUSH: c19d38b linear di atas 836a406 (tanpa force-push); push_all_verify.sh -> 5/5 push rc=0; ls-remote publik 4/4 OK @ c19d38b; gh-mulkymalikuldhaher ls-remote AUTHENTICATED @ c19d38b (private by-design); tag v7.0.0 = 3bac660 utuh
+- SISA PENDING (mypy 344): sisa dominan attr-defined/assignment/call-arg non-Logger di luar auto_discovery — inventarisasi ulang di slice 9 utk pilih keluarga berikutnya; (2) runtime-hardening: guard hermes_constants plugins:110; (3) GL 13-b watcher; (4) USER ACTION: /start bot, rotasi token, visibility gh-mulkymalikuldhaher; (5) tema (c) docs ops; (6) Phase 5 hook
+- Safety: tanpa echo token (T3 var, unset); tanpa cron baru; tanpa force-push; pytest gate lulus sebelum commit; worklog append-only
