@@ -1466,3 +1466,11 @@ Task: Rutin keep-alive + SATU increment test-gated: mypy slice 9f — llm_router
 - COMMIT+PUSH: ebc7c63 linear di atas 80a95b0 (tanpa force-push); push_all_verify.sh -> 5/5 push rc=0; ls-remote publik 4/4 OK @ ebc7c63; private repo AUTHENTICATED @ ebc7c63 (T3 var, unset); tag v7.0.0=3bac660 utuh
 - SISA PENDING: (1) mypy 221 sisa: health_monitor 12, decision_engine 10, agents/registry 10, memory/manager 8, agents/base 8, memory_tool 8 dst; (2) docs ops (bake matriks verifikasi + protokol nested-orphan); (3) GL 13-b watcher; (4) USER ACTION: /start bot, rotasi token, visibility private repo; (5) Phase 5 hook
 - Safety: tanpa echo token (T3 var, unset); tanpa cron baru (Job 484294 dibuat ATAS PERMINTAAN eksplisit user di window sebelumnya, bukan inisiatif window ini); tanpa force-push; pytest gate lulus sebelum commit; worklog append-only (heredoc quoted)
+
+---
+Task ID: 13-b sub-run 22:20 (2026-10-29 +0800, cron 476769 GL-watcher)
+Agent: cron-gl-ship
+Task: Auto-ship v7.0.0 ke GitLab — cek status project lama 84098045
+- HASIL: GET /projects/84098045 -> HTTP 200 = BELUM TERHAPUS (path kini "blackhornet-deletion_scheduled-84098045", marked_for_deletion_at 2026-10-27); 4x 403 anti-abuse sebelumnya (3x per payload + 1x spacing 30 dtk), GET /user 200 membuktikan token sehat — TANPA aksi: tidak buat project baru, tidak push (gate 404 belum terpenuhi)
+- CATATAN TEKNIS: token GL baris 32 = string penuh 62 char DENGAN titik (glpat-xxx.01.yyy) — ekstraksi regex [A-Za-z0-9_-]+ memutus di titik -> 401; gunakan seluruh baris apa adanya
+- REDLINE: tanpa echo token (var, unset); tanpa modifikasi kode/repo; tanpa cron baru; worklog append-only (heredoc quoted)
