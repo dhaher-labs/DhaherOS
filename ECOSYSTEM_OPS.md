@@ -1,17 +1,18 @@
 # ECOSYSTEM_OPS.md — Playbook Operasional Ecosystem BlackHornet
 
-> Dibake oleh Task 20 sub-run 2026-10-29 22:45 +0800 (Job 483330).
-> Sumber kebenaran: bukti kill-test, insiden hang 20:34, dan verifikasi lintas session.
+> Dibake oleh Task 20 sub-run 2026-10-29 22:45 +0800 (Job 483330); di-refresh Task 20 sub-run 2026-10-30 12:24 +0800 (Job 483330) pasca-insiden rollback 06:00 & adopsi supervisor v2.
+> Sumber kebenaran: bukti kill-test, insiden hang 20:34, insiden rollback 06:00, 2x verifikasi crash-recovery (23:46 & 09:47), dan verifikasi lintas session.
 > Nilai PID bersifat volatil (snapshot saat dokumen dibake); protokol dan jalur file adalah kontrak stabil.
+> CATATAN ZONA WAKTU: output `ls`/`stat` sandbox dalam UTC, sedangkan log/state memakai +0800 (= UTC+8); contoh `04:25` UTC = `12:25` +0800 — jangan salah baca mtime basi; bandingkan selalu dengan `date +%s` epoch.
 
 ## 1. Peta Komponen
 
 | Komponen | Skrip | Peran | Interval |
 |---|---|---|---|
-| **Supervisor** | `/home/z/my-project/scripts/ecosystem_supervisor.sh` | Lapisan atas: pantau keepalive daemon via pidfile+kill-0, restart bila mati; fallback dev-server (hanya bila http!=200 DAN pgrep bun/next kosong); tulis `ecosystem_state.json` atomik tiap cycle | 60s |
+| **Supervisor** | `/home/z/my-project/scripts/ecosystem_supervisor.sh` (BERISI logika v2-hardened sejak adopsi 05:45 via `cp` v2→v1; cmdline proses menampilkan path v1 — bukan berarti logika lama; `ecosystem_supervisor_v2.sh` = staging identik) | Lapisan atas: pantau keepalive daemon via pidfile+kill-0, restart bila mati; **v2 hardening: deteksi stalled-state (keepalive_state.json usia >1800s padahal daemon hidup → restart daemon) + guard crashloop**; fallback dev-server (hanya bila http!=200 DAN pgrep bun/next kosong; retry 3x10s — terverifikasi 48 dtk kill→recovery 2x); tulis `ecosystem_state.json` atomik + `touch .sandbox-heartbeat` tiap cycle | 60s |
 | **Keepalive daemon** | `/home/z/my-project/scripts/ecosystem_keepalive.sh` | Heartbeat log, heal dev-server utama (retry 3x10s, cold start Next.js terukur 24s), snapshot `keepalive_state.json` | 10 menit |
 | **Cron 480869** | wake-up agent | Keep-alive + SATU increment kecil test-gated per window | 10 menit |
-| **Cron 483330** | initiative agent | SATU item mandat (hardening/verifikasi/docs/roadmap) | 2 jam (menit-45) |
+| **Cron 483330** | initiative agent | SATU item mandat (hardening/verifikasi/docs/roadmap) | ≈2 jam (waktu tembak bervariasi) |
 | **Cron 476769** | GL-watcher | Cek repo GitLab lama 84098045; 404 → auto-ship v7.0.0 | per jam |
 | **Cron 484294** | health watchdog | Read-only cek 3 sinyal (supervisor, daemon, dev 200); restart supervisor bila mati (3d) | 5 menit |
 
@@ -40,12 +41,12 @@ bash -c 'setsid nohup bash /home/z/my-project/scripts/<daemon>.sh >/dev/null 2>&
 
 Urutan gerbang repo `/home/z/blackhornet` (semua harus hijau, tanpa kecuali):
 
-1. `mypy src/` — delta error harus PERSIS seperti dilaporkan (baseline berjalan: 583 → 181, −69%).
-2. `ruff check src/ --select E,F,W --ignore E501` — All checks passed (parameter CI-exact; ruff tanpa parameter = 4743 noise).
-3. `python -m pytest tests/ -q` — 486 passed / 28 skipped IDENTIK (~8s).
+1. `mypy src/` — delta error harus PERSIS seperti dilaporkan (baseline berjalan: 583 → **1**, −99.8% @ HEAD 154dc5c; sisa 1 = base_agent [attr-defined get] jalur spawn_subagent — butuh redesign, BUKAN kandidat patch small-step).
+2. `ruff check src/ --select E,F,W --ignore E501` — All checks passed (parameter CI-exact, ruff==0.17.3; ruff tanpa parameter = 4743 noise).
+3. `python -m pytest tests/ -q` — **533 passed / 28 skipped** IDENTIK (~8s; naik dari 486 setelah slice 10z-11c).
 4. Secret-scan `git diff` — 0 hit (pola: glpat/ghp_/sk-/api_key/password/token=).
 5. `bash /home/z/my-project/scripts/push_all_verify.sh` — push 5/5 rc=0 + ls-remote publik 4/4 (repo privat `gh-mulkymalikuldhaher` memang `remote=none` saat ls-remote anonim — bukan kegagalan).
-6. ls-remote AUTHENTICATED repo privat (token T3, creds baris 20) @ commit HEAD + tag `v7.0.0=3bac660` utuh.
+6. ls-remote AUTHENTICATED repo privat (token T3, creds baris 20) @ commit HEAD + tag `v7.0.0` utuh (objek tag anotasi = 3bac660; peeled commit = 93f745edd2d9 — `rev-parse 'v7.0.0^{commit}'`; dua angka ini BEDA dan keduanya normal).
 
 **Gotcha token GitLab:** token di creds baris 32 = string penuh 62 karakter dengan titik (`glpat-xxx.01.yyy`); regex `glpat-[A-Za-z0-9_-]+` memotong di titik → 401. Selalu pakai `awk 'NR==32'` utuh. HTTP 403 pada /projects = anti-abuse (token sehat terbukti via GET /user 200) → retry berjarak 30s; 403 ≠ 404, gate GL-watcher hanya terpenuhi oleh 404.
 
@@ -54,10 +55,11 @@ Urutan gerbang repo `/home/z/blackhornet` (semua harus hijau, tanpa kecuali):
 | Gejala | Diagnosa | Aksi |
 |---|---|---|
 | Daemon mati, supervisor hidup | `kill -0 $(cat .keepalive.pid)` gagal | **Jangan berbuat apa-apa** — supervisor heal < 60s (nested-orphan). Cek ulang cycle berikutnya. |
-| Dev down, supervisor hidup | curl localhost:3000 != 200 | Tunggu 1 cycle (keepalive daemon heal utama 3x10s; supervisor fallback). |
+| Dev down, supervisor hidup | curl localhost:3000 != 200 | Tunggu 1 cycle (keepalive daemon heal utama 3x10s; supervisor fallback 60s + retry 3x10s). **Terverifikasi 2x end-to-end: 23:46 (10-29) dan 09:47 (10-30) — kill next-server → recovery 46-50 dtk, attempt 1/3 langsung sukses.** |
 | **Supervisor mati** | pidfile+kill-0 gagal DAN pgrep kosong | `bash -c 'setsid nohup bash /home/z/my-project/scripts/ecosystem_supervisor.sh >/dev/null 2>&1 &'`; tunggu 5s; verifikasi pidfile+kill-0; catat 1 baris ke keepalive.log. |
 | Daemon duplikat jalan | 2 pgrep cocok | Jangan bunuh manual — guard pidfile menolak duplikat saat start berikutnya; verifikasi pemilik pidfile masih hidup. |
 | State json basi (>15–30 mnt) | `updated` lama | Perlakukan sesuai usia + pgrep: supervisor mati → jalankan baris 3d di atas. |
+| **Repo /home/z/blackhornet hilang** (terbukti insiden rollback 06:00) | `git -C /home/z/blackhornet rev-parse main` gagal | Re-clone dari GitHub: token GH baris 14 creds.txt (tidak di-echo), `git clone https://x-access-token:$GH2@github.com/mulkymalikuldhrs/blackhornet.git /home/z/blackhornet` lalu `git remote remove origin`; verifikasi HEAD main + tag v7.0.0; tooling (mypy/ruff) ikut hilang saat rollback — reinstall sebelum gate: mypy 2.4.1, ruff==0.17.3 (CI-exact). |
 
 ## 6. Garis Merah (berlaku semua job)
 
