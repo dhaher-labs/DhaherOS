@@ -1918,3 +1918,21 @@ Task: Rutin keep-alive + SATU increment test-gated: mypy slice 9g — health_mon
 - SISA PENDING: GL 13-b watcher (476769); mypy base_agent redesign; host bootstrap wire; backpressure heartbeat — kini tercatat resmi di ROADMAP.md backlog.
 - Safety: tanpa echo token; tanpa force-push; tanpa sentuh tag; GL tidak disentuh; cron tidak ditambah.
 --- / Task ID: 13-b / Agent: cron-gl-ship / 2026-10-30 06:16:44 +0000 / GET projects/84098045 -> 200 (attempt 2; attempt 1 = 403 anti-abuse) / repo lama BELUM TERHAPUS, path mulkymalikuldhr/blackhornet-deletion_scheduled-84098045, marked_for_deletion_at 2026-10-27 / gate ship tidak terpenuhi, TANPA aksi / tanpa echo token, tanpa push, tanpa sentuh tag / done
+
+## 2026-10-30 08:45 UTC — Task ID: 23 (a) — INCIDENT: /home/z/blackhornet hilang + ecosystem mati; recovery penuh
+- DETEKSI: saat tugas perencanaan user (14:45-15:45 +0800 window), cd /home/z/blackhornet = No such file or directory; state json stale (terakhir 14:44:25 +0800); pgrep supervisor & keepalive KOSONG; dev 200 (my-project utuh).
+- DAMPAK: repo lokal hilang; supervisor 1335 DEAD; daemon 1348 DEAD. Tidak ada bukti penyebab — TIDAK mengarang postmortem.
+- ASSET AMAN: 5 remote (3 GH + 2 CB) @ main=66f279a, tag v7.0.0=93f745e (push+verify 12:45); my-project intak (creds, worklog, scripts, ECOSYSTEM_OPS.md, state files).
+- RECOVERY: (1) pre-check ls-remote GH = 66f279a/93f745e OK; (2) clone ulang dari GH mulkymalikuldhrs/blackhornet -> /home/z/blackhornet, origin dihapus; verifikasi main=66f279a, tag v7.0.0^{commit}=93f745e, worktree bersih; (3) restart supervisor protokol nested-orphan -> PID 1602 ALIVE (pidfile .ecosystem_supervisor.pid); (4) supervisor spawn daemon keepalive PID 1614; (5) dev server 200.
+- KEEPALIVE LOG: satu baris insiden dicatat.
+- SISA: pemantauan beat berikutnya (state json harus terupdate cycle 10-mnt); penyebab hilangnya folder tidak diketahui — guardian harian akan verifikasi keberadaan repo (Task 22 protocol perlu tambah cek keberadaan folder lokal).
+- Safety: tanpa echo token; tanpa force-push; tanpa sentuh tag; clone bersih dari remote terverifikasi.
+
+## 2026-10-30 08:49 UTC — Task ID: 24 — REPLAN BlackHornet -> Institution Platform (ATLAS_PLAN.md) + recovery insiden diserap
+- PERMINTAAN OPERATOR: baca utuh sesi visi ChatGPT share 6ae456bc (28 Okt 2026, 138.6 ribu karakter, selesai dibaca sampai akhir) dan rencanakan ulang BlackHornet sesuai visi: harness/institution platform, federasi runtime, Rust-first core, 3 skala OS, fase 0-8.
+- INSIDEN DIJUMPAI SAAT PROSES: /home/z/blackhornet HILANG + supervisor & keepalive mati -> di-recovery dulu (Task ID: 23(a): clone ulang dari GH @ 66f279a, supervisor 1602, daemon 1614, dev 200).
+- GROUNDING FAKTUAL: repo pulih berisi rust/crates (bh-rtd, bh-mcp-bridge, bh-bridge-uds), PLAN.md strangler-fig (BH_RUNTIME=python|rust, money-path excluded Phase 5+), docs/00-17; pytest 533/28 hijau.
+- OUTPUT: docs/10-roadmap/ATLAS_PLAN.md (rencana ulang v1.0): 10 keputusan terkunci (D1-D10), pemetaan 12 domain vs aset sekarang, 6 subsistem Rust (extend rust/crates, bukan rewrite), kontrak inti (task lifecycle/agent/tool/memory), data model 19 entitas, roadmap fase B0-B8 dengan gates, acceptance criteria global, risiko + 5 aturan anti-arsip, keputusan terbuka. ROADMAP.md diberi pointer.
+- URUTAN: 'semuanya beres' dulu (GL ship + ops stabil) -> B0 baru dimulai; B0 (dokumen/kontrak) boleh paralel.
+- GATE: pytest 533 passed/28 skipped; commit 6b2f5c3fbe8b; push 5 remote (3 GH + 2 CB) 5/5 PUSHED+VERIFIED via ls-remote; GL sengaja dilewati (repo lama menunggu penghapusan, ship = Job 476769).
+- Safety: tanpa echo token; tanpa force-push; tanpa sentuh tag.
