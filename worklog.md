@@ -1984,3 +1984,4 @@ Task: Rutin keep-alive + SATU increment test-gated: mypy slice 9g — health_mon
 - EKOSETSEM LIVE TAK Tersentuh: pgrep sup_sandbox/stub = kosong pasca-test; supervisor 1272 ✓ daemon 1285 ✓ dev 200 ✓ state 12:50 refresh normal; tanpa beat asing di keepalive.log live.
 - GATES: n/a pytest (0 file /home/z/blackhornet tersentuh — infra my-project murni); tanpa push; GL terakhir 12:16 masih 200 (ship = Job 476769).
 - SAFETY: tanpa echo token; tanpa cron baru; tanpa force-push; tanpa sentuh tag; worklog append-only (heredoc quoted).
+--- / Task ID: 13-b / Agent: cron-gl-ship / 2026-10-31 13:16:09 +0800 / GET projects/84098045 -> 200 attempt 1 (tanpa 403) / repo lama BELUM TERHAPUS, path mulkymalikuldhr/blackhornet-deletion_scheduled-84098045, marked_for_deletion_at 2026-10-27 / gate ship tidak terpenuhi -> TANPA aksi ship, tanpa POST project baru, tanpa push / tanpa echo token, tanpa sentuh tag / done
