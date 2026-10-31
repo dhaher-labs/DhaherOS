@@ -31,12 +31,22 @@ KPIDFILE="$PROJ/.keepalive.pid"
 FLAG="$PROJ/.sandbox-heartbeat"
 KSTATE="$PROJ/keepalive_state.json"
 
-# -- self single-instance guard --
+# -- self single-instance guard v3 (Task 19 sub-run 06:35 11-01, fix reuse-PID):
+#    owner pidfile = supervisor HIDUP hanya bila cmdline memang
+#    ecosystem_supervisor.sh — kill-0 saja tertipu reuse PID -> ambil alih pidfile basi. --
 if [ -f "$SPIDFILE" ]; then
   OLD=$(cat "$SPIDFILE" 2>/dev/null || true)
+  OLD_IS_SUP=0
   if [ -n "$OLD" ] && [ "$OLD" != "$$" ] && kill -0 "$OLD" 2>/dev/null; then
-    echo "[$(TZ='Asia/Shanghai' date +'%F %T %z')] supervisor DUPlikat ditolak (pid $OLD masih hidup)" >> "$HB"
+    if tr '\0' ' ' < "/proc/$OLD/cmdline" 2>/dev/null | grep -q "ecosystem_supervisor.sh"; then
+      OLD_IS_SUP=1
+    fi
+  fi
+  if [ "$OLD_IS_SUP" = "1" ]; then
+    echo "[$(TZ='Asia/Shanghai' date +'%F %T %z')] supervisor DUPlikat ditolak (pid $OLD = supervisor masih hidup)" >> "$HB"
     exit 0
+  elif [ -n "$OLD" ] && [ "$OLD" != "$$" ]; then
+    echo "[$(TZ='Asia/Shanghai' date +'%F %T %z')] supervisor: pidfile basi (pid $OLD mati/bukan supervisor) -> ambil alih" >> "$HB"
   fi
 fi
 echo $$ > "$SPIDFILE"
@@ -121,9 +131,16 @@ while true; do
   touch "$FLAG"
   RESTARTED=0
 
-  # -- (1) keepalive daemon liveness: pidfile kill-0 --
+  # -- (1) keepalive daemon liveness v3 (Task 19 sub-run 06:35 11-01, fix reuse-PID):
+  #    KPID dipercaya hanya bila != $$ DAN cmdline owner = ecosystem_keepalive.sh --
   KPID=$(cat "$KPIDFILE" 2>/dev/null || echo 0)
-  if [ -n "$KPID" ] && [ "$KPID" != "0" ] && kill -0 "$KPID" 2>/dev/null; then
+  KALIVE=0
+  if [ -n "$KPID" ] && [ "$KPID" != "0" ] && [ "$KPID" != "$$" ] && kill -0 "$KPID" 2>/dev/null; then
+    if tr '\0' ' ' < "/proc/$KPID/cmdline" 2>/dev/null | grep -q "ecosystem_keepalive.sh"; then
+      KALIVE=1
+    fi
+  fi
+  if [ "$KALIVE" = "1" ]; then
     LASTPID="$KPID"
   else
     restart_daemon

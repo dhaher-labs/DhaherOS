@@ -16,12 +16,23 @@ FLAG="$PROJ/.sandbox-heartbeat"
 STATE="$PROJ/keepalive_state.json"
 PIDFILE="$PROJ/.keepalive.pid"
 
-# -- single-instance guard: keluar bila daemon lain masih hidup --
+# -- single-instance guard v3 (Task 19 sub-run 06:35 11-01, fix reuse-PID 1253):
+#    pidfile owner dianggap daemon HIDUP hanya bila cmdline-nya memang
+#    ecosystem_keepalive.sh — kill-0 saja BISA tertipu reuse PID (owner =
+#    supervisor/proses lain, kasus nyata 06:10-06:25 11-01) -> ambil alih pidfile basi. --
 if [ -f "$PIDFILE" ]; then
   OLD=$(cat "$PIDFILE" 2>/dev/null || true)
+  OLD_IS_DAEMON=0
   if [ -n "$OLD" ] && [ "$OLD" != "$$" ] && kill -0 "$OLD" 2>/dev/null; then
-    echo "[$(TZ='Asia/Shanghai' date +'%F %T %z')] keepalive DUPlikat ditolak (pid $OLD masih hidup)" >> "$HB"
+    if tr '\0' ' ' < "/proc/$OLD/cmdline" 2>/dev/null | grep -q "ecosystem_keepalive.sh"; then
+      OLD_IS_DAEMON=1
+    fi
+  fi
+  if [ "$OLD_IS_DAEMON" = "1" ]; then
+    echo "[$(TZ='Asia/Shanghai' date +'%F %T %z')] keepalive DUPlikat ditolak (pid $OLD = daemon keepalive masih hidup)" >> "$HB"
     exit 0
+  elif [ -n "$OLD" ] && [ "$OLD" != "$$" ]; then
+    echo "[$(TZ='Asia/Shanghai' date +'%F %T %z')] keepalive: pidfile basi (pid $OLD mati/bukan daemon) -> ambil alih" >> "$HB"
   fi
 fi
 echo $$ > "$PIDFILE"
