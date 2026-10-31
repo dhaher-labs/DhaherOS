@@ -1995,3 +1995,4 @@ Task: Rutin keep-alive + SATU increment test-gated: mypy slice 9g — health_mon
 - STATUS HARDENING v2: (1b) stalled-check PASS 12:50 + (1c) crash-loop alert PASS 13:47 — SELURUH hardening supervisor v2 kini terverifikasi teruji (dev-restart path sudah PASS 10:45).
 - GATES: n/a pytest (0 file /home/z/blackhornet tersentuh); tanpa push; GL terakhir 13:16 masih 200 (ship = Job 476769).
 - SAFETY: tanpa echo token; tanpa cron baru; tanpa force-push; tanpa sentuh tag; worklog append-only (heredoc quoted).
+--- / Task ID: 13-b / Agent: cron-gl-ship / 2026-10-31 14:16:10 +0800 / GET projects/84098045 -> 200 attempt 1 (tanpa 403) / repo lama BELUM TERHAPUS, path mulkymalikuldhr/blackhornet-deletion_scheduled-84098045, marked_for_deletion_at 2026-10-27 / gate ship tidak terpenuhi -> TANPA aksi ship, tanpa POST project baru, tanpa push / tanpa echo token, tanpa sentuh tag / done
