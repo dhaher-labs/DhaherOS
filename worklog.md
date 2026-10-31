@@ -1985,3 +1985,13 @@ Task: Rutin keep-alive + SATU increment test-gated: mypy slice 9g — health_mon
 - GATES: n/a pytest (0 file /home/z/blackhornet tersentuh — infra my-project murni); tanpa push; GL terakhir 12:16 masih 200 (ship = Job 476769).
 - SAFETY: tanpa echo token; tanpa cron baru; tanpa force-push; tanpa sentuh tag; worklog append-only (heredoc quoted).
 --- / Task ID: 13-b / Agent: cron-gl-ship / 2026-10-31 13:16:09 +0800 / GET projects/84098045 -> 200 attempt 1 (tanpa 403) / repo lama BELUM TERHAPUS, path mulkymalikuldhr/blackhornet-deletion_scheduled-84098045, marked_for_deletion_at 2026-10-27 / gate ship tidak terpenuhi -> TANPA aksi ship, tanpa POST project baru, tanpa push / tanpa echo token, tanpa sentuh tag / done
+
+## 2026-10-31 13:47 UTC — Task ID: 20 sub-run (483330 @ 13:45) — verifikasi hardening (1c) crash-loop alert supervisor v2 (sandbox terisolasi)
+- KONTEKS: semua sehat (1272 ✓ 1285 ✓ 200 ✓); (1b) stalled-check sudah PASS 2/2 @ 12:50 — sisa gap hardening v2: (1c) crash-loop alert LIVE tapi belum pernah diuji. Increment dipilih = verifikasi (1c).
+- SKRIP BARU: scripts/test_supervisor_crashloop_check.sh (reusable) — sandbox mktemp: PROJ di-sed, spawn keepalive -> stub yang LANGSUNG EXIT (simulasi crash-loop), wait_cycle 60->1 dtk agar 3 cycle muat <30 dtk, pidfile awal = pid mati. Verdict PASS/FAIL + debug-tail log saat FAIL.
+- HASIL PASS: 7x daemon restart tercatat; beat "ALERT: daemon crash-loop terdeteksi (>=3 restart dalam <15 menit, total 3)" muncul TEPAT di restart #3 (detik sama); RESTART_EPOCHS reset -> alert ke-2 tepat di #6 (kejadian baru, total 6); 2 alert utk 7 restart = floor(n/3) SEMANTIK "1x per kejadian" TERVERIFIKASI; bash -n sandbox OK.
+- KOREKSI HARNESS (bukan bug supervisor): run pertama-lama gagal 2x — (i) $ALERTSx/$RESTARTSx unbound variable (set -u) -> ${VAR}x; (ii) assertion awal "alert tepat 1x" SALAH asumsi (30 dtk memuat 7 cycle = 2 kejadian) -> dikoreksi jadi alert == floor(restarts/3). Log debug membuktikan logika supervisor benar sejak run pertama.
+- EKOSISTEM LIVE TAK Tersentuh: 1272 ✓ 1285 ✓ dev 200 ✓; pgrep sup_sandbox/stub kosong; tanpa beat asing di log live.
+- STATUS HARDENING v2: (1b) stalled-check PASS 12:50 + (1c) crash-loop alert PASS 13:47 — SELURUH hardening supervisor v2 kini terverifikasi teruji (dev-restart path sudah PASS 10:45).
+- GATES: n/a pytest (0 file /home/z/blackhornet tersentuh); tanpa push; GL terakhir 13:16 masih 200 (ship = Job 476769).
+- SAFETY: tanpa echo token; tanpa cron baru; tanpa force-push; tanpa sentuh tag; worklog append-only (heredoc quoted).
