@@ -1,7 +1,6 @@
 # ECOSYSTEM_OPS.md — Playbook Operasional Ecosystem BlackHornet
 
-> Dibake oleh Task 20 sub-run 2026-10-29 22:45 +0800 (Job 483330); di-refresh Task 20 sub-run 2026-10-30 12:24 +0800 (Job 483330) pasca-insiden rollback 06:00 & adopsi supervisor v2.
-> Sumber kebenaran: bukti kill-test, insiden hang 20:34, insiden rollback 06:00, 2x verifikasi crash-recovery (23:46 & 09:47), dan verifikasi lintas session.
+> Dibake oleh Task 20 sub-run 2026-10-29 22:45 +0800 (Job 483330); di-refresh Task 20 sub-run 2026-10-30 12:24 +0800 (Job 483330) pasca-insiden rollback 06:00 & adopsi supervisor v2; re-apply Task 19 sub-run 2026-10-31 09:24 +0800 (Job 480869) pasca-rollback sandbox KEDUA (09:11: repo hilang, state/log mundur ke snapshot 10-30) — peta cron diperbarui (Job 483328 + 486084) + bukti auto re-clone daemon (09:13:33, PULIH @ 4c54dde tanpa campur tangan).
 > Nilai PID bersifat volatil (snapshot saat dokumen dibake); protokol dan jalur file adalah kontrak stabil.
 > CATATAN ZONA WAKTU: output `ls`/`stat` sandbox dalam UTC, sedangkan log/state memakai +0800 (= UTC+8); contoh `04:25` UTC = `12:25` +0800 — jangan salah baca mtime basi; bandingkan selalu dengan `date +%s` epoch.
 
@@ -12,7 +11,9 @@
 | **Supervisor** | `/home/z/my-project/scripts/ecosystem_supervisor.sh` (BERISI logika v2-hardened sejak adopsi 05:45 via `cp` v2→v1; cmdline proses menampilkan path v1 — bukan berarti logika lama; `ecosystem_supervisor_v2.sh` = staging identik) | Lapisan atas: pantau keepalive daemon via pidfile+kill-0, restart bila mati; **v2 hardening: deteksi stalled-state (keepalive_state.json usia >1800s padahal daemon hidup → restart daemon) + guard crashloop**; fallback dev-server (hanya bila http!=200 DAN pgrep bun/next kosong; retry 3x10s — terverifikasi 48 dtk kill→recovery 2x); tulis `ecosystem_state.json` atomik + `touch .sandbox-heartbeat` tiap cycle | 60s |
 | **Keepalive daemon** | `/home/z/my-project/scripts/ecosystem_keepalive.sh` | Heartbeat log, heal dev-server utama (retry 3x10s, cold start Next.js terukur 24s), snapshot `keepalive_state.json` | 10 menit |
 | **Cron 480869** | wake-up agent | Keep-alive + SATU increment kecil test-gated per window | 10 menit |
-| **Cron 483330** | initiative agent | SATU item mandat (hardening/verifikasi/docs/roadmap) | ≈2 jam (waktu tembak bervariasi) |
+| **Cron 483330** | initiative agent | SATU item mandat (hardening/verifikasi/docs/roadmap) | per jam menit-45 |
+| **Cron 483328** | initiative agent (Task 20) | SATU increment test-gated dari roadmap sisa worklog (gerbang: pytest 533/28 + ruff/mypy CI-exact + secret-scan + push_all_verify); teramati 2026-10-31 07:30 → B0 slice 6 `LEGACY_INVENTORY.md` @ 4c54dde 5/5 synced | ≈2 jam menit-30 |
+| **Cron 486084** | guardian (harian 09:00 WIB) | **Belum teramati** (window pertama 09:00 10-31 tidak meninggalkan jejak yang terlihat) — jangan diasumsikan perilakunya | harian 09:00 WIB |
 | **Cron 476769** | GL-watcher | Cek repo GitLab lama 84098045; 404 → auto-ship v7.0.0 | per jam |
 | **Cron 484294** | health watchdog | Read-only cek 3 sinyal (supervisor, daemon, dev 200); restart supervisor bila mati (3d) | 5 menit |
 
@@ -59,7 +60,7 @@ Urutan gerbang repo `/home/z/blackhornet` (semua harus hijau, tanpa kecuali):
 | **Supervisor mati** | pidfile+kill-0 gagal DAN pgrep kosong | `bash -c 'setsid nohup bash /home/z/my-project/scripts/ecosystem_supervisor.sh >/dev/null 2>&1 &'`; tunggu 5s; verifikasi pidfile+kill-0; catat 1 baris ke keepalive.log. |
 | Daemon duplikat jalan | 2 pgrep cocok | Jangan bunuh manual — guard pidfile menolak duplikat saat start berikutnya; verifikasi pemilik pidfile masih hidup. |
 | State json basi (>15–30 mnt) | `updated` lama | Perlakukan sesuai usia + pgrep: supervisor mati → jalankan baris 3d di atas. |
-| **Repo /home/z/blackhornet hilang** (terbukti insiden rollback 06:00) | `git -C /home/z/blackhornet rev-parse main` gagal | Re-clone dari GitHub: token GH baris 14 creds.txt (tidak di-echo), `git clone https://x-access-token:$GH2@github.com/mulkymalikuldhrs/blackhornet.git /home/z/blackhornet` lalu `git remote remove origin`; verifikasi HEAD main + tag v7.0.0; tooling (mypy/ruff) ikut hilang saat rollback — reinstall sebelum gate: mypy 2.4.1, ruff==0.17.3 (CI-exact). |
+| **Repo /home/z/blackhornet hilang** (insiden rollback 06:00 & 09:11 10-31) | `git -C /home/z/blackhornet rev-parse main` gagal | **Pertama: tunggu ≤1 cycle daemon (10 menit) — keepalive daemon v2 AUTO RE-CLONE dari GitHub, terbukti 09:13:33 10-31 ("repo blackhornet hilang → re-clone" → "PULIH @ 4c54dde" dalam 1 detik, tanpa campur tangan).** Bila gagal juga: manual — token GH baris 14 creds.txt (tidak di-echo), `git clone https://x-access-token:$GH2@github.com/mulkymalikuldhrs/blackhornet.git /home/z/blackhornet` lalu `git remote remove origin`; verifikasi HEAD main + tag v7.0.0; tooling (mypy/ruff) ikut hilang saat rollback — reinstall sebelum gate: mypy 2.4.1, ruff==0.17.3 (CI-exact). Worklog bisa juga mundur ke snapshot lama — catat ulang fakta penting di entri recovery (append-only). |
 
 ## 6. Garis Merah (berlaku semua job)
 
