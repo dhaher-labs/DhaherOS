@@ -1,6 +1,6 @@
 # ECOSYSTEM_OPS.md — Playbook Operasional Ecosystem BlackHornet
 
-> Dibake oleh Task 20 sub-run 2026-10-29 22:45 +0800 (Job 483330); di-refresh Task 20 sub-run 2026-10-30 12:24 +0800 (Job 483330) pasca-insiden rollback 06:00 & adopsi supervisor v2; re-apply Task 19 sub-run 2026-10-31 09:24 +0800 (Job 480869) pasca-rollback sandbox KEDUA (09:11: repo hilang, state/log mundur ke snapshot 10-30) — peta cron diperbarui (Job 483328 + 486084) + bukti auto re-clone daemon (09:13:33, PULIH @ 4c54dde tanpa campur tangan).
+> Dibake oleh Task 20 sub-run 2026-10-29 22:45 +0800 (Job 483330); di-refresh Task 20 sub-run 2026-10-30 12:24 +0800 (Job 483330) pasca-insiden rollback 06:00 & adopsi supervisor v2; re-apply Task 19 sub-run 2026-10-31 09:24 +0800 (Job 480869) pasca-rollback sandbox KEDUA (09:11: repo hilang, state/log mundur ke snapshot 10-30) — peta cron diperbarui (Job 483328 + 486084) + bukti auto re-clone daemon (09:13:33, PULIH @ 4c54dde tanpa campur tangan); mini-refresh Task 20 sub-run 2026-10-31 11:46 +0800 (Job 483330): playbook §5 "Dev down" + verifikasi ke-3 (10:47 10-31, ~24 dtk, generasi pid pasca-rollback) + skrip verifikasi terstandar test_dev_autorestart.sh; §6 tag v7.0.0 diperjelas: objek anotasi 3bac660 + peeled commit 93f745e — KEDUANYA hash tag yang sama dan valid (bukan stale; lihat §4 poin 6).
 > Nilai PID bersifat volatil (snapshot saat dokumen dibake); protokol dan jalur file adalah kontrak stabil.
 > CATATAN ZONA WAKTU: output `ls`/`stat` sandbox dalam UTC, sedangkan log/state memakai +0800 (= UTC+8); contoh `04:25` UTC = `12:25` +0800 — jangan salah baca mtime basi; bandingkan selalu dengan `date +%s` epoch.
 
@@ -56,7 +56,7 @@ Urutan gerbang repo `/home/z/blackhornet` (semua harus hijau, tanpa kecuali):
 | Gejala | Diagnosa | Aksi |
 |---|---|---|
 | Daemon mati, supervisor hidup | `kill -0 $(cat .keepalive.pid)` gagal | **Jangan berbuat apa-apa** — supervisor heal < 60s (nested-orphan). Cek ulang cycle berikutnya. |
-| Dev down, supervisor hidup | curl localhost:3000 != 200 | Tunggu 1 cycle (keepalive daemon heal utama 3x10s; supervisor fallback 60s + retry 3x10s). **Terverifikasi 2x end-to-end: 23:46 (10-29) dan 09:47 (10-30) — kill next-server → recovery 46-50 dtk, attempt 1/3 langsung sukses.** |
+| Dev down, supervisor hidup | curl localhost:3000 != 200 | Tunggu 1 cycle (keepalive daemon heal utama 3x10s; supervisor fallback 60s + retry 3x10s). **Terverifikasi 3x end-to-end: 23:46 (10-29), 09:47 (10-30), dan 10:47 (10-31, generasi pid pasca-rollback — kill pohon dev penuh → recovery ~24 dtk via supervisor fallback, attempt 1/3; beat DOWN/RECOVERED di keepalive.log). Verifikasi terstandar: `bash scripts/test_dev_autorestart.sh` (simulasi kill + polling + verdict PASS/FAIL).** |
 | **Supervisor mati** | pidfile+kill-0 gagal DAN pgrep kosong | `bash -c 'setsid nohup bash /home/z/my-project/scripts/ecosystem_supervisor.sh >/dev/null 2>&1 &'`; tunggu 5s; verifikasi pidfile+kill-0; catat 1 baris ke keepalive.log. |
 | Daemon duplikat jalan | 2 pgrep cocok | Jangan bunuh manual — guard pidfile menolak duplikat saat start berikutnya; verifikasi pemilik pidfile masih hidup. |
 | State json basi (>15–30 mnt) | `updated` lama | Perlakukan sesuai usia + pgrep: supervisor mati → jalankan baris 3d di atas. |
@@ -64,4 +64,4 @@ Urutan gerbang repo `/home/z/blackhornet` (semua harus hijau, tanpa kecuali):
 
 ## 6. Garis Merah (berlaku semua job)
 
-Tidak pernah echo/print token dari creds.txt; tidak push tanpa ls-remote verifikasi; tidak force-push (commit selalu linear di atas HEAD); tidak modifikasi repo tanpa gerbang pytest hijau; tidak membuat cron baru (4 job sudah menutup seluruh spektrum); worklog/keepalive.log append-only (heredoc `<<'EOF'`); tag v7.0.0 (3bac660) tidak disentuh; GL ship hanya lewat Job 476769.
+Tidak pernah echo/print token dari creds.txt; tidak push tanpa ls-remote verifikasi; tidak force-push (commit selalu linear di atas HEAD); tidak modifikasi repo tanpa gerbang pytest hijau; tidak membuat cron baru (4 job sudah menutup seluruh spektrum); worklog/keepalive.log append-only (heredoc `<<'EOF'`); tag v7.0.0 (objek anotasi 3bac660; peeled commit 93f745e — lihat §4 poin 6) tidak disentuh; GL ship hanya lewat Job 476769.
