@@ -2015,3 +2015,11 @@ Task: Rutin keep-alive + SATU increment test-gated: mypy slice 9g — health_mon
 - 13-b (cron-gl-ship @ 2026-11-01 02:16): GET projects/84098045 -> 200 (attempt 2; attempt 1 = 403 anti-abuse, retry protokol jalan) — repo lama BELUM TERHAPUS (marked_for_deletion_at 2026-10-27); gate 404 belum terbuka, tanpa aksi ship; tanpa token tercetak.
 - 13-b (cron-gl-ship @ 2026-11-01 03:16): GAGAL CEK — 403 anti-abuse 3x (streak penuh, tanpa 200/404); status tak terkonfirmasi, ditanggung run berikutnya (pola 12:16 10-30); tanpa aksi ship; tanpa token tercetak.
 - 13-b (cron-gl-ship @ 2026-11-01 04:16): GET projects/84098045 -> 200 attempt 1 — repo lama BELUM TERHAPUS (marked_for_deletion_at 2026-10-27); 403-streak 03:16 pulih, gate 404 belum terbuka, tanpa aksi ship; tanpa token tercetak.
+
+## 2026-10-31 20:26 +0000 — Task ID: 19 sub-run (480869 @ 04:25) — Task 22 protocol: cek keberadaan folder /home/z/blackhornet (usulan 1928)
+- KONTEKS: keep-alive window 04:25 — pgrep ecosystem_keepalive.sh = 1253 (proses asli 'bash ecosystem_keepalive.sh', uptime 4j18m, bukan false-match daemon) -> TANPA restart; supervisor 1240 ✓ (restarts 7/5), ecosystem_state fresh 04:25:15 (beat current), dev-server 200 ✓. GL cek terakhir 04:16 (Job 476769) = 200 attempt 1, repo lama BELUM TERHAPUS -> gate 404 tertutup, TANPA aksi gl_auto_ship (watcher hourly tidak diduplikasi).
+- INCREMENT DIPILIH: item (5) SISA PENDING Task 20 = Task 22 protocol (usulan 1928): verifikasi keberadaan folder repo pasca-insiden ke-3 (00:07 repo sempat hilang lalu auto re-clone) — read-only murni.
+- HASIL PROTOCOL: /home/z/blackhornet ADA (drwxrwxr-x, 16 entri, mtime Oct 31 17:35); branch main; HEAD = 1a6cf80bf33816c37b804a58d52063ea7e03093e = persis push Task 20 @ 01:30 (linear di atas 4c54dde — TIDAK ada rollback/regresi); worktree BERSIH (status --porcelain kosong); tag v7.0.0^{commit} = 93f745e ✓ utuh (lineage B0 + objek tag 3bac660 aman).
+- KESIMPULAN: Task 22 protocol PASS — folder repo eksis & integritas git penuh pada window ini; protocol siap dipakai sebagai cek rutin watchdog berikutnya.
+- GATES: n/a pytest (0 file /home/z/blackhornet tersentuh — git read-only murni); tanpa push; tanpa echo token.
+- SAFETY: tanpa cron baru; tanpa force-push; tanpa sentuh tag; worklog append-only (heredoc quoted).
