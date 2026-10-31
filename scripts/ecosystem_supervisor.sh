@@ -163,7 +163,7 @@ while true; do
     beat "dev http='$CODE' tapi proses dev ada — biarkan (warming up)"
   else
     beat "dev-server DOWN (http='$CODE', tanpa proses) -> supervisor restart"
-    ( cd "$PROJ" && nohup bun run dev >> "$PROJ/dev.log" 2>&1 & )
+    ( cd "$PROJ" && exec setsid nohup bun run dev </dev/null >> "$PROJ/dev.log" 2>&1 ) &
     CODE2=000
     for i in 1 2 3; do
       wait_cycle 10
