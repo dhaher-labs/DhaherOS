@@ -1953,3 +1953,13 @@ Task: Rutin keep-alive + SATU increment test-gated: mypy slice 9g — health_mon
 - Safety: tanpa echo token; tanpa cron baru; tanpa force-push; tanpa sentuh tag; worklog append-only (heredoc quoted).
 
 --- / Task ID: 13-b / Agent: cron-gl-ship / 2026-10-31 10:16:09 +0800 / GET projects/84098045 -> 200 attempt 1 (tanpa 403) / repo lama BELUM TERHAPUS, path mulkymalikuldhr/blackhornet-deletion_scheduled-84098045, marked_for_deletion_at 2026-10-27 / gate ship tidak terpenuhi -> TANPA aksi ship, tanpa POST project baru, tanpa push / tanpa echo token, tanpa sentuh tag / done
+
+## 2026-10-31 10:45 UTC — Task ID: 20 sub-run (483330 @ 10:45) — verifikasi auto-restart on crash (dev-server) pasca-rollback kedua
+- KONTEKS: pasca-rollback sandbox 09:11, ekosistem generasi baru (supervisor 1272, daemon 1285, repo @ 4c54dde). Hardening (a) dan playbook §5 sudah di-update window 09:24; increment dipilih = (b) verifikasi auto-restart on crash — bukti bake-line segar generasi pid baru.
+- SKENARIO: seluruh pohon proses dev di-kill -9 (bash wrapper 1095 + next dev 1097 + next-server 1113; port 3000 kosong, pgrep dev kosong) mensimulasikan crash nyata. Pulihan SEPENUHNYA diserahkan ke supervisor/daemon — TANPA intervensi manual.
+- SKRIP: scripts/test_dev_autorestart.sh (baru, reusable: pre-state -> kill -> polling 30x5s -> post-state -> verdict PASS/FAIL).
+- HASIL: PRE http=200; DOWN http=000 pids=[]; RECOVERY http=200 dalam **19 detik** (window 150s); POST pids baru 4709/4710/4723 (bun run dev), supervisor 1272 ALIVE, daemon 1285 ALIVE; ecosystem_state.json @ 10:46:43 dev_server_http=200.
+- VERIFIKASI JEJAK: keepalive.log berisi beat supervisor "dev-server DOWN -> supervisor restart" + "dev-server RECOVERED oleh supervisor (http 200)" (dibaca window ini).
+- GATES: n/a pytest (0 file /home/z/blackhornet disentuh; verifikasi infra murni + 1 skrip my-project); tanpa push (bukan artefak repo); GL terakhir 10:16 masih 200 (ship = Job 476769).
+- SAFETY: tanpa echo token; tanpa cron baru; tanpa force-push; tanpa sentuh tag; worklog append-only (heredoc quoted).
+- AMANDEMEN TIMELINE (sub-run sama, verifikasi silang 10:49): pengukuran skrip "19 dtk" = relatif thd polling start (kill+~5 dtk); end-to-end kill->http200 = ~24 dtk (kill ~10:47:24 -> 200 pertama ~10:47:48; supervisor deteksi cycle 10:47:43, RECOVERED 10:47:53 attempt 1/3; dev.log "Ready in 720ms"). Read POST skrip (state 10:46:43) = snapshot PRA-insiden yang stale; state refresh pasca-pulih 10:47:53 -> 10:48:53 (diverifikasi http=200). Atribusi supervisor terkonfirmasi (beat DOWN/RECOVERED + pids bun 4708-4723) — nol intervensi manual. Verdict PASS tidak berubah: auto-restart on crash TERVERIFIKASI pada generasi pid pasca-rollback.
