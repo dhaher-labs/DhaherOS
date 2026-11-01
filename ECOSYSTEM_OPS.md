@@ -42,9 +42,9 @@ bash -c 'setsid nohup bash /home/z/my-project/scripts/<daemon>.sh >/dev/null 2>&
 
 Urutan gerbang repo `/home/z/blackhornet` (semua harus hijau, tanpa kecuali):
 
-1. `mypy src/` — delta error harus PERSIS seperti dilaporkan (baseline berjalan: 583 → **1**, −99.8% @ HEAD 1a6cf80 per 01:30 11-01; sisa 1 = base_agent [attr-defined get] jalur spawn_subagent — butuh redesign, BUKAN kandidat patch small-step).
+1. `mypy src/` — delta error harus PERSIS seperti dilaporkan (baseline berjalan: 583 → **0** @ HEAD 7ee18d1 per 13:45 11-01; error terakhir `base_agent.py:483 [attr-defined get]` dihilangkan BY CONSTRUCTION oleh P2 redesign registri — seam spawn kini `AgentRegistry.create_subagent`, tanpa `type: ignore`; design: docs/12-tasks/plans/2026-11-01-base-agent-typing-redesign.md).
 2. `ruff check src/ --select E,F,W --ignore E501` — All checks passed (parameter CI-exact, ruff==0.17.3; ruff tanpa parameter = 4743 noise).
-3. `python -m pytest tests/ -q` — **539 passed / 28 skipped** IDENTIK (~8s; naik dari 533 setelah Task 20 @ 01:30 11-01: bootstrap wire parked lifecycle +6 test; sebelumnya 486 setelah slice 10z-11c).
+3. `python -m pytest tests/ -q` — **552 passed / 28 skipped** IDENTIK (~8s; naik dari 546 setelah P1 @ 22fd81d +6 dan P2 @ 7ee18d1 +6: redesign regression 13 test total di file yang sama; sebelumnya 539 setelah Task 20 @ 01:30, 486 setelah slice 10z-11c).
 4. Secret-scan `git diff` — 0 hit (pola: glpat/ghp_/sk-/api_key/password/token=).
 5. `bash /home/z/my-project/scripts/push_all_verify.sh` — push 5/5 rc=0 + ls-remote publik 4/4 (repo privat `gh-mulkymalikuldhaher` memang `remote=none` saat ls-remote anonim — bukan kegagalan).
 6. ls-remote AUTHENTICATED repo privat (token T3, creds baris 20) @ commit HEAD + tag `v7.0.0` utuh (objek tag anotasi = 3bac660; peeled commit = 93f745edd2d9 — `rev-parse 'v7.0.0^{commit}'`; dua angka ini BEDA dan keduanya normal).
