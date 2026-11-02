@@ -2160,3 +2160,11 @@ Stage Summary:
 ## Task ID: 13-b | Agent: cron-gl-ship | 2026-11-03 07:16 (+0800) | Job 476769
 - Cek repo lama gitlab 84098045 (attempt 1-3 semua 403 anti-abuse): status tidak terverifikasi.
 - Tanpa 200/404 terkonfirmasi -> tidak ada aksi create/push (konservatif, menunggu window berikutnya).
+
+---
+## Task ID: 20 sub-run 2026-11-03T07:45 | Agent: cron-initiative | Job 483330
+- Increment: backlog window 2 - llm_router_bridge 3 call-arg config. Investigasi: LLMProvider.__init__ TIDAK menerima kwarg config (tanpa **kwargs) -> bukan silent-drop, tapi TypeError runtime di fallback path start() (terbukti via repro: TypeError: unexpected keyword argument config).
+- Fix: helper _make_fallback_provider() memetakan key config -> kwargs eksplisit (default = default LLMProvider), 3 call site diganti, _fallback_provider dianotasi Optional[LLMProvider] via TYPE_CHECKING. Regresi test test_fallback_provider_built_on_start ditambah.
+- Gates: pytest 553 passed/28 skipped (552+1 baru); mypy --check-untyped-defs 9->3 (llm_router_bridge bersih; sisa qna_integration 1 + manus/agent 2 utk window 3); ruff check src/ --select E,F,W --ignore E501 (ruff 0.17.3) clean; py_compile OK; U+200B=0.
+- Push: ls-remote pre-push remote main 98624b0a (cocok parent) -> push main d673592 fast-forward; verify pasca push d673592575aa (head lokal cocok); tag v7.0.0 utuh (3bac660). Tidak ada force-push, linear history.
+- Status: selesai. Backlog window 3 berikutnya: manus/agent 2 attr-defined + qna_integration 1 assignment.
