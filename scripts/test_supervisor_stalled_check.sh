@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
 # test_supervisor_stalled_check.sh — verifikasi hardening (1b) supervisor v2 (stalled-check)
-# Task 20 sub-run 12:45 (job 483330, 2026-10-31).
+# Task 20 sub-run 12:45 (job 483330, 2026-10-31); DIPERBAIKI Task 20 sub-run 03:45 (2026-11-05).
+#
+# FIX 03:45: dummy daemon lama cuma `sleep 30` — TIDAK lolos liveness v3 supervisor
+# (cmdline harus mengandung 'ecosystem_keepalive.sh'), jadi supervisor selalu mengambil
+# jalur 'daemon MATI -> restart biasa' dan stalled_check TIDAK pernah dievaluasi
+# (false-negative: VERDICT FAIL padahal logika supervisor benar). Dummy kini proses
+# bash nyata bernama ecosystem_keepalive.sh (loop sleep) supaya KALIVE=1 dan
+# stalled_check benar-benar tereksekusi.
 #
 # Menguji logika stalled_check() supervisor v2 dalam SANDBOX TERISOLASI (PROJ di-sed
-# ke mktemp -d), TANPA menyentuh supervisor/daemon live (1272/1285):
+# ke mktemp -d), TANPA menyentuh supervisor/daemon live:
 #   Skenario A: keepalive_state.json HILANG padahal pid daemon hidup -> ALERT + restart
 #   Skenario B: keepalive_state.json usia > 1800s (stalled) -> ALERT + restart
 # Spawn ecosystem_keepalive.sh di dalam salinan digantikan stub (tulis pidfile + state
@@ -34,11 +41,18 @@ make_sandbox() {
       "$SRC" > "$dir/sup_sandbox.sh"
   bash -n "$dir/sup_sandbox.sh" || { echo "GATE FAIL: syntax salinan sandbox"; FAIL=1; return 1; }
   make_stub "$dir"
-  # Dummy proses daemon "hidup" (sleep) sbg target pidfile.
+  # Dummy daemon "hidup" yang LOLOS liveness v3: argv mengandung 'ecosystem_keepalive.sh'
+  # (cmdline-check supervisor). Loop-stub ini TIDAK menulis state — skenario A/B yang
+  # mengatur kondisi keepalive_state.json (hilang / stalled 45 menit).
   # stdout redirect wajib: tanpa itu bg-sleep menahan pipe command-substitution.
-  sleep 30 >/dev/null 2>&1 &
+  cat > "$dir/ecosystem_keepalive.sh" <<DUMMY
+#!/usr/bin/env bash
+echo \$\$ > "$dir/.keepalive.pid"
+sleep 45
+DUMMY
+  chmod +x "$dir/ecosystem_keepalive.sh"
+  bash "$dir/ecosystem_keepalive.sh" >/dev/null 2>&1 &
   local dummy=$!
-  echo "$dummy" > "$dir/.keepalive.pid"
   echo "$dummy" > "$dir/.dummy.pid"
 }
 

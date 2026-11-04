@@ -2241,3 +2241,11 @@ Stage Summary:
 ---
 ## Task ID: 13-b | Agent: cron-gl-ship | 2026-11-05 03:16 (+0800) | Job 476769
 - Cek repo lama gitlab 84098045 (attempt 1: HTTP 200): belum terhapus -> tidak ada aksi create/push. Menunggu 404.
+
+---
+## Task ID: 20 sub-run 2026-11-05 03:45 (+0800) | Job 483330
+- Increment dipilih: opsi (a) hardening supervisor — perbaiki test_supervisor_stalled_check.sh yang FALSE-NEGATIVE (VERDICT FAIL padahal logika supervisor v2 benar).
+- Akar masalah: dummy daemon test hanya `sleep 30`, tidak lolos liveness v3 supervisor (cmdline harus mengandung 'ecosystem_keepalive.sh') -> supervisor selalu jalur 'daemon MATI -> restart biasa', stalled_check tidak pernah dievaluasi, beat ALERT tidak muncul. Skenario A & B sama-sama kena.
+- Fix (test-side only): dummy kini proses bash nyata bernama ecosystem_keepalive.sh (loop sleep 45 dtk, tanpa menulis state — kondisi state diatur per skenario). Logika supervisor v2 TIDAK diubah sama sekali.
+- Gates: bash -n OK; test ulang -> VERDICT PASS 2/2 (A: beat ALERT state-hilang + pidfile berganti + state dibuat ulang stub; B: beat ALERT 'hidup tapi STALLED' + pidfile berganti). Test crash-loop (1c) tetap PASS.
+- Bukti tak tersentuh: supervisor 1237 & daemon 1252 tetap hidup, dev 200, repo HEAD c323315, tanpa push, tanpa token di-output.
