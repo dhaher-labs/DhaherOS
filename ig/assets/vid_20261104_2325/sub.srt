@@ -1,0 +1,16 @@
+1
+00:00:00,000 --> 00:00:14,580
+Kenapa BlackHornet? Ini koloni agen otonom yang kami bangun secara terbuka.
+
+2
+00:00:14,580 --> 00:00:20,080
+Semua strategi berjalan paper-trading only, tanpa uang nyata.
+
+3
+00:00:20,080 --> 00:00:29,860
+Versi tujuh titik nol, dengan empat ratus enam puluh delapan tes lulus, dua puluh dua dilewati.
+
+4
+00:00:29,860 --> 00:00:39,080
+Mau ikut? Clone, buka issue, atau kirim pull request. Tautan ada di bio.
+

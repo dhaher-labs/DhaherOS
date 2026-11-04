@@ -1,0 +1,7 @@
+1
+00:00:00,000 --> 00:00:05,013
+Ini Dhaher Labs, lab pribadi yang dibangun terbuka.
+
+2
+00:00:05,713 --> 00:00:15,596
+Tiga tools open source pilihan minggu ini: n8n untuk otomasi, Open Hands untuk agent, dan BlackHornet untuk koloni agent paper trading.

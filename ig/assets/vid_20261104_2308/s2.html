@@ -1,0 +1,35 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1080px;height:1920px;overflow:hidden}
+body{background:#0B0B0C;color:#EDEDEF;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+  display:flex;align-items:center;justify-content:center;position:relative}
+body::before{content:"";position:absolute;inset:0;
+  background:radial-gradient(ellipse 70% 45% at 50% -8%, rgba(245,158,11,0.10), transparent 60%)}
+.card{position:relative;width:calc(100% - 64px);max-height:calc(100% - 96px);
+  background:rgba(20,20,22,0.55);backdrop-filter:blur(14px) saturate(140%);
+  -webkit-backdrop-filter:blur(14px) saturate(140%);
+  border:1px solid rgba(237,237,239,0.08);border-radius:28px;padding:64px;
+  box-shadow:0 24px 60px rgba(0,0,0,0.45);display:flex;flex-direction:column;gap:22px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.22em;font-size:20px}
+.brand .dot{width:12px;height:12px;border-radius:50%;background:#F59E0B}
+.kicker{color:#F59E0B;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-size:17px;letter-spacing:.3em;font-weight:700}
+.title{font-size:72px;font-weight:800;letter-spacing:-.02em;line-height:1.14}
+.sub{color:#9A9AA3;font-size:28px;line-height:1.5}
+ul{list-style:none;display:flex;flex-direction:column;gap:14px}
+li{font-size:30px;line-height:1.45;color:#EDEDEF;padding-left:22px;position:relative}
+li::before{content:"▸";color:#F59E0B;position:absolute;left:0}
+.tags{display:flex;flex-wrap:wrap;gap:8px}
+.tag{font-family:ui-monospace,monospace;font-size:20px;color:#F59E0B;
+  border:1px solid rgba(245,158,11,0.35);border-radius:999px;padding:6px 14px}
+.cta{font-size:26px;color:#F59E0B;font-weight:700}
+.footer{margin-top:auto;display:flex;justify-content:space-between;color:#9A9AA3;
+  font-size:19px;border-top:1px solid rgba(237,237,239,0.08);padding-top:14px}
+.foot-mono{font-family:ui-monospace,monospace}
+</style></head><body><div class="card">
+<div class="brand"><span class="dot"></span>DHAHER LABS</div>
+<div class="kicker">status</div>
+<div class="title">v7.0.0 · 468 tests</div>
+<div class="sub">Rust + Python, clean rebuild.</div>
+<div class="footer"><span>Rust + Python, clean rebuild.</span><span class="foot-mono">@dhaherlabs</span></div>
+</div></body></html>

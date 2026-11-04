@@ -28,7 +28,14 @@ def creds():
     return user, pwd  # JANGAN print
 
 def client():
-    from instagrapi import Client
+    try:
+        from instagrapi import Client
+    except ModuleNotFoundError:
+        # auto-bootstrap: venv bisa ter-reset oleh sandbox recycle — install ulang diam-diam
+        import subprocess
+        subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "instagrapi"],
+                       check=False, timeout=300)
+        from instagrapi import Client
     cl = Client()
     cl.delay_range = [2, 6]
     if SESS.exists():

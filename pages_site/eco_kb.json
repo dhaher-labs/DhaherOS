@@ -1,0 +1,38 @@
+[
+  {
+    "q": ["blackhornet", "apa itu blackhornet", "agent colony", "platform", "rust", "python", "v7"],
+    "a": "BlackHornet v7.0.0 adalah platform autonomous agent colony buatan Dhaher Labs, ditulis dengan Rust + Python. Semua strategi berjalan paper-trading only — tanpa uang nyata. Baseline test-nya: pytest 468 passed, 22 skipped."
+  },
+  {
+    "q": ["kontribusi", "berkontribusi", "cara kontribusi", "pull request", "issue", "ikut"],
+    "a": "Cara kontribusi: git clone https://codeberg.org/mulkymalikuldhr/blackhornet.git, pelajari kodenya, lalu buka issue atau kirim PR melalui org codeberg.org/Dhaher-Labs. Semua perubahan isi wajib lolos pytest baseline dulu sebelum digabung."
+  },
+  {
+    "q": ["mirror", "cermin", "repositori publik", "codeberg", "github", "sinkron", "aktif"],
+    "a": "Empat mirror publik aktif: dua di Codeberg (akun mulkymalikuldhr dan org Dhaher-Labs) dan dua di GitHub (mulkymalikuldhaher dan org dhaher-labs). Kebijakan mirror: fast-forward only, tanpa force-push, dan statusnya diverifikasi lewat ls-remote."
+  },
+  {
+    "q": ["paper", "trading", "paper-trading", "paper trading", "simulasi", "uang"],
+    "a": "Paper-trading adalah simulasi perdagangan tanpa uang nyata — order dieksekusi di atas data pasar tiruan, bukan bursa sungguhan. Karena itu seluruh eksperimen BlackHornet aman dipelajari dan bebas risiko finansial."
+  },
+  {
+    "q": ["kuta", "kuta-ecosystem", "internal", "private", "repo internal"],
+    "a": "kuta-ecosystem adalah repo internal (private) milik Dhaher Labs — tanpa mirror publik dan tanpa link. Bagian ini sengaja ditutup dari publik; hanya artefak publiknya yang dibahas."
+  },
+  {
+    "q": ["situs", "website", "halaman", "home labs", "portofolio", "pages"],
+    "a": "Situs ini adalah portofolio Home Labs Dhaher Labs — statis, di-host di Codeberg Pages (dhaher-labs.codeberg.page). Semua angka di halamannya dibaca dari file state repo saat build, jadi selalu konsisten tanpa overclaim."
+  },
+  {
+    "q": ["dhaher-1", "dhaher1", "siapa kamu", "kamu siapa", "agent", "asisten", "home ops"],
+    "a": "DHAHER-1 adalah agent yang menjaga lab ini: memantau state, menyinkronkan mirror, menjalankan audit, dan mempublikasikan update (monitor, mirror-sync, audit, publish). Di halaman ini saya jadi asisten yang siap menjawab soal ekosistem."
+  },
+  {
+    "q": ["instagram", "ig", "devlog", "sosial", "dhaherlabs", "sosmed"],
+    "a": "Instagram @dhaherlabs adalah kanal devlog harian — catatan build-in-public proses pengembangan ekosistem. Kunjungi: https://www.instagram.com/dhaherlabs/"
+  },
+  {
+    "q": ["clone", "git clone", "unduh", "download", "perintah", "cara clone"],
+    "a": "Perintah clone: git clone https://codeberg.org/mulkymalikuldhr/blackhornet.git — sumber utama ada di Codeberg, mirror GitHub hanya baca. Setelah clone, buka issue atau PR untuk mulai kontribusi."
+  }
+]

@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="id" class="no-js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0B0B0C">
+<meta name="description" content="Dhaher Labs — Home Labs. Ekosistem AI agents & quant tooling yang dibangun terbuka: BlackHornet, mirror publik terverifikasi, dan agent DHAHER-1.">
+<meta property="og:title" content="Dhaher Labs — Home Labs">
+<meta property="og:description" content="Ekosistem AI agents & quant tooling — dikembangkan otonom oleh agent loop, di-mirror konsisten, semua publik & terverifikasi.">
+<meta property="og:type" content="website">
+<title>Dhaher Labs — Home Labs</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230B0B0C'/%3E%3Ccircle cx='32' cy='32' r='13' fill='%23F59E0B'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Lewati ke konten utama</a>
+
+<!-- ============ TOPBAR ============ -->
+<header class="topbar">
+  <div class="container topbar-inner">
+    <a class="brand" href="#top" aria-label="Dhaher Labs — kembali ke atas">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span class="brand-name">DHAHER&nbsp;LABS</span>
+    </a>
+    <nav class="topnav" aria-label="Navigasi utama">
+      <a href="#ekosistem">Ekosistem</a>
+      <a href="#repositori">Repositori</a>
+      <a href="#graph">Graph</a>
+      <a href="#agent">Agent</a>
+    </nav>
+    <div class="status-chip" id="status-chip" role="status" aria-live="polite" aria-label="Status build terkini">
+      <span class="status-dot is-off" aria-hidden="true"></span>
+      <span class="status-text" data-eco="chip">n/a</span>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+
+  <!-- ============ HERO ============ -->
+  <section class="hero" id="top" aria-labelledby="hero-title">
+    <div class="hero-glow" aria-hidden="true"></div>
+    <div class="container hero-inner">
+      <p class="kicker reveal">HOME LABS · OPEN SOURCE · BUILD-IN-PUBLIC</p>
+      <h1 class="hero-title reveal" id="hero-title">Lab pribadi yang bangun terbuka.</h1>
+      <p class="hero-sub reveal">Ekosistem AI agents &amp; quant tooling — dikembangkan otonom oleh agent loop, di-mirror konsisten, semua publik &amp; terverifikasi.</p>
+
+      <div class="stat-chips reveal" role="list" aria-label="Statistik live ekosistem">
+        <div class="stat-chip glass" role="listitem">
+          <span class="stat-label">versi rilis</span>
+          <span class="stat-value" data-stat="version">n/a</span>
+        </div>
+        <div class="stat-chip glass" role="listitem">
+          <span class="stat-label">HEAD main</span>
+          <span class="stat-value" data-stat="head">n/a</span>
+        </div>
+        <div class="stat-chip glass" role="listitem">
+          <span class="stat-label">pytest</span>
+          <span class="stat-value" data-stat="tests">n/a</span>
+        </div>
+        <div class="stat-chip glass" role="listitem">
+          <span class="stat-label">mirror IN_SYNC</span>
+          <span class="stat-value" data-stat="mirrors">n/a</span>
+        </div>
+      </div>
+
+      <div class="hero-cta reveal">
+        <button type="button" class="btn btn-primary" data-copy="git clone https://codeberg.org/mulkymalikuldhr/blackhornet.git">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          Clone BlackHornet
+        </button>
+        <button type="button" class="btn btn-ghost" data-open-chat>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+          Chat dengan Agent
+        </button>
+      </div>
+      <noscript><p class="noscript-note">Statistik live &amp; chat agent butuh JavaScript. Angka statis: v7.0.0 · pytest 468 passed · 4/4 mirror.</p></noscript>
+    </div>
+  </section>
+
+  <!-- ============ 01 · PETA EKOSISTEM (GRAPH) ============ -->
+  <section class="section" id="ekosistem" aria-labelledby="ekosistem-title">
+    <div class="container">
+      <header class="section-head reveal">
+        <p class="section-kicker">01 · Peta</p>
+        <h2 id="ekosistem-title">Peta Ekosistem</h2>
+        <p class="section-sub">Semua entitas di lab ini dan hubungannya. Graph interaktif: seret node, zoom dengan scroll, geser area kosong, dan klik node bertaut untuk membukanya di tab baru.</p>
+      </header>
+
+      <div class="graph-card glass reveal" id="graph">
+        <p class="graph-meta">10 node · 12 edge &nbsp;—&nbsp; seret node · scroll = zoom · drag area kosong = geser · klik node bertaut = buka tautan</p>
+        <div class="graph-stage">
+          <canvas id="eco-graph" role="img" aria-label="Graph ekosistem Dhaher Labs: hub Dhaher Labs terhubung ke BlackHornet, kuta-ecosystem, Org Codeberg Dhaher-Labs, Org GitHub dhaher-labs, Instagram @dhaherlabs, Situs Pages, dan Home Ops. BlackHornet juga terhubung ke kedua organisasi dan kedua akun developer."></canvas>
+          <div class="graph-tooltip" id="graph-tooltip" hidden></div>
+        </div>
+        <ul class="sr-only">
+          <li>Dhaher Labs — hub, pusat ekosistem (tanpa tautan)</li>
+          <li>BlackHornet — repo — https://codeberg.org/mulkymalikuldhr/blackhornet</li>
+          <li>kuta-ecosystem — private, tanpa link publik</li>
+          <li>Org Codeberg Dhaher-Labs — org — https://codeberg.org/Dhaher-Labs</li>
+          <li>Org GitHub dhaher-labs — org — https://github.com/dhaher-labs</li>
+          <li>GH mulkymalikuldhaher — akun — https://github.com/mulkymalikuldhaher</li>
+          <li>CB mulkymalikuldhr — akun — https://codeberg.org/mulkymalikuldhr</li>
+          <li>Instagram @dhaherlabs — sosial — https://www.instagram.com/dhaherlabs/</li>
+          <li>Situs Pages — situs — https://dhaher-labs.codeberg.page/</li>
+          <li>Home Ops — agent otonom: monitor, mirror-sync, audit, publish</li>
+        </ul>
+      </div>
+
+      <div class="legend glass reveal" aria-labelledby="legend-title">
+        <h3 class="legend-title" id="legend-title">Keterangan Ekosistem</h3>
+        <ul class="legend-grid">
+          <li class="legend-item"><span class="lg-dot" style="--c:#F59E0B" aria-hidden="true"></span><div><strong>hub</strong><span>pusat ekosistem — semua node menaut ke sini</span></div></li>
+          <li class="legend-item"><span class="lg-dot" style="--c:#EDEDEF" aria-hidden="true"></span><div><strong>repo</strong><span>repositori publik (BlackHornet)</span></div></li>
+          <li class="legend-item"><span class="lg-dot" style="--c:#A8A29E" aria-hidden="true"></span><div><strong>org</strong><span>organisasi hosting di Codeberg / GitHub</span></div></li>
+          <li class="legend-item"><span class="lg-dot" style="--c:#78716C" aria-hidden="true"></span><div><strong>akun</strong><span>akun developer, origin dari mirror</span></div></li>
+          <li class="legend-item"><span class="lg-dot" style="--c:#FBBF24" aria-hidden="true"></span><div><strong>sosial</strong><span>kanal sosial — devlog harian</span></div></li>
+          <li class="legend-item"><span class="lg-dot" style="--c:#FDE68A" aria-hidden="true"></span><div><strong>situs</strong><span>halaman web publik</span></div></li>
+          <li class="legend-item"><span class="lg-dot" style="--c:#34D399" aria-hidden="true"></span><div><strong>agent</strong><span>proses otonom: monitor · mirror-sync · audit · publish</span></div></li>
+          <li class="legend-item"><span class="lg-dot is-dashed" style="--c:#52525B" aria-hidden="true"></span><div><strong>private</strong><span>repo internal, tanpa link publik</span></div></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 02 · REPOSITORI & KANAL ============ -->
+  <section class="section" id="repositori" aria-labelledby="repositori-title">
+    <div class="container">
+      <header class="section-head reveal">
+        <p class="section-kicker">02 · Repositori</p>
+        <h2 id="repositori-title">Repositori &amp; Kanal</h2>
+        <p class="section-sub">Sumber utama ada di Codeberg; GitHub berperan sebagai mirror baca-saja. Semua tautan terbuka di tab baru.</p>
+      </header>
+
+      <div class="cards">
+        <article class="card card-featured glass reveal">
+          <div class="card-top">
+            <h3>BlackHornet</h3>
+            <span class="badge badge-featured">utama</span>
+          </div>
+          <ul class="chips" aria-label="Tag teknologi BlackHornet">
+            <li>Rust</li>
+            <li>Python</li>
+            <li>paper-trading only</li>
+            <li>autonomous agents</li>
+          </ul>
+          <p class="card-desc">Koloni agent otonom — semua strategi berjalan paper-trading only, tanpa uang nyata.</p>
+          <div class="clone-box">
+            <code>git clone https://codeberg.org/mulkymalikuldhr/blackhornet.git</code>
+            <button type="button" class="btn-copy" data-copy="git clone https://codeberg.org/mulkymalikuldhr/blackhornet.git" aria-label="Salin perintah git clone BlackHornet">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              Salin
+            </button>
+          </div>
+          <div class="card-links">
+            <a href="https://codeberg.org/mulkymalikuldhr/blackhornet" target="_blank" rel="noopener noreferrer">Codeberg
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
+            </a>
+            <a href="https://github.com/mulkymalikuldhaher/blackhornet" target="_blank" rel="noopener noreferrer">GitHub mirror
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
+            </a>
+          </div>
+        </article>
+
+        <a class="card glass reveal" href="https://codeberg.org/Dhaher-Labs" target="_blank" rel="noopener noreferrer">
+          <div class="card-top">
+            <h3>Org Codeberg Dhaher-Labs</h3>
+            <span class="card-type">org</span>
+          </div>
+          <p class="card-desc">Organisasi pemilik repo publik di Codeberg — sumber utama ekosistem.</p>
+          <p class="card-note">fast-forward only · tanpa force-push</p>
+          <span class="card-go">Kunjungi
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
+          </span>
+        </a>
+
+        <a class="card glass reveal" href="https://github.com/dhaher-labs" target="_blank" rel="noopener noreferrer">
+          <div class="card-top">
+            <h3>Org GitHub dhaher-labs</h3>
+            <span class="card-type">org</span>
+          </div>
+          <p class="card-desc">Mirror organisasi di GitHub — baca-saja, mengikuti Codeberg.</p>
+          <p class="card-note">fast-forward only · tanpa force-push</p>
+          <span class="card-go">Kunjungi
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
+          </span>
+        </a>
+
+        <div class="card card-private glass reveal">
+          <div class="card-top">
+            <h3>kuta-ecosystem</h3>
+            <span class="badge badge-private">private</span>
+          </div>
+          <p class="card-desc">Ecosystem internal — tanpa mirror publik.</p>
+          <p class="card-note">Tidak tersedia link. Bagian ini sengaja ditutup dari publik.</p>
+        </div>
+
+        <a class="card glass reveal" href="https://www.instagram.com/dhaherlabs/" target="_blank" rel="noopener noreferrer">
+          <div class="card-top">
+            <h3>Instagram @dhaherlabs</h3>
+            <span class="card-type">sosial</span>
+          </div>
+          <p class="card-desc">Devlog harian &amp; build-in-public — proses pengembangan dibagikan apa adanya.</p>
+          <span class="card-go">Kunjungi
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
+          </span>
+        </a>
+
+        <a class="card card-wide glass reveal" href="https://dhaher-labs.codeberg.page/" target="_blank" rel="noopener noreferrer">
+          <div class="card-top">
+            <h3>Situs Pages</h3>
+            <span class="card-type">situs</span>
+          </div>
+          <p class="card-desc">Halaman ini — di-update otomatis dari state repo.</p>
+          <span class="card-go">Kunjungi
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
+          </span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 03 · KETERANGAN EKOSISTEM ============ -->
+  <section class="section" id="keterangan" aria-labelledby="keterangan-title">
+    <div class="container">
+      <header class="section-head reveal">
+        <p class="section-kicker">03 · Keterangan</p>
+        <h2 id="keterangan-title">Keterangan Ekosistem</h2>
+        <p class="section-sub">Aturan main yang membuat lab ini bisa diverifikasi siapa pun.</p>
+      </header>
+
+      <div class="notes glass reveal">
+        <dl class="notes-list">
+          <div class="note">
+            <dt>Kebijakan mirror</dt>
+            <dd>Fast-forward only, tanpa force-push. Status mirror diverifikasi lewat <code>ls-remote</code> sebelum dilaporkan IN_SYNC.</dd>
+          </div>
+          <div class="note">
+            <dt>Content gate</dt>
+            <dd>Perubahan isi lolos pytest baseline dulu (468 passed / 22 skipped) sebelum dipublikasikan ke mirror.</dd>
+          </div>
+          <div class="note">
+            <dt>Paper-trading</dt>
+            <dd>Semua strategi berjalan paper-trading only — simulasi tanpa uang nyata. Tidak ada klaim profit, tidak ada layanan ke pihak ketiga.</dd>
+          </div>
+          <div class="note">
+            <dt>Private vs public</dt>
+            <dd>kuta-ecosystem bersifat internal. Hanya artefak publik yang di-mirror dan dibahas di halaman ini.</dd>
+          </div>
+          <div class="note">
+            <dt>Data halaman</dt>
+            <dd>Semua angka di halaman ini dibaca dari file state saat build — tanpa overclaim.</dd>
+          </div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 04 · AGENT ============ -->
+  <section class="section" id="agent" aria-labelledby="agent-title">
+    <div class="container">
+      <header class="section-head reveal">
+        <p class="section-kicker">04 · Agent</p>
+        <h2 id="agent-title">Agent</h2>
+        <p class="section-sub">DHAHER-1 — agent yang menjaga lab ini. Tanya apa saja soal ekosistem.</p>
+      </header>
+
+      <div class="agent-card glass reveal">
+        <span class="agent-avatar" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.4 7.1L22 12l-7.6 2.9L12 22l-2.4-7.1L2 12l7.6-2.9z"/></svg>
+        </span>
+        <div class="agent-copy">
+          <p>Chat terbuka sebagai widget kecil di kanan bawah. Jawaban dibatasi pada fakta ekosistem — di luar itu, agent akan bilang jujur tidak tahu.</p>
+        </div>
+        <button type="button" class="btn btn-primary" data-open-chat>Buka Chat</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ============ FOOTER ============ -->
+<footer class="footer">
+  <div class="container footer-inner glass">
+    <p class="footer-note">Diperbarui otomatis dari state repo · <span data-eco="updated">n/a</span></p>
+    <ul class="footer-links">
+      <li><a href="https://codeberg.org/mulkymalikuldhr/blackhornet" target="_blank" rel="noopener noreferrer">BlackHornet</a></li>
+      <li><a href="https://codeberg.org/Dhaher-Labs" target="_blank" rel="noopener noreferrer">Org Codeberg</a></li>
+      <li><a href="https://github.com/dhaher-labs" target="_blank" rel="noopener noreferrer">Org GitHub</a></li>
+      <li><a href="https://www.instagram.com/dhaherlabs/" target="_blank" rel="noopener noreferrer">Instagram</a></li>
+      <li><a href="https://dhaher-labs.codeberg.page/" target="_blank" rel="noopener noreferrer">Situs Pages</a></li>
+    </ul>
+    <p class="footer-claim">tanpa overclaim: angka = state saat build</p>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="app.js" defer></script>
+<script src="agent.js" defer></script>
+</body>
+</html>

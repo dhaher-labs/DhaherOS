@@ -1,0 +1,4 @@
+file '/home/z/my-project/ig/assets/vid_20261104_2325/seg0.mp4'
+file '/home/z/my-project/ig/assets/vid_20261104_2325/seg1.mp4'
+file '/home/z/my-project/ig/assets/vid_20261104_2325/seg2.mp4'
+file '/home/z/my-project/ig/assets/vid_20261104_2325/seg3.mp4'

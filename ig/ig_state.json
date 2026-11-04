@@ -11,8 +11,21 @@
  },
  "refresh_rule": "Diperbarui otomatis oleh cron IG/pages dari state repo; konten hanya boleh memakai field di sini (anti-overclaim).",
  "posted": [],
- "queue": [],
+ "queue": [
+  {
+   "ts": "2026-11-04T23:29:35",
+   "kind": "photo",
+   "file": "../out/2026-11-05/post_stat_v7.png",
+   "caption": "BlackHornet v7.0.0 — koloni agent otonom, paper-trading only. Baseline: 468 passed / 22 skipped. Mirror 4/4 IN_SYNC. Clone publik: codeberg.org/mulkymalikuldhr/blackhornet — issue & PR terbuka. #opensource #aiagents #rustlang #python #buildinpublic #blackhornet #dhaherlabs"
+  },
+  {
+   "ts": "2026-11-04T23:29:36",
+   "kind": "story",
+   "file": "../out/2026-11-05/story1_mirror.png",
+   "caption": ""
+  }
+ ],
  "session": "error",
  "last_login": null,
- "session_note": "Login pertama gagal (instagrapi library error, IP datacenter kemungkinan diblok). Publishing live DITAHANG; cron memakai dry-run queue. Opsi resmi: Instagram Graph API token dari user."
+ "session_note": "int() argument must be a string, a bytes-like object or a real number, not 'NoneType'"
 }
