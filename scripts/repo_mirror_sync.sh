@@ -28,12 +28,14 @@ U_GH2="https://x-access-token:${T_GH2}@github.com/mulkymalikuldhrs/blackhornet.g
 U_GH1="https://x-access-token:${T_GH1}@github.com/mulkymalikuldhaher/blackhornet.git"
 U_ORG="https://x-access-token:${T_GH4}@github.com/dhaher-labs/blackhornet.git"
 U_CB="https://mulkymalikuldhr:${T_CB}@codeberg.org/mulkymalikuldhr/blackhornet.git"
+U_CB_ORG="https://mulkymalikuldhr:${T_CB}@codeberg.org/Dhaher-Labs/blackhornet.git"
 
 # URL bersih (tanpa token) utk remotes bernama di repo lokal
 CLEAN_GH2="https://github.com/mulkymalikuldhrs/blackhornet.git"
 CLEAN_GH1="https://github.com/mulkymalikuldhaher/blackhornet.git"
 CLEAN_ORG="https://github.com/dhaher-labs/blackhornet.git"
 CLEAN_CB="https://codeberg.org/mulkymalikuldhr/blackhornet.git"
+CLEAN_CB_ORG="https://codeberg.org/Dhaher-Labs/blackhornet.git"
 
 beat() { echo "[$(TZ='Asia/Shanghai' date +'%F %T %z')] $*" >> "$LOG"; }
 out()  { echo "$*"; }
@@ -110,11 +112,13 @@ cmd_push() {
   push_one "$U_GH1" "gh:mulkymalikuldhaher"    || fail=1
   push_one "$U_ORG" "gh:dhaher-labs(org)"      || fail=1
   push_one "$U_CB"  "codeberg:mulkymalikuldhr" || fail=1
+  push_one "$U_CB_ORG" "codeberg:Dhaher-Labs(org)" || fail=1
   # remotes bernama (URL bersih, tanpa token) untuk wiring manual
   ensure_remote gh-uldhrs    "$CLEAN_GH2"
   ensure_remote gh-uldaher   "$CLEAN_GH1"
   ensure_remote gh-org       "$CLEAN_ORG"
   ensure_remote codeberg     "$CLEAN_CB"
+  ensure_remote codeberg-org "$CLEAN_CB_ORG"
   return "$fail"
 }
 
