@@ -1,0 +1,6 @@
+[
+ {"kicker":"dhaher labs","title":"Kenapa BlackHornet?","sub":"Koloni agent otonom — open-source.","vo":"Kenapa BlackHornet? Ini koloni agen otonom yang kami bangun secara terbuka."},
+ {"kicker":"keamanan","title":"Paper-trading only","sub":"Tanpa uang nyata. Aman dipelajari.","vo":"Semua strategi berjalan paper-trading only, tanpa uang nyata."},
+ {"kicker":"status","title":"v7.0.0 · 468 tests","sub":"Rust + Python, clean rebuild.","vo":"Versi tujuh titik nol, dengan empat ratus enam puluh delapan tes lulus, dua puluh dua dilewati."},
+ {"kicker":"kontribusi","title":"Ikut membangun","sub":"codeberg.org/Dhaher-Labs","vo":"Mau ikut? Clone, buka issue, atau kirim pull request. Tautan ada di bio."}
+]

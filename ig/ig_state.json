@@ -1,0 +1,18 @@
+{
+ "created": "2026-11-05",
+ "account": "dhaherlabs",
+ "verified_facts": {
+  "version": "v7.0.0",
+  "tests": "468 passed / 22 skipped",
+  "mirror_in_sync": 5,
+  "clone_url": "https://codeberg.org/mulkymalikuldhr/blackhornet.git",
+  "org": "https://codeberg.org/Dhaher-Labs",
+  "site": "https://dhaher-labs.codeberg.page/"
+ },
+ "refresh_rule": "Diperbarui otomatis oleh cron IG/pages dari state repo; konten hanya boleh memakai field di sini (anti-overclaim).",
+ "posted": [],
+ "queue": [],
+ "session": "error",
+ "last_login": null,
+ "session_note": "Login pertama gagal (instagrapi library error, IP datacenter kemungkinan diblok). Publishing live DITAHANG; cron memakai dry-run queue. Opsi resmi: Instagram Graph API token dari user."
+}

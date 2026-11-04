@@ -135,5 +135,29 @@
   "daily_0900": "Job 486084 guardian harian (SUDAH ADA, jangan diduplikasi)",
   "daily_0800": "Job 503818 governance report harian",
   "removed_2026_11_05": "Job 503817/503822/503823/503820 (5/15-menit) DIHAPUS anti-abuse per direktif USER — jangan dibuat ulang"
+ },
+ "pages_site": {
+  "url": "https://dhaher-labs.codeberg.page/",
+  "repo": "Dhaher-Labs/pages (codeberg id 2122655)",
+  "cron": "Job 503984 Senin 10:00 Jakarta",
+  "rule": "angka dibaca dari state saat build, tanpa overclaim"
+ },
+ "instagram_ops": {
+  "account": "dhaherlabs",
+  "creds": "upload/ig_creds.txt (chmod 600, jangan di-echo)",
+  "brand": "ig/BRAND.md (anti-slop)",
+  "calendar": "ig/CONTENT_CALENDAR.json",
+  "roles": "ig/ig_roles.json (6 role, delegasi sub-agent)",
+  "state": "ig/ig_state.json (verified_facts sumber kebenaran konten)",
+  "pipeline": [
+   "ig/pipeline/render_card.py (HTML->PNG)",
+   "ig/pipeline/make_video.py (9:16 TTS+subtitle)",
+   "ig/pipeline/ig_post.py (instagrapi; dry-run default; session cache)"
+  ],
+  "crons": {
+   "daily": "Job 503983 09:30",
+   "weekly_video": "Job 503985 Sabtu 10:00"
+  },
+  "status_publish": "LIVE DITAHANG: login pertama gagal (library/IP datacenter); semua konten masuk queue; opsi resmi: Instagram Graph API token"
  }
 }

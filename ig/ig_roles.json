@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "created": "2026-11-05",
+  "source": "direktif USER 2026-11-05: kelola akun IG dhaherlabs, delegasi semua role ke sub-agent",
+  "rotation_index": 0,
+  "note": "Setiap cron IG memilih role berikutnya (round-robin) utk review kualitas SEBELUM publish: sub-agent review ONLY (temuan + skor), eksekusi tetap oleh agent utama. Anti-slop check dari BRAND.md wajib di setiap review.",
+  "roles": [
+    {"seq": 0, "title": "Content Strategist", "scope": "pilih topic sesuai CONTENT_CALENDAR.json + validasi fakta ke ig_state.json; tolak topik tanpa bukti"},
+    {"seq": 1, "title": "Copywriter (ID)", "scope": "caption Indonesia: hook 1 kalimat, body faktual, CTA konkret, maks 2 emoji, hashtag core"},
+    {"seq": 2, "title": "Visual Designer", "scope": "review kartu HTML: kontras, hierarki, brand amber/dark, tanpa AI-image slop"},
+    {"seq": 3, "title": "Video Editor", "scope": "review video 9:16: sinkron subtitle-suara, durasi 30-60s, tanpa overclaim di VO"},
+    {"seq": 4, "title": "Community Manager", "scope": "story harian 3x + balasan komentar wajar; tandai pertanyaan teknis utk eskalasi"},
+    {"seq": 5, "title": "Compliance Auditor", "scope": "cek akhir: tidak ada klaim tak terverifikasi, tidak bocor kredensial/internal, ToS IG (tanpa spam)"}
+  ]
+}

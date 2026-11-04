@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "created": "2026-11-05",
+  "timezone": "Asia/Jakarta",
+  "weekly_themes": [
+    {"dow": "mon", "theme": "devlog", "desc": "Update progres nyata pekan lalu (dari worklog/audit) — tanpa overclaim"},
+    {"dow": "tue", "theme": "code", "desc": "Snippet/arsitektur BlackHornet yang benar-benar ada di repo"},
+    {"dow": "wed", "theme": "stat", "desc": "Kartu angka terverifikasi: tests, versi, remote, commit"},
+    {"dow": "thu", "theme": "howto", "desc": "Cara clone/jalankan/kontribusi (langkah nyata, paper-trading only)"},
+    {"dow": "fri", "theme": "news", "desc": "Berita niche OSS/quant-agent dari repo + ekosistem, link sumber"},
+    {"dow": "sat", "theme": "video", "desc": "Video mingguan 9:16 (HTML->video + TTS + subtitle)"},
+    {"dow": "sun", "theme": "community", "desc": "Apresiasi kontributor + ajakan issue/PR"}
+  ],
+  "stories_daily_min": 3,
+  "story_slots": ["pagi (teaser/stat)", "siang (code/howto)", "malam (CTA kontribusi)"],
+  "video_weekly_dow": "sat",
+  "no_overclaim_rule": "Semua konten WAJIB memvalidasi fakta ke /home/z/my-project/ig/ig_state.json + worklog + remote_sync_state.json sebelum publish. Angka tidak valid = konten dibuang, bukan dipaksakan.",
+  "hashtags_core": ["#opensource", "#aiagents", "#quant", "#rustlang", "#python", "#buildinpublic", "#dhaherlabs", "#blackhornet"]
+}
