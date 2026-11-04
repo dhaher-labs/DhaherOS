@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "created": "2026-11-05 05:05 (+0800)",
+  "source": "upload/ROLES.txt",
+  "rotation_index": 0,
+  "last_run": null,
+  "note": "Orchestrator 1-jam memilih role berikutnya (round-robin via rotation_index). Satu sub-agent per run (Task tool), SATU increment kecil terverifikasi. Perubahan isi /home/z/blackhornet WAJIB pytest hijau (baseline 468 passed / 22 skipped); metadata/ops-only boleh tanpa pytest tapi wajib worklog.",
+  "roles": [
+    {
+      "seq": 0,
+      "title": "DevOps Engineer",
+      "roles_txt_ref": "#13 no.352",
+      "scope": "mirror & wiring: verifikasi remote_registry vs realitas, jalankan sync check/apply, rapikan remote URLs (tanpa token), pastikan push_all_verify konsisten",
+      "example_increments": ["audit registry vs git remote -v", "tes dry-run push verify", "rapikan entri registry kadaluarsa"]
+    },
+    {
+      "seq": 1,
+      "title": "Site Reliability Engineer (SRE)",
+      "roles_txt_ref": "#13 no.354",
+      "scope": "kesehatan ops: ecosystem_state.json, mirror_sync.log anomali, runbook pemulihan, latency check",
+      "example_increments": ["ringkas anomali 24j dari mirror_sync.log", "perbarui runbook recovery di ECOSYSTEM_OPS.md (file proyek, bukan repo)"]
+    },
+    {
+      "seq": 2,
+      "title": "Financial Writer / Technical Writer",
+      "roles_txt_ref": "#25 no.551",
+      "scope": "koherensi README (3 bahasa) & CHANGELOG vs tag aktif; laporan drift dokumentasi",
+      "example_increments": ["bandingkan CHANGELOG.md vs tag v7.0.0", "cek README_id/README_zh vs README.md section utama"]
+    },
+    {
+      "seq": 3,
+      "title": "Release Manager",
+      "roles_txt_ref": "ad-hoc (turunan #12 engineering)",
+      "scope": "konsistensi tag & version: tag terproteksi, changelog header, desc version string",
+      "example_increments": ["verifikasi tag v7.0.0 unchanged di 5 remote", "cek tidak ada version mismatch desc vs tag"]
+    },
+    {
+      "seq": 4,
+      "title": "Security Auditor",
+      "roles_txt_ref": "#14 no.396",
+      "scope": "scan rahasia: pastikan tidak ada token di .git/config, di repo content, atau di log output; sanitasi error push",
+      "example_increments": ["git -C /home/z/blackhornet remote -v | grep -c token (harap 0)", "scan mirror_sync.log utk kebocoran"]
+    },
+    {
+      "seq": 5,
+      "title": "Platform Engineer",
+      "roles_txt_ref": "#13 no.355",
+      "scope": "CI/CD pipeline: cek .github/workflows, status runs terkini via API, wiring workflows antar-remote",
+      "example_increments": ["list GitHub Actions runs terakhir per repo", "review ci.yml triggers vs branch protection"]
+    },
+    {
+      "seq": 6,
+      "title": "Quality Engineer",
+      "roles_txt_ref": "ad-hoc (turunan #15 validation)",
+      "scope": "gerbang kualitas: pytest/ruff/mypy baseline health (TANPA mengubah kode), catat drift baseline",
+      "example_increments": ["pytest -q ringkas (jika <3 menit)", "verifikasi baseline 468/22 masih valid"]
+    },
+    {
+      "seq": 7,
+      "title": "Knowledge Archivist / Memory Curator",
+      "roles_txt_ref": "#26 no.572",
+      "scope": "kurasi memori: worklog terstruktur, registry/state konsisten, arsip keputusan",
+      "example_increments": ["rapikan entri worklog ganda", "update registry note kadaluarsa"]
+    }
+  ]
+}
