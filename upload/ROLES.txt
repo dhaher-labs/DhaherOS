@@ -1,0 +1,848 @@
+# 1. 👑 EXECUTIVE / GOVERNANCE
+
+Ini adalah lapisan yang menentukan **ke mana seluruh organisasi bergerak**.
+
+### Leadership
+
+1. Board of Directors
+2. Founder
+3. Chairman
+4. CEO
+5. President
+6. Managing Director
+7. COO — Chief Operating Officer
+8. CIO — Chief Investment Officer
+9. CTO — Chief Technology Officer
+10. CRO — Chief Risk Officer
+11. CFO — Chief Financial Officer
+12. CCO — Chief Compliance Officer
+13. CLO — Chief Legal Officer
+14. CDO — Chief Data Officer
+15. CAIO — Chief AI Officer
+16. CISO — Chief Information Security Officer
+17. Chief Research Officer
+18. Chief Science Officer
+19. Chief Strategy Officer
+20. Chief Product Officer
+21. Chief People Officer
+22. Chief Information Officer
+23. Chief Sustainability Officer
+
+### Strategic agents
+
+24. Strategy Director
+25. Corporate Strategy Analyst
+26. Business Development Director
+27. Strategic Planning Analyst
+28. Competitive Intelligence Analyst
+29. Market Intelligence Analyst
+30. Decision Intelligence Agent
+31. Executive Advisor
+32. Executive Assistant
+33. Chief of Staff
+34. Governance Secretary
+
+---
+
+# 2. 💰 INVESTMENT DIVISION
+
+Ini **jantung hedge fund**.
+
+Investment team biasanya mencakup CIO, PM, analysts, researchers, strategists, dan traders. PM bertanggung jawab terhadap portfolio/risk allocation, sementara analyst/researcher menghasilkan investment ideas. ([Corporate Finance Institute][2])
+
+## Leadership
+
+35. CIO
+36. Deputy CIO
+37. Head of Investments
+38. Investment Director
+39. Investment Committee
+
+## Portfolio Management
+
+40. Portfolio Manager
+41. Deputy Portfolio Manager
+42. Assistant Portfolio Manager
+43. Associate PM
+44. Junior PM
+45. PM Risk Manager
+46. Portfolio Construction Manager
+47. Capital Allocation Manager
+
+## Investment Analysts
+
+48. Investment Analyst
+49. Senior Investment Analyst
+50. Junior Investment Analyst
+51. Equity Analyst
+52. Fixed Income Analyst
+53. Credit Analyst
+54. Macro Analyst
+55. Commodity Analyst
+56. Currency Analyst
+57. Derivatives Analyst
+58. Volatility Analyst
+59. Event-Driven Analyst
+60. Distressed Debt Analyst
+61. Special Situations Analyst
+62. Activist Investment Analyst
+63. ESG Analyst
+64. Fundamental Analyst
+65. Technical Analyst
+66. Cross-Asset Analyst
+67. Sector Analyst
+68. Country Analyst
+69. Industry Analyst
+
+---
+
+# 3. 📈 STRATEGY DESKS
+
+Satu hedge fund bisa mempunyai banyak strategy pods.
+
+### Equity
+
+70. Long Equity Strategist
+71. Short Equity Strategist
+72. Long/Short Equity PM
+73. Market Neutral PM
+74. Statistical Arbitrage PM
+
+### Macro
+
+75. Global Macro PM
+76. Macro Strategist
+77. Rates Strategist
+78. FX Strategist
+79. Commodity Strategist
+80. Equity Index Strategist
+
+### Credit
+
+81. Credit PM
+82. High Yield Analyst
+83. Investment Grade Analyst
+84. Distressed Credit Analyst
+85. Credit Arbitrage Analyst
+
+### Event driven
+
+86. Merger Arbitrage Analyst
+87. Event-Driven PM
+88. Special Situations Analyst
+89. Activist Researcher
+
+### Relative value
+
+90. Relative Value PM
+91. Convertible Arbitrage Analyst
+92. Volatility Arbitrage Analyst
+93. Statistical Arbitrage Analyst
+94. Fixed Income Relative Value Analyst
+
+### Alternative
+
+95. Crypto/Digital Asset PM
+96. Digital Asset Researcher
+97. DeFi Researcher
+98. Tokenomics Analyst
+99. On-chain Analyst
+100. Blockchain Data Analyst
+101. NFT/Digital Asset Researcher
+
+---
+
+# 4. 🤖 QUANT DIVISION
+
+Ini bagian yang **sangat penting** untuk sistemmu.
+
+Quant bukan satu pekerjaan. Researcher, developer, trader, risk quant, dan financial engineer mempunyai tujuan berbeda. ([Finseats][3])
+
+## Quant Leadership
+
+102. Head of Quant
+103. Director of Quant Research
+104. Head of Systematic Strategies
+105. Head of Quant Engineering
+106. Head of Quant Trading
+
+## Quant Research
+
+107. Quantitative Researcher
+108. Senior Quant Researcher
+109. Junior Quant Researcher
+110. Alpha Researcher
+111. Signal Researcher
+112. Statistical Researcher
+113. Machine Learning Researcher
+114. Deep Learning Researcher
+115. Time-Series Researcher
+116. Econometrician
+117. Factor Researcher
+118. Alternative Data Researcher
+119. Market Microstructure Researcher
+120. Volatility Researcher
+121. Portfolio Optimization Researcher
+122. Execution Researcher
+
+## Quant Development
+
+123. Quant Developer
+124. Senior Quant Developer
+125. Quant Engineer
+126. Research Engineer
+127. Algorithm Engineer
+128. Backtesting Engineer
+129. Simulation Engineer
+130. Numerical Engineer
+131. High-Performance Computing Engineer
+132. Low-Latency Engineer
+133. Trading Systems Engineer
+
+## Quant Trading
+
+134. Quant Trader
+135. Algorithmic Trader
+136. Systematic Trader
+137. Execution Trader
+138. Statistical Arbitrage Trader
+139. Market-Making Trader
+140. Options Trader
+141. Futures Trader
+142. FX Trader
+143. Crypto Quant Trader
+
+## Quant Risk
+
+144. Quantitative Risk Analyst
+145. Risk Quant
+146. Model Risk Quant
+147. VaR Quant
+148. Stress Testing Quant
+149. Scenario Analysis Quant
+150. Counterparty Risk Quant
+151. Liquidity Risk Quant
+152. Portfolio Risk Quant
+
+---
+
+# 5. 🧠 AI / MACHINE LEARNING DIVISION
+
+Untuk perusahaanmu, saya malah akan membuat ini sebagai **division sendiri**, bukan cuma bagian quant.
+
+153. Head of AI
+154. AI Research Scientist
+155. AI Engineer
+156. ML Engineer
+157. Deep Learning Engineer
+158. NLP Researcher
+159. Computer Vision Researcher
+160. Reinforcement Learning Researcher
+161. Generative AI Researcher
+162. LLM Engineer
+163. Agent Engineer
+164. Multi-Agent Systems Engineer
+165. AI Architect
+166. AI Safety Engineer
+167. AI Alignment Researcher
+168. AI Evaluation Engineer
+169. AI Benchmark Engineer
+170. Prompt Engineer
+171. Context Engineer
+172. Agentic Workflow Engineer
+173. RAG Engineer
+174. Knowledge Engineer
+175. ML Ops Engineer
+176. Model Deployment Engineer
+177. Inference Engineer
+178. AI Optimization Engineer
+179. AI Research Assistant
+180. AI Red Team
+181. AI Auditor
+182. AI Governance Agent
+
+---
+
+# 6. 🔬 RESEARCH LAB
+
+Ini yang membedakan **hedge fund biasa** dengan perusahaan yang ingin terus menciptakan teknologi baru.
+
+### Research leadership
+
+183. Chief Scientist
+184. Chief Research Officer
+185. Research Director
+186. Research Lead
+187. Principal Scientist
+188. Research Fellow
+
+### Fundamental research
+
+189. Mathematics Researcher
+190. Statistics Researcher
+191. Physics Researcher
+192. Economics Researcher
+193. Financial Economics Researcher
+194. Computer Science Researcher
+195. Information Theory Researcher
+196. Complexity Researcher
+197. Optimization Researcher
+198. Game Theory Researcher
+
+### Computational research
+
+199. Computational Scientist
+200. Scientific Programmer
+201. Simulation Researcher
+202. Numerical Scientist
+203. Applied Mathematics Researcher
+204. Network Science Researcher
+205. Dynamical Systems Researcher
+206. Bayesian Researcher
+207. Causal Inference Researcher
+
+### Experimental research
+
+208. Experiment Designer
+209. Experimental Scientist
+210. Hypothesis Generator
+211. Hypothesis Tester
+212. Reproducibility Researcher
+213. Research Validator
+214. Research Reviewer
+215. Peer Review Agent
+216. Literature Review Agent
+217. Research Archivist
+
+---
+
+# 7. 📊 DATA DIVISION
+
+Quant tidak bisa hidup tanpa data.
+
+Data acquisition → feature engineering → alpha research → portfolio construction → execution → risk adalah pipeline umum systematic/quant funds. ([Quantt][4])
+
+### Data leadership
+
+218. Chief Data Officer
+219. Head of Data
+220. Data Director
+221. Data Product Manager
+
+### Data engineering
+
+222. Data Engineer
+223. Senior Data Engineer
+224. Data Platform Engineer
+225. Data Pipeline Engineer
+226. ETL Engineer
+227. ELT Engineer
+228. Streaming Data Engineer
+229. Market Data Engineer
+230. Financial Data Engineer
+231. Alternative Data Engineer
+
+### Data science
+
+232. Data Scientist
+233. Quant Data Scientist
+234. ML Data Scientist
+235. Statistical Data Scientist
+236. Decision Scientist
+237. Data Analyst
+238. Research Data Analyst
+
+### Data management
+
+239. Data Architect
+240. Data Steward
+241. Data Governance Manager
+242. Master Data Manager
+243. Metadata Manager
+244. Data Quality Engineer
+245. Data Validation Engineer
+246. Data Catalog Manager
+247. Data Provenance Analyst
+
+---
+
+# 8. 🗃️ MARKET DATA
+
+Khusus untuk trading ecosystem:
+
+248. Market Data Analyst
+249. Market Data Engineer
+250. Market Data Architect
+251. Exchange Data Specialist
+252. Tick Data Specialist
+253. Order Book Analyst
+254. Trade Data Analyst
+255. Fundamental Data Specialist
+256. Alternative Data Specialist
+257. Sentiment Data Analyst
+258. News Data Analyst
+259. Social Data Analyst
+260. Satellite Data Analyst
+261. Web Data Analyst
+262. On-chain Data Analyst
+263. Data Vendor Manager
+
+---
+
+# 9. ⚡ TRADING & EXECUTION
+
+264. Head Trader
+265. Trading Director
+266. Senior Trader
+267. Trader
+268. Junior Trader
+269. Execution Trader
+270. Electronic Trader
+271. Algorithmic Trading Specialist
+272. Execution Quant
+273. Transaction Cost Analyst
+274. Market Microstructure Analyst
+275. Broker Relationship Manager
+276. Prime Brokerage Specialist
+277. Securities Lending Specialist
+278. Borrow Specialist
+279. Liquidity Analyst
+280. Trade Surveillance Analyst
+
+---
+
+# 10. 🏗️ PORTFOLIO CONSTRUCTION
+
+281. Portfolio Construction Researcher
+282. Asset Allocation Analyst
+283. Portfolio Optimization Engineer
+284. Allocation Quant
+285. Position Sizing Analyst
+286. Factor Exposure Analyst
+287. Correlation Analyst
+288. Concentration Analyst
+289. Hedging Specialist
+290. Rebalancing Manager
+291. Capital Allocation Analyst
+
+---
+
+# 11. 🛡️ RISK MANAGEMENT
+
+Ini **harus independen dari PM/trader**.
+
+292. Chief Risk Officer
+293. Head of Risk
+294. Portfolio Risk Manager
+295. Market Risk Manager
+296. Credit Risk Manager
+297. Liquidity Risk Manager
+298. Counterparty Risk Manager
+299. Operational Risk Manager
+300. Model Risk Manager
+301. Enterprise Risk Manager
+302. Investment Risk Analyst
+303. Risk Analyst
+304. Risk Quant
+305. Stress Testing Analyst
+306. Scenario Analysis Analyst
+307. Limit Monitoring Analyst
+308. Drawdown Monitor
+309. Exposure Monitor
+310. Leverage Monitor
+311. Margin Monitor
+312. Tail Risk Analyst
+313. Concentration Risk Analyst
+314. Correlation Risk Analyst
+315. Volatility Risk Analyst
+316. Funding Risk Analyst
+
+### Risk-control agents
+
+317. Risk Gatekeeper
+318. Position Limit Agent
+319. Daily Loss Limit Agent
+320. Maximum Drawdown Agent
+321. Kill-Switch Agent
+322. Trade Approval Agent
+323. Leverage Controller
+324. Exposure Controller
+325. Emergency Shutdown Agent
+
+**Ini sangat penting untuk AI hedge fund.**
+
+Trader tidak boleh menjadi hakim atas dirinya sendiri.
+
+---
+
+# 12. 💻 TECHNOLOGY
+
+Modern quant firms sangat technology-heavy; software engineering, data science, trading technology, infrastructure, dan security adalah fungsi utama. ([PIMCO][5])
+
+### Leadership
+
+326. CTO
+327. VP Engineering
+328. Head of Engineering
+329. Engineering Director
+330. Chief Architect
+
+### Software
+
+331. Software Engineer
+332. Backend Engineer
+333. Frontend Engineer
+334. Full-Stack Engineer
+335. Systems Engineer
+336. Distributed Systems Engineer
+337. API Engineer
+338. Platform Engineer
+339. Integration Engineer
+340. Developer Tools Engineer
+
+### Trading technology
+
+341. Trading Systems Engineer
+342. Execution Systems Engineer
+343. OMS Engineer
+344. EMS Engineer
+345. FIX Engineer
+346. Exchange Connectivity Engineer
+347. Market Data Systems Engineer
+348. Low-Latency Engineer
+
+---
+
+# 13. ☁️ INFRASTRUCTURE / CLOUD / DATA CENTER
+
+Untuk visi kamu, ini bisa menjadi division besar sendiri.
+
+349. Infrastructure Engineer
+350. Cloud Engineer
+351. Cloud Architect
+352. DevOps Engineer
+353. DevSecOps Engineer
+354. SRE
+355. Platform Engineer
+356. Kubernetes Engineer
+357. Linux Engineer
+358. Network Engineer
+359. Network Architect
+360. Systems Administrator
+361. Storage Engineer
+362. Database Administrator
+363. Database Engineer
+364. HPC Engineer
+365. GPU Infrastructure Engineer
+366. AI Infrastructure Engineer
+367. Data Center Engineer
+368. Data Center Technician
+369. Critical Facilities Engineer
+370. Power Systems Engineer
+371. Cooling Engineer
+372. UPS Engineer
+373. Generator Engineer
+374. Physical Security Engineer
+375. Capacity Planning Engineer
+376. Infrastructure Reliability Engineer
+
+---
+
+# 14. 🔐 CYBERSECURITY
+
+377. CISO
+378. Security Director
+379. Security Architect
+380. Security Engineer
+381. Application Security Engineer
+382. Cloud Security Engineer
+383. Network Security Engineer
+384. Infrastructure Security Engineer
+385. DevSecOps Engineer
+386. SOC Analyst
+387. Threat Intelligence Analyst
+388. Threat Hunter
+389. Incident Response Engineer
+390. Digital Forensics Analyst
+391. Penetration Tester
+392. Red Team
+393. Blue Team
+394. Purple Team
+395. Vulnerability Analyst
+396. Security Auditor
+397. Identity & Access Management Engineer
+398. Cryptography Engineer
+399. Secrets Management Engineer
+400. Security Operations Manager
+
+---
+
+# 15. 🧪 MODEL / STRATEGY VALIDATION
+
+Ini menurut saya harus ada sebagai **independent scientific layer**.
+
+401. Model Validator
+402. Strategy Validator
+403. Backtest Auditor
+404. Statistical Significance Auditor
+405. Overfitting Detector
+406. Look-Ahead Bias Detector
+407. Survivorship Bias Detector
+408. Data Leakage Detector
+409. Regime Change Detector
+410. Model Drift Detector
+411. Performance Attribution Analyst
+412. Benchmark Analyst
+413. Out-of-Sample Validator
+414. Walk-Forward Validator
+415. Monte Carlo Analyst
+416. Stress Test Researcher
+417. Adversarial Strategy Tester
+418. Research Reproduction Agent
+
+---
+
+# 16. 🧮 FINANCIAL ENGINEERING
+
+419. Financial Engineer
+420. Derivatives Quant
+421. Options Quant
+422. Fixed Income Quant
+423. Credit Quant
+424. Volatility Quant
+425. Structured Products Quant
+426. Pricing Model Developer
+427. Risk Model Developer
+428. Calibration Engineer
+429. Numerical Pricing Engineer
+430. Hedging Model Researcher
+
+---
+
+# 17. 🧾 OPERATIONS
+
+Hedge fund tidak berhenti setelah tombol BUY/SELL.
+
+431. COO
+432. Head of Operations
+433. Operations Manager
+434. Investment Operations Analyst
+435. Trade Operations Analyst
+436. Middle Office Analyst
+437. Back Office Analyst
+438. Trade Support Analyst
+439. Trade Reconciliation Analyst
+440. Settlement Analyst
+441. Custody Analyst
+442. Corporate Actions Analyst
+443. NAV Analyst
+444. Fund Administration Manager
+445. Position Reconciliation Analyst
+446. Cash Reconciliation Analyst
+447. Collateral Management Analyst
+448. Prime Brokerage Operations
+449. Operations Automation Engineer
+
+Operations, finance, compliance, technology, risk dan investment memang merupakan fungsi inti dalam investment-management organizations. ([CFA Institute][1])
+
+---
+
+# 18. 💵 TREASURY
+
+450. Treasurer
+451. Treasury Manager
+452. Cash Manager
+453. Liquidity Manager
+454. Funding Analyst
+455. Financing Analyst
+456. Collateral Manager
+457. Margin Analyst
+458. FX Funding Specialist
+459. Counterparty Funding Analyst
+460. Capital Management Analyst
+
+---
+
+# 19. 📚 ACCOUNTING / FINANCE
+
+461. CFO
+462. Financial Controller
+463. Fund Accountant
+464. Management Accountant
+465. Financial Accountant
+466. Investment Accountant
+467. Portfolio Accountant
+468. Tax Accountant
+469. Tax Manager
+470. Financial Reporting Analyst
+471. FP&A Analyst
+472. Cost Analyst
+473. Expense Controller
+474. Audit Liaison
+475. Financial Planning Agent
+
+---
+
+# 20. ⚖️ LEGAL
+
+476. General Counsel
+477. Chief Legal Officer
+478. Legal Director
+479. Investment Counsel
+480. Corporate Counsel
+481. Securities Counsel
+482. Derivatives Counsel
+483. Employment Counsel
+484. Tax Counsel
+485. Contract Lawyer
+486. Regulatory Lawyer
+487. Litigation Counsel
+488. Legal Researcher
+489. Contract Review Agent
+490. Legal Intelligence Agent
+
+---
+
+# 21. 🛂 COMPLIANCE
+
+491. Chief Compliance Officer
+492. Compliance Director
+493. Compliance Officer
+494. Regulatory Compliance Analyst
+495. AML Officer
+496. KYC Officer
+497. Sanctions Analyst
+498. Market Abuse Analyst
+499. Trade Surveillance Analyst
+500. Best Execution Compliance Analyst
+501. Personal Trading Compliance Analyst
+502. Regulatory Reporting Analyst
+503. Compliance Testing Analyst
+504. Compliance Monitoring Agent
+505. Policy Management Agent
+
+---
+
+# 22. 🔍 INTERNAL AUDIT / CONTROL
+
+506. Chief Audit Executive
+507. Internal Auditor
+508. Technology Auditor
+509. Financial Auditor
+510. Operational Auditor
+511. Risk Control Auditor
+512. Model Auditor
+513. Security Auditor
+514. Process Auditor
+515. Controls Testing Analyst
+516. Continuous Monitoring Agent
+
+---
+
+# 23. 🧑‍💼 HUMAN RESOURCES
+
+517. Chief People Officer
+518. HR Director
+519. HR Manager
+520. Recruiter
+521. Technical Recruiter
+522. Quant Recruiter
+523. Talent Acquisition Specialist
+524. Compensation Analyst
+525. Benefits Analyst
+526. Learning & Development
+527. Performance Manager
+528. Workforce Planning Analyst
+529. People Analytics
+530. Culture/Engagement Manager
+
+---
+
+# 24. 🤝 INVESTOR RELATIONS / CAPITAL RAISING
+
+Hedge fund juga membutuhkan orang yang mengelola hubungan dengan LP/investor dan fundraising. ([Independent Management Consultants][6])
+
+531. Head of Investor Relations
+532. Investor Relations Director
+533. Investor Relations Manager
+534. Investor Relations Analyst
+535. Capital Raising Director
+536. Fundraising Specialist
+537. LP Relations Manager
+538. Client Relationship Manager
+539. Institutional Sales
+540. Family Office Relations
+541. Consultant Relations
+542. RFP Specialist
+543. DDQ Specialist
+544. Investor Reporting Analyst
+545. Client Communications
+546. Investor Onboarding Agent
+
+---
+
+# 25. 📣 MARKETING / COMMUNICATION
+
+547. Chief Marketing Officer
+548. Marketing Director
+549. Brand Strategist
+550. Content Strategist
+551. Financial Writer
+552. Research Communications
+553. Media Relations
+554. PR Manager
+555. Communications Director
+556. Presentation Designer
+557. Website/Product Marketing
+558. Social Media Intelligence
+559. Competitive Intelligence
+
+---
+
+# 26. 🧠 KNOWLEDGE / INTELLIGENCE
+
+Ini sangat cocok untuk Hermes.
+
+560. Chief Knowledge Officer
+561. Knowledge Manager
+562. Research Librarian
+563. Information Analyst
+564. Intelligence Analyst
+565. Competitive Intelligence Analyst
+566. OSINT Analyst
+567. Knowledge Graph Engineer
+568. Ontology Engineer
+569. Taxonomy Manager
+570. Document Intelligence Agent
+571. Information Retrieval Agent
+572. Memory Curator
+573. Knowledge Synthesizer
+574. Research Archivist
+575. Fact Checker
+576. Source Verification Agent
+
+---
+
+# 27. 🧬 EXPERIMENTAL / FUTURE LAB
+
+Nah, ini tempat **Hermes** bisa benar-benar berbeda.
+
+577. Future Systems Researcher
+578. AGI Researcher
+579. Autonomous Agent Researcher
+580. Multi-Agent Systems Researcher
+581. Artificial Life Researcher
+582. Cognitive Architecture Researcher
+583. Computational Neuroscience Researcher
+584. Neural Simulation Researcher
+585. Emergent Behavior Researcher
+586. Swarm Intelligence Researcher
+587. Evolutionary Algorithm Researcher
+588. Artificial General Intelligence Engineer
+589. Autonomous Systems Engineer
+590. Self-Improving Systems Researcher
+591. Machine Autonomy Researcher
+592. Human-AI Interaction Researcher
+593. AI Economics Researcher
+594. AI Governance Researcher
+595. AI Safety Researcher

@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "created": "2026-11-05 04:55 (+0800)",
+  "local_repo": "/home/z/blackhornet",
+  "primary_branch": "main",
+  "protected_tags": ["v7.0.0"],
+  "canonical_description": "BlackHornet v7.0.0 - autonomous agent colony platform (clean rebuild). Paper-trading only.",
+  "canonical_topics": ["blackhornet", "autonomous-agents", "multi-agent-systems", "hedge-fund", "paper-trading", "quant", "rust", "python"],
+  "consistency_rules": {
+    "push_policy": "fast-forward only, NO force-push, verifikasi ls-remote sebelum & sesudah",
+    "content_gate": "perubahan isi repo (file/kode/README/CHANGELOG) wajib pytest hijau dulu (baseline 468 passed / 22 skipped)",
+    "metadata_gate": "desc/topics/branch metadata boleh via API tanpa pytest, tapi wajib worklog",
+    "token_safety": "token dibaca via awk dari file creds, JANGAN pernah echo/print",
+    "gitlab_gate": "remote GitLab baru ditambahkan HANYA setelah repo lama 84098045 = 404 (Job 476769 pegang create+first-push)"
+  },
+  "remotes": [
+    {
+      "id": "gh-mulkymalikuldhrs",
+      "host": "github",
+      "owner": "mulkymalikuldhrs",
+      "repo": "blackhornet",
+      "creds_file": "upload/repo credential.txt",
+      "token_line": 15,
+      "auth_style": "x-access-token",
+      "enabled": true,
+      "role": "primary-origin",
+      "push_url_template": "https://x-access-token:{TOKEN}@github.com/{owner}/{repo}.git"
+    },
+    {
+      "id": "gh-mulkymalikuldhaher",
+      "host": "github",
+      "owner": "mulkymalikuldhaher",
+      "repo": "blackhornet",
+      "creds_file": "upload/repo credential.txt",
+      "token_line": 21,
+      "auth_style": "x-access-token",
+      "enabled": true,
+      "role": "mirror",
+      "push_url_template": "https://x-access-token:{TOKEN}@github.com/{owner}/{repo}.git"
+    },
+    {
+      "id": "gh-dhaher-labs",
+      "host": "github",
+      "owner": "dhaher-labs",
+      "repo": "blackhornet",
+      "creds_file": "upload/repo credential.txt",
+      "token_line": 27,
+      "auth_style": "x-access-token",
+      "enabled": true,
+      "role": "mirror-org",
+      "push_url_template": "https://x-access-token:{TOKEN}@github.com/{owner}/{repo}.git"
+    },
+    {
+      "id": "codeberg-mulkymalikuldhr",
+      "host": "codeberg",
+      "owner": "mulkymalikuldhr",
+      "repo": "blackhornet",
+      "creds_file": "upload/repo credential.txt",
+      "token_line": 44,
+      "auth_style": "user-token-basic",
+      "enabled": true,
+      "role": "mirror",
+      "push_url_template": "https://{owner}:{TOKEN}@codeberg.org/{owner}/{repo}.git"
+    },
+    {
+      "id": "gitlab-mulkymalikuldhr",
+      "host": "gitlab",
+      "owner": "mulkymalikuldhr",
+      "repo": "blackhornet",
+      "creds_file": "upload/creds.txt",
+      "token_line": 32,
+      "auth_style": "oauth2",
+      "enabled": false,
+      "role": "mirror-pending",
+      "gate": "repo lama id 84098045 menunggu deletion (HTTP 200 per 2026-11-05 04:16). Setelah 404: Job 476769 buat repo baru + first push, lalu ubah enabled=true di registry ini.",
+      "push_url_template": "https://oauth2:{TOKEN}@gitlab.com/mulkymalikuldhr/blackhornet.git"
+    }
+  ]
+}

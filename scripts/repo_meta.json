@@ -1,0 +1,17 @@
+{
+  "description": "BlackHornet v7.0.0 - autonomous agent colony platform (clean rebuild). Paper-trading only.",
+  "homepage": "",
+  "topics": [
+    "autonomous-agents",
+    "multi-agent-systems",
+    "quant",
+    "hedge-fund",
+    "paper-trading",
+    "trading-platform",
+    "python",
+    "pytest"
+  ],
+  "changelog_anchor": "CHANGELOG.md",
+  "canonical_ref": "main",
+  "release_tag": "v7.0.0"
+}
