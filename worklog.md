@@ -2212,3 +2212,11 @@ Stage Summary:
 ---
 ## Task ID: 13-b | Agent: cron-gl-ship | 2026-11-04 11:16 (+0800) | Job 476769
 - Cek repo lama gitlab 84098045 (attempt 1: HTTP 200): belum terhapus -> tidak ada aksi create/push. Menunggu 404.
+
+---
+## Task ID: 20 sub-run 2026-11-04 12:45 (+0800) | Job 483330
+- Increment dipilih: opsi (b) verifikasi auto-restart on crash — kill-test dev-server (tanpa sentuh repo).
+- Metode: SIGKILL tree dev-server (bun 1123, wrapper 1126, next-cli 1129, worker next-server 1144, postcss 1177) @ 12:46:15 -> port 3000 tanpa listener, curl http=000.
+- Hasil: supervisor 1254 mendeteksi @ 12:46:49 (beat "dev-server DOWN"), restart `bun run dev`, RECOVERED http 200 @ 12:46:59 (attempt 1/3). Downtime total ±44 dtk (< target 60 dtk). Bukti: 2 beat supervisor di keepalive.log, proses dev baru pid 7521, ecosystem_state.json updated 12:46:59 dev_server_http=200.
+- Pelajaran ops: worker `next-server` detached dari parent — kill bun/next-cli saja TIDAK mematikan server (http masih 200 setelah kill parent); harus kill worker juga. Untuk kill-test mendatang: sasaran `ss -ltnp` holder port 3000.
+- Gates: tidak ada modifikasi /home/z/blackhornet (HEAD tetap c323315), tidak ada push, tidak echo token, supervisor 1254 & daemon 1269 tak disentuh. heals_total tetap 1 (heal ini oleh supervisor fallback; heal keepalive layer sudah terbukti sebelumnya).
