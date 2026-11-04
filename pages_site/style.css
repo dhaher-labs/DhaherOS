@@ -1,6 +1,6 @@
 /* ============================================================
    Dhaher Labs — Home Labs · style.css
-   Glassmorphism on dark. Amber-only accent. System fonts only.
+   Glassmorphism on dark. Monochrome graphite accent (tanpa amber/biru/gradien slop). System fonts only.
    Base #0B0B0C · panel rgba(20,20,22,.55) · border rgba(237,237,239,.08)
    ============================================================ */
 
@@ -13,9 +13,9 @@
   --border-strong: rgba(237, 237, 239, 0.16);
   --text: #EDEDEF;
   --muted: #9A9AA3;
-  --accent: #F59E0B;
-  --accent-ink: #1B1204;
-  --accent-soft: rgba(245, 158, 11, 0.12);
+  --accent: #EDEDEF;
+  --accent-ink: #0B0B0C;
+  --accent-soft: rgba(237, 237, 239, 0.10);
   --green: #34D399;
   --gray: #52525B;
   --radius: 16px;
@@ -131,9 +131,9 @@ code { font-family: var(--font-mono); }
 }
 .brand-dot {
   width: 8px; height: 8px;
-  border-radius: 50%;
+  border-radius: 2px;
   background: var(--accent);
-  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.16);
+  box-shadow: 0 0 0 3px rgba(237, 237, 239, 0.14);
 }
 .topnav {
   display: flex;
@@ -172,7 +172,7 @@ code { font-family: var(--font-mono); }
 }
 .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gray); flex: none; }
 .status-dot.is-ok { background: var(--green); }
-.status-dot.is-warn { background: var(--accent); }
+.status-dot.is-warn { background: #A1A1AA; }
 .status-dot.is-off { background: var(--gray); }
 @media (max-width: 719px) {
   :root { --topbar-h: 56px; }
@@ -191,7 +191,7 @@ code { font-family: var(--font-mono); }
   height: 460px;
   border-radius: 50%;
   /* satu-satunya glow — amber sangat halus (< 0.12) */
-  background: radial-gradient(closest-side, rgba(245, 158, 11, 0.11), rgba(245, 158, 11, 0) 72%);
+  background: radial-gradient(closest-side, rgba(237, 237, 239, 0.05), rgba(237, 237, 239, 0) 72%);
   pointer-events: none;
 }
 .hero-inner {
@@ -445,7 +445,7 @@ a.card:hover .card-go svg { transform: translate(2px, -2px); }
 .badge-featured {
   background: var(--accent-soft);
   color: var(--accent);
-  border-color: rgba(245, 158, 11, 0.3);
+  border-color: rgba(237, 237, 239, 0.3);
 }
 .badge-private { color: var(--muted); border: 1px dashed var(--border-strong); }
 
@@ -494,7 +494,7 @@ a.card:hover .card-go svg { transform: translate(2px, -2px); }
   flex: none;
   transition: border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease;
 }
-.btn-copy:hover { border-color: rgba(245, 158, 11, 0.45); color: var(--accent); background: rgba(245, 158, 11, 0.07); }
+.btn-copy:hover { border-color: rgba(237, 237, 239, 0.45); color: var(--accent); background: rgba(237, 237, 239, 0.07); }
 
 .card-links { display: flex; flex-wrap: wrap; gap: 6px 18px; padding-top: 4px; }
 .card-links a {
@@ -512,11 +512,9 @@ a.card:hover .card-go svg { transform: translate(2px, -2px); }
 
 @media (min-width: 720px) {
   .cards { grid-template-columns: repeat(2, 1fr); }
-  .card-featured, .card-wide { grid-column: span 2; }
 }
 @media (min-width: 1060px) {
   .cards { grid-template-columns: repeat(3, 1fr); }
-  .card-featured { grid-column: span 2; }
   .card-wide { grid-column: span 3; }
   .card-wide { flex-direction: row; align-items: center; gap: 22px; }
   .card-wide .card-desc { flex: 1; margin: 0; }
@@ -704,7 +702,7 @@ a.card:hover .card-go svg { transform: translate(2px, -2px); }
 }
 .chat-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .chat-dot.is-ok { background: var(--green); box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.14); }
-.chat-dot.is-off { background: var(--accent); box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.14); }
+.chat-dot.is-off { background: #A1A1AA; box-shadow: 0 0 0 3px rgba(237, 237, 239, 0.14); }
 .chat-status {
   font-family: var(--font-mono);
   font-size: 11px;
@@ -793,7 +791,7 @@ a.card:hover .card-go svg { transform: translate(2px, -2px); }
   cursor: pointer;
   transition: color 0.18s ease, border-color 0.18s ease;
 }
-.chat-chip:hover { color: var(--accent); border-color: rgba(245, 158, 11, 0.4); }
+.chat-chip:hover { color: var(--accent); border-color: rgba(237, 237, 239, 0.4); }
 .chat-form {
   display: flex;
   gap: 8px;

@@ -33,7 +33,16 @@ Tegas, teknis, ramah; seperti senior dev menjelaskan ke junior. Kalimat pendek.
 ID: "Kami bangun, kami ukur, kami rilis." CTA: "Kontribusi terbuka — issue & PR."
 
 ## Identitas visual
-- Background #0B0B0C, panel #141416, aksen **amber #F59E0B**, teks #EDEDEF.
+- Background #0B0B0C, panel gelap transparan, teks #EDEDEF, aksen **monokrom putih tulang #EDEDEF** (DILARANG amber/orange/kuning, biru/indigo, atau gradien mencolok — anti AI-slop; putih = CTA/angka, abu = sekunder).
 - Font: ui-monospace / JetBrains Mono untuk angka & kode; system-ui untuk body.
-- Grid rapi, banyak ruang kosong, 1 ide per slide. Logo teks "DHAHER LABS" + titik amber.
+- Grid rapi, banyak ruang kosong, 1 ide per slide. Logo teks "DHAHER LABS" + titik putih kecil.
 - DILARANG biru/indigo sebagai warna utama.
+
+## Niche v2 (2026-11-05, direktif USER langsung)
+Konten TIDAK harus tentang Dhaher Labs/BlackHornet. Prioritas: konten niche
+yang menarik following & monetizable — AI automation & agents (tutorial,
+workflow, tools), open-source, edukasi quant/paper-trading, build-in-public
+sebagai bukti kredibilitas (bukan jualan). Monetisasi jangka menengah:
+afiliasi tools, template/prompt packs, sponsor, produk digital.
+Aturan anti-slop & anti-overclaim di atas TETAP berlaku penuh; fakta repo
+hanya untuk topik build-in-public, topik tools/tutorial wajib akurat umum.

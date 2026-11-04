@@ -116,7 +116,15 @@
         }
       });
     }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
-    els.forEach(function (el) { io.observe(el); });
+    /* hero = selalu tampil; elemen lain reveal saat discroll; yang sudah di viewport langsung tampil */
+    els.forEach(function (el) {
+      var inHero = !!el.closest('.hero');
+      if (inHero || el.getBoundingClientRect().top < window.innerHeight * 0.96) {
+        el.classList.add('is-visible');
+      } else {
+        io.observe(el);
+      }
+    });
   }
 
   /* ------------------------------------------------------------
@@ -261,8 +269,8 @@
     if (!ctx) return;
 
     var COLORS = {
-      hub: '#F59E0B', repo: '#EDEDEF', org: '#A8A29E', account: '#78716C',
-      social: '#FBBF24', site: '#FDE68A', agent: '#34D399', priv: '#52525B'
+      hub: '#EDEDEF', repo: '#C6C6CC', org: '#9B9BA3', account: '#74747C',
+      social: '#8A8A92', site: '#B2B2BA', agent: '#6E6E76', priv: '#4A4A52'
     };
     var TYPE_LABEL = {
       hub: 'hub', repo: 'repo', org: 'org', account: 'akun',
@@ -390,7 +398,7 @@
       for (i = 0; i < links.length; i++) {
         l = links[i];
         var hot = hovered && (l.a === hovered || l.b === hovered);
-        ctx.strokeStyle = hot ? 'rgba(245,158,11,0.55)' : 'rgba(237,237,239,0.13)';
+        ctx.strokeStyle = hot ? 'rgba(237,237,239,0.55)' : 'rgba(237,237,239,0.13)';
         ctx.lineWidth = hot ? 1.6 : 1;
         ctx.beginPath();
         ctx.moveTo(l.a.x, l.a.y);
@@ -406,14 +414,14 @@
           var p = (t % 2.6) / 2.6;
           ctx.beginPath();
           ctx.arc(n.x, n.y, n.r + 4 + p * 16, 0, Math.PI * 2);
-          ctx.strokeStyle = 'rgba(245,158,11,' + (0.2 * (1 - p)).toFixed(3) + ')';
+          ctx.strokeStyle = 'rgba(237,237,239,' + (0.2 * (1 - p)).toFixed(3) + ')';
           ctx.lineWidth = 1.4;
           ctx.stroke();
         }
         if (hotN) {
           ctx.beginPath();
           ctx.arc(n.x, n.y, n.r + 5, 0, Math.PI * 2);
-          ctx.strokeStyle = 'rgba(245,158,11,0.65)';
+          ctx.strokeStyle = 'rgba(237,237,239,0.65)';
           ctx.lineWidth = 1.6;
           ctx.stroke();
         }

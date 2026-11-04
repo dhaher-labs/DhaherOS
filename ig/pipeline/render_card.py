@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""render_card.py — kartu HTML→PNG untuk IG @dhaherlabs (brand glass amber/dark).
+"""render_card.py — kartu HTML→PNG untuk IG @dhaherlabs (brand glass monokrom graphite/dark).
 Pemakaian:
   python3 render_card.py --tpl stat --out ../out/2026-11-05/post_stat.png --w 1080 --h 1350 --payload -
   payload JSON (stdin atau file): {kicker,title,sub,bullets[],steps[{n,t,d}],code,footer,cta,url}
@@ -7,7 +7,7 @@ Anti-slop: tanpa gradien mencolok, tanpa AI-image; kartu HTML/CSS deterministik.
 """
 import argparse, json, pathlib, subprocess, sys, tempfile, html
 
-ACCENT = "#F59E0B"; BG = "#0B0B0C"; PANEL = "#141416"; TEXT = "#EDEDEF"; MUT = "#9A9AA3"
+ACCENT = "#EDEDEF"; BG = "#0B0B0C"; PANEL = "#141416"; TEXT = "#EDEDEF"; MUT = "#9A9AA3"
 MONO = "'DejaVu Sans Mono', ui-monospace, monospace"
 SANS = "'DejaVu Sans', system-ui, sans-serif"
 
@@ -42,7 +42,7 @@ def build_html(p, w, h):
 html,body{{width:{w}px;height:{h}px;overflow:hidden;background:{BG};font-family:{SANS};color:{TEXT}}}
 .stage{{position:relative;width:{w}px;height:{h}px;padding:{int(w*0.085)}px;display:flex;flex-direction:column}}
 .glow{{position:absolute;top:-{int(h*0.12)}px;right:-{int(w*0.2)}px;width:{int(w*0.8)}px;height:{int(h*0.3)}px;
-background:radial-gradient(closest-side, rgba(245,158,11,0.10), transparent 70%);}}
+background:radial-gradient(closest-side, rgba(237,237,239,0.05), transparent 70%);}}
 .brand{{display:flex;align-items:center;gap:10px;font-family:{MONO};font-size:{int(w*0.028)}px;letter-spacing:0.22em;color:{MUT}}}
 .brand .dot{{width:{int(w*0.016)}px;height:{int(w*0.016)}px;border-radius:50%;background:{ACCENT}}}
 .card{{flex:1;margin-top:{int(w*0.05)}px;background:rgba(20,20,22,0.82);border:1px solid rgba(237,237,239,0.10);
@@ -57,7 +57,7 @@ box-shadow:0 {int(w*0.02)}px {int(w*0.06)}px rgba(0,0,0,0.45);backdrop-filter:bl
 .steps{{list-style:none;margin-top:{int(w*0.045)}px;display:flex;flex-direction:column;gap:{int(w*0.032)}px}}
 .steps li{{display:flex;gap:{int(w*0.035)}px;align-items:flex-start}}
 .steps .n{{flex:none;font-family:{MONO};color:{ACCENT};font-size:{int(w*0.042)}px;font-weight:700;
-border:1px solid rgba(245,158,11,0.4);border-radius:{int(w*0.02)}px;padding:{int(w*0.008)}px {int(w*0.022)}px}}
+border:1px solid rgba(237,237,239,0.4);border-radius:{int(w*0.02)}px;padding:{int(w*0.008)}px {int(w*0.022)}px}}
 .steps strong{{display:block;font-size:{int(w*0.038)}px}} .steps span{{display:block;font-size:{int(w*0.032)}px;color:{MUT};margin-top:4px}}
 .code{{margin-top:{int(w*0.045)}px;background:#0D0D0F;border:1px solid rgba(237,237,239,0.08);border-radius:{int(w*0.025)}px;
 padding:{int(w*0.04)}px;font-family:{MONO};font-size:{int(w*0.030)}px;line-height:1.5;color:#FDE68A;white-space:pre-wrap;word-break:break-all}}

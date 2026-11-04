@@ -1,0 +1,5 @@
+Tiga tools open source pilihan
+minggu ini: n8n untuk otomasi,
+Open Hands untuk agent, dan
+BlackHornet untuk koloni agent paper
+trading.
