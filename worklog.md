@@ -2289,3 +2289,11 @@ Stage Summary:
 - ANTI-ABUSE: polling REST API dari ~120x/hari menjadi ~2x/hari (hanya di Job 503850); ls-remote (git protocol) per jam; urutan aman: job baru dibuat SEBELUM yang lama dihapus (tanpa gap coverage).
 - MEMORI: remote_registry.json cron_map di-update; orchestrator_roles.json note di-update (delegasi 2x/hari); tidak ada perubahan isi /home/z/blackhornet (HEAD c323315, tag v7.0.0 utuh); tanpa token di-output; tanpa force-push.
 - PENDING TETAP: akun GitHub mulkymalikuldhrs suspended -> appeal USER ke GitHub support (dilarang bypass); GL 84098045 menunggu 404 -> Job 476769.
+
+## Task ID: 27 | Agent: main (direct user request) | 2026-11-05 05:18 (+0800) | cron re-cadence anti-abuse
+- DIREKSI USER: mirror-cron BUKAN lagi 5-menit — hindari abuse detection; pola: 1 jam + autonomous 12 jam + 1 hari.
+- DIHAPUS: Job 503817 (mirror 5m), 503822 (sync-watch 5m), 503823 (sync-apply 15m), 503820 (maintenance 15m). Semua penyebab trafik remote sub-jam.
+- DIBUAT: Job 503853 mirror-sync per jam :30 Jakarta (check+push ff-only+meta+verify, Task ID: 25 sub-run bila push); Job 503852 autonomous deep-sync 12 jam 03:30/15:30 Jakarta (mirror all + repo_audit + konsistensi changelog/readme/tag/ci + delegasi 1 sub-agent role ROLES.txt, Task ID: 26 sub-run).
+- TETAP (tidak diduplikasi): 484294 watchdog 5m + 480869 keep-alive 10m (murni lokal, tanpa trafik remote — tanpa risiko abuse), 476769 GL-watcher 1h, 483330/483328 initiative, 503819 audit 1h (read-only), 503824 orchestrator 1h (delegasi role), 486084 guardian 1-hari 09:00, 503818 governance report 1-hari 08:00.
+- remote_registry.json cron_map di-update (entri removed_2026_11_05 mencegah recreation). Run terakhir 503817 (05:14): 4/5 sinkron; gh-mulkymalikuldhrs masih suspended (appeal user).
+- KEAMANAN: tidak ada token di-output; tidak ada push run ini; tidak ada perubahan isi repo.

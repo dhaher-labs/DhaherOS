@@ -1,137 +1,139 @@
 {
-  "version": 1,
-  "created": "2026-11-05 04:55 (+0800)",
-  "local_repo": "/home/z/blackhornet",
-  "primary_branch": "main",
-  "protected_tags": [
-    "v7.0.0"
-  ],
-  "canonical_description": "BlackHornet v7.0.0 - autonomous agent colony platform (clean rebuild). Paper-trading only.",
-  "canonical_topics": [
-    "blackhornet",
-    "autonomous-agents",
-    "multi-agent-systems",
-    "hedge-fund",
-    "paper-trading",
-    "quant",
-    "rust",
-    "python"
-  ],
-  "consistency_rules": {
-    "push_policy": "fast-forward only, NO force-push, verifikasi ls-remote sebelum & sesudah",
-    "content_gate": "perubahan isi repo (file/kode/README/CHANGELOG) wajib pytest hijau dulu (baseline 468 passed / 22 skipped)",
-    "metadata_gate": "desc/topics/branch metadata boleh via API tanpa pytest, tapi wajib worklog",
-    "token_safety": "token dibaca via awk dari file creds, JANGAN pernah echo/print",
-    "gitlab_gate": "remote GitLab baru ditambahkan HANYA setelah repo lama 84098045 = 404 (Job 476769 pegang create+first-push)"
+ "version": 1,
+ "created": "2026-11-05 04:55 (+0800)",
+ "local_repo": "/home/z/blackhornet",
+ "primary_branch": "main",
+ "protected_tags": [
+  "v7.0.0"
+ ],
+ "canonical_description": "BlackHornet v7.0.0 - autonomous agent colony platform (clean rebuild). Paper-trading only.",
+ "canonical_topics": [
+  "blackhornet",
+  "autonomous-agents",
+  "multi-agent-systems",
+  "hedge-fund",
+  "paper-trading",
+  "quant",
+  "rust",
+  "python"
+ ],
+ "consistency_rules": {
+  "push_policy": "fast-forward only, NO force-push, verifikasi ls-remote sebelum & sesudah",
+  "content_gate": "perubahan isi repo (file/kode/README/CHANGELOG) wajib pytest hijau dulu (baseline 468 passed / 22 skipped)",
+  "metadata_gate": "desc/topics/branch metadata boleh via API tanpa pytest, tapi wajib worklog",
+  "token_safety": "token dibaca via awk dari file creds, JANGAN pernah echo/print",
+  "gitlab_gate": "remote GitLab baru ditambahkan HANYA setelah repo lama 84098045 = 404 (Job 476769 pegang create+first-push)"
+ },
+ "remotes": [
+  {
+   "id": "gh-mulkymalikuldhrs",
+   "host": "github",
+   "owner": "mulkymalikuldhrs",
+   "repo": "blackhornet",
+   "creds_file": "upload/repo credential.txt",
+   "token_line": 15,
+   "auth_style": "x-access-token",
+   "enabled": true,
+   "role": "primary-origin",
+   "push_url_template": "https://x-access-token:{TOKEN}@github.com/{owner}/{repo}.git",
+   "status": "SUSPENDED",
+   "suspended_detected": "2026-11-05 05:12 (+0800)",
+   "note": "Akun GitHub mulkymalikuldhrs di-suspend GitHub (pesan: 'Your account is suspended'). Sebelumnya IN_SYNC @ 04:59. Repo tetap aman di 4 mirror lain. Pemulihan HANYA via appeal user ke GitHub support. Sync-watch akan melaporkan UNREACHABLE sampai akun aktif lagi."
   },
-  "remotes": [
-    {
-      "id": "gh-mulkymalikuldhrs",
-      "host": "github",
-      "owner": "mulkymalikuldhrs",
-      "repo": "blackhornet",
-      "creds_file": "upload/repo credential.txt",
-      "token_line": 15,
-      "auth_style": "x-access-token",
-      "enabled": true,
-      "role": "primary-origin",
-      "push_url_template": "https://x-access-token:{TOKEN}@github.com/{owner}/{repo}.git",
-      "status": "SUSPENDED",
-      "suspended_detected": "2026-11-05 05:12 (+0800)",
-      "note": "Akun GitHub mulkymalikuldhrs di-suspend GitHub (pesan: 'Your account is suspended'). Sebelumnya IN_SYNC @ 04:59. Repo tetap aman di 4 mirror lain. Pemulihan HANYA via appeal user ke GitHub support. Sync-watch akan melaporkan UNREACHABLE sampai akun aktif lagi."
-    },
-    {
-      "id": "gh-mulkymalikuldhaher",
-      "host": "github",
-      "owner": "mulkymalikuldhaher",
-      "repo": "blackhornet",
-      "creds_file": "upload/repo credential.txt",
-      "token_line": 21,
-      "auth_style": "x-access-token",
-      "enabled": true,
-      "role": "mirror",
-      "push_url_template": "https://x-access-token:{TOKEN}@github.com/{owner}/{repo}.git"
-    },
-    {
-      "id": "gh-dhaher-labs",
-      "host": "github",
-      "owner": "dhaher-labs",
-      "repo": "blackhornet",
-      "creds_file": "upload/repo credential.txt",
-      "token_line": 27,
-      "auth_style": "x-access-token",
-      "enabled": true,
-      "role": "mirror-org",
-      "push_url_template": "https://x-access-token:{TOKEN}@github.com/{owner}/{repo}.git"
-    },
-    {
-      "id": "codeberg-mulkymalikuldhr",
-      "host": "codeberg",
-      "owner": "mulkymalikuldhr",
-      "repo": "blackhornet",
-      "creds_file": "upload/repo credential.txt",
-      "token_line": 44,
-      "auth_style": "user-token-basic",
-      "enabled": true,
-      "role": "mirror",
-      "push_url_template": "https://{owner}:{TOKEN}@codeberg.org/{owner}/{repo}.git"
-    },
-    {
-      "id": "codeberg-dhaher-labs",
-      "host": "codeberg",
-      "owner": "Dhaher-Labs",
-      "repo": "blackhornet",
-      "creds_file": "upload/repo credential.txt",
-      "token_line": 44,
-      "auth_style": "user-token-basic",
-      "enabled": true,
-      "role": "mirror-org",
-      "note": "verified 2026-11-05 05:02: main=c323315, tag peel=93f745e (IN SYNC)",
-      "push_url_template": "https://mulkymalikuldhr:{TOKEN}@codeberg.org/{owner}/{repo}.git"
-    },
-    {
-      "id": "gitlab-mulkymalikuldhr",
-      "host": "gitlab",
-      "owner": "mulkymalikuldhr",
-      "repo": "blackhornet",
-      "creds_file": "upload/creds.txt",
-      "token_line": 32,
-      "auth_style": "oauth2",
-      "enabled": false,
-      "role": "mirror-pending",
-      "gate": "repo lama id 84098045 menunggu deletion (HTTP 200 per 2026-11-05 04:16). Setelah 404: Job 476769 buat repo baru + first push, lalu ubah enabled=true di registry ini.",
-      "push_url_template": "https://oauth2:{TOKEN}@gitlab.com/mulkymalikuldhr/blackhornet.git"
-    }
-  ],
-  "other_repos": [
-    {
-      "repo": "kuta-ecosystem",
-      "mode": "cross-remote-equality-only",
-      "note": "TIDAK ada clone lokal; pembandingan antar-remote ditangani Job 486084 (guardian harian) & orchestrator 1-jam. Baseline 2026-10-30: main=740681c, v20.0.0=ea11e08, v20.0.1-final=001bc7a. CB org main terkini 3f09a33 (2026-11-05).",
-      "remotes": [
-        {
-          "host": "github",
-          "owner": "mulkymalikuldhrs",
-          "token_ref": "upload/creds.txt line 14"
-        },
-        {
-          "host": "codeberg",
-          "owner": "Dhaher-Labs",
-          "token_ref": "upload/repo credential.txt line 44"
-        },
-        {
-          "host": "gitlab",
-          "owner": "mulkymalikuldhr",
-          "token_ref": "upload/creds.txt line 32"
-        }
-      ]
-    }
-  ],
-  "cron_map": {
-    "1hour": "Job 503849 health+sync-watch per jam menit-08 (read-only, ls-remote only, anti-abuse)",
-    "12hour": "Job 503850 autonomous sync-apply + delegasi role ROLES.txt (03:22 & 15:22 Jakarta; satu-satunya window push/meta, REST API maks 2x/hari)",
-    "daily": "Job 486084 guardian harian 09:00 Jakarta (SUDAH ADA, jangan diduplikasi)",
-    "gl_watcher": "Job 476769 GL-watcher per jam (GL ship = wewenangnya)",
-    "note": "Restrukturisasi 2026-11-05 05:16 +0800 per mandat USER: 13 job -> 4 job; semua loop 5/10/15-menit DIHAPUS untuk hindari abuse detection (akun GitHub mulkymalikuldhrs suspended, menunggu appeal user). Dihapus: 484294, 480869, 503817, 503818, 503819, 503820, 503822, 503823, 503824, 483328, 483330."
+  {
+   "id": "gh-mulkymalikuldhaher",
+   "host": "github",
+   "owner": "mulkymalikuldhaher",
+   "repo": "blackhornet",
+   "creds_file": "upload/repo credential.txt",
+   "token_line": 21,
+   "auth_style": "x-access-token",
+   "enabled": true,
+   "role": "mirror",
+   "push_url_template": "https://x-access-token:{TOKEN}@github.com/{owner}/{repo}.git"
+  },
+  {
+   "id": "gh-dhaher-labs",
+   "host": "github",
+   "owner": "dhaher-labs",
+   "repo": "blackhornet",
+   "creds_file": "upload/repo credential.txt",
+   "token_line": 27,
+   "auth_style": "x-access-token",
+   "enabled": true,
+   "role": "mirror-org",
+   "push_url_template": "https://x-access-token:{TOKEN}@github.com/{owner}/{repo}.git"
+  },
+  {
+   "id": "codeberg-mulkymalikuldhr",
+   "host": "codeberg",
+   "owner": "mulkymalikuldhr",
+   "repo": "blackhornet",
+   "creds_file": "upload/repo credential.txt",
+   "token_line": 44,
+   "auth_style": "user-token-basic",
+   "enabled": true,
+   "role": "mirror",
+   "push_url_template": "https://{owner}:{TOKEN}@codeberg.org/{owner}/{repo}.git"
+  },
+  {
+   "id": "codeberg-dhaher-labs",
+   "host": "codeberg",
+   "owner": "Dhaher-Labs",
+   "repo": "blackhornet",
+   "creds_file": "upload/repo credential.txt",
+   "token_line": 44,
+   "auth_style": "user-token-basic",
+   "enabled": true,
+   "role": "mirror-org",
+   "note": "verified 2026-11-05 05:02: main=c323315, tag peel=93f745e (IN SYNC)",
+   "push_url_template": "https://mulkymalikuldhr:{TOKEN}@codeberg.org/{owner}/{repo}.git"
+  },
+  {
+   "id": "gitlab-mulkymalikuldhr",
+   "host": "gitlab",
+   "owner": "mulkymalikuldhr",
+   "repo": "blackhornet",
+   "creds_file": "upload/creds.txt",
+   "token_line": 32,
+   "auth_style": "oauth2",
+   "enabled": false,
+   "role": "mirror-pending",
+   "gate": "repo lama id 84098045 menunggu deletion (HTTP 200 per 2026-11-05 04:16). Setelah 404: Job 476769 buat repo baru + first push, lalu ubah enabled=true di registry ini.",
+   "push_url_template": "https://oauth2:{TOKEN}@gitlab.com/mulkymalikuldhr/blackhornet.git"
   }
+ ],
+ "other_repos": [
+  {
+   "repo": "kuta-ecosystem",
+   "mode": "cross-remote-equality-only",
+   "note": "TIDAK ada clone lokal; pembandingan antar-remote ditangani Job 486084 (guardian harian) & orchestrator 1-jam. Baseline 2026-10-30: main=740681c, v20.0.0=ea11e08, v20.0.1-final=001bc7a. CB org main terkini 3f09a33 (2026-11-05).",
+   "remotes": [
+    {
+     "host": "github",
+     "owner": "mulkymalikuldhrs",
+     "token_ref": "upload/creds.txt line 14"
+    },
+    {
+     "host": "codeberg",
+     "owner": "Dhaher-Labs",
+     "token_ref": "upload/repo credential.txt line 44"
+    },
+    {
+     "host": "gitlab",
+     "owner": "mulkymalikuldhr",
+     "token_ref": "upload/creds.txt line 32"
+    }
+   ]
+  }
+ ],
+ "cron_map": {
+  "hourly_30": "Job 503853 mirror-sync (repo_mirror_sync.sh all: check+push ff-only+meta+verifikasi)",
+  "12h_0330_1530": "Job 503852 autonomous deep-sync & audit (mirror all + repo_audit + konsistensi + delegasi role)",
+  "1hour_audit": "Job 503819 repo audit (read-only)",
+  "1hour_orchestrator": "Job 503824 delegasi role ROLES.txt (rotation_index)",
+  "daily_0900": "Job 486084 guardian harian (SUDAH ADA, jangan diduplikasi)",
+  "daily_0800": "Job 503818 governance report harian",
+  "removed_2026_11_05": "Job 503817/503822/503823/503820 (5/15-menit) DIHAPUS anti-abuse per direktif USER — jangan dibuat ulang"
+ }
 }
