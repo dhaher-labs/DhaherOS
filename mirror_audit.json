@@ -1,0 +1,46 @@
+{
+  "timestamp": "2026-11-05 05:00:53 +0800",
+  "local": {
+    "main": "c32331548ea0d56da97b73afd150c992a4013760",
+    "tag_v7.0.0_commit": "93f745edd2d9883f9a2e54f4feaddcb15b63289c"
+  },
+  "files": {
+    "README": "yes",
+    "CHANGELOG": "yes",
+    "LICENSE": "yes",
+    "ci": "gh-workflows"
+  },
+  "drift": {
+    "gh:mulkymalikuldhrs": "sync",
+    "gh:mulkymalikuldhaher": "sync",
+    "gh:dhaher-labs": "sync",
+    "codeberg": "sync",
+    "gitlab": "pending-deletion (Job 476769)"
+  },
+  "metadata": [
+    {
+      "platform": "github",
+      "repo": "mulkymalikuldhrs/blackhornet",
+      "desc_match": "yes",
+      "topics_match": "yes"
+    },
+    {
+      "platform": "github",
+      "repo": "mulkymalikuldhaher/blackhornet",
+      "desc_match": "yes",
+      "topics_match": "yes"
+    },
+    {
+      "platform": "github",
+      "repo": "dhaher-labs/blackhornet",
+      "desc_match": "yes",
+      "topics_match": "yes"
+    },
+    {
+      "platform": "codeberg",
+      "repo": "mulkymalikuldhr/blackhornet",
+      "desc_match": "yes",
+      "topics_match": "n/a"
+    }
+  ]
+}

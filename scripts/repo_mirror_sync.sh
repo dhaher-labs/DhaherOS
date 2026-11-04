@@ -17,11 +17,12 @@ META=/home/z/my-project/scripts/repo_meta.json
 
 # --- tokens (hanya di memori proses ini) ---
 mapfile -t GHT < <(grep -o 'github_pat_[A-Za-z0-9_]*' "$CRED")
-T_GH1="${GHT[0]:-}"                 # 366d -> akun mulkymalikuldhaher
+T_GH1="${GHT[0]:-}"                 # 366d -> akun mulkymalikuldhaher (git push OK)
 T_GH2="${GHT[1]:-}"                 # akun mulkymalikuldhrs
+T_GH3="${GHT[2]:-}"                 # akun mulkymalikuldhaher (API meta OK)
 T_GH4="${GHT[3]:-}"                 # org dhaher-labs
 [ -z "$T_GH2" ] && T_GH2=$(awk 'NR==14' "$CRED2")
-T_CB=$(awk '/^Codeberg token/{getline; gsub(/^[ \t]+|[ \t]+$/,""); print}' "$CRED")
+T_CB=$(awk '/^Codeberg token/{getline; gsub(/\r$/,""); gsub(/^[ \t]+|[ \t]+$/,""); print}' "$CRED" | head -1)
 
 U_GH2="https://x-access-token:${T_GH2}@github.com/mulkymalikuldhrs/blackhornet.git"
 U_GH1="https://x-access-token:${T_GH1}@github.com/mulkymalikuldhaher/blackhornet.git"
@@ -50,6 +51,7 @@ remote_state() { # $1=url $2=label; set R_MAIN R_TAGC R_RAW
   R_RAW=$(printf '%s\n' "$r" | awk '$2=="refs/tags/v7.0.0"{print $1}')
   R_TAGC=$(printf '%s\n' "$r" | awk '$2=="refs/tags/v7.0.0^{}"{print $1}')
   [ -z "$R_TAGC" ] && [ -n "$R_RAW" ] && R_TAGC="$R_RAW"   # lightweight tag
+  return 0
 }
 
 drift_line() { # label
@@ -150,7 +152,7 @@ meta_cb() {
 cmd_meta() {
   out "== META sync $(TZ='Asia/Shanghai' date +'%F %T') =="
   meta_gh "$T_GH2" "mulkymalikuldhrs"
-  meta_gh "$T_GH1" "mulkymalikuldhaher"
+  meta_gh "$T_GH3" "mulkymalikuldhaher"
   meta_gh "$T_GH4" "dhaher-labs"
   meta_cb
   beat "META sync dijalankan (github x3 + codeberg); gitlab menunggu 404 (Job 476769)"
