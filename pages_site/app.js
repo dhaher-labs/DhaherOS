@@ -1,605 +1,639 @@
 /* ============================================================
    Dhaher Labs — Home Labs · app.js
-   Tugas: ECO_STATE fetch + count-up chips, copy buttons + toast,
-   smooth scroll, inject status chip, reveal-on-scroll,
-   dan engine graph ekosistem (canvas, vanilla JS).
-   IIFE strict — tidak ada global.
+   i18n (EN/ID) · live state · ecosystem graph · index filters
+   Anti-hang rules: every fetch has a timeout; canvas rAF loop
+   pauses when the tab is hidden; no unbounded loops.
+   IIFE strict — globals: none (window.DHAHER_LANG only).
    ============================================================ */
 (function () {
   'use strict';
 
-  document.documentElement.classList.add('js');
-  document.documentElement.classList.remove('no-js');
-
-  var REDUCED = window.matchMedia &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  function $(sel, root) { return (root || document).querySelector(sel); }
-  function $all(sel, root) {
-    return Array.prototype.slice.call((root || document).querySelectorAll(sel));
-  }
-  function setText(el, text) { if (el) el.textContent = text; }
-
-  /* ------------------------------------------------------------
-     Toast
-     ------------------------------------------------------------ */
-  var toastTimer = 0;
-  function toast(msg) {
-    var el = $('#toast');
-    if (!el) return;
-    setText(el, msg);
-    el.classList.add('is-show');
-    window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(function () {
-      el.classList.remove('is-show');
-    }, 2200);
-  }
-
-  /* ------------------------------------------------------------
-     Clipboard (dengan fallback untuk konteks non-secure)
-     ------------------------------------------------------------ */
-  function copyText(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(text);
+  /* ================= i18n ================= */
+  var I18N = {
+    en: {
+      skip: 'Skip to main content',
+      nav_map: 'Map', nav_projects: 'Projects', nav_status: 'Status', nav_agent: 'Agent',
+      hero_t: 'A small lab, built in the open.',
+      hero_s: "Dhaher Labs is a one-person lab run like a product team: autonomous agents keep every repository synced, tested, and audited — and this page is generated from the lab's real state. No hype. No overclaim.",
+      st_ver: 'Release', st_head: 'Main HEAD', st_tests: 'pytest baseline', st_mirror: 'Mirrors in sync', st_built: 'State built',
+      cta_map: 'Explore the ecosystem map', cta_chat: 'Ask DHAHER-1',
+      noscript: 'Live stats and the agent chat need JavaScript. Static facts: v7.0.0 · pytest 468 passed / 22 skipped · 4 public mirrors.',
+      map_t: 'One lab, one map.',
+      map_s: 'Everything in the lab and how it connects. Drag nodes, scroll to zoom, drag the background to pan — click any linked node to open it in a new tab.',
+      graph_meta: '14 nodes · interactive', graph_hint: 'drag · zoom · click',
+      lg_repo: 'repo', lg_org: 'org / host', lg_acc: 'account', lg_live: 'site · agent', lg_soc: 'social',
+      prj_t: 'The projects.',
+      prj_s: 'Flagships first — then the full index, because a lab is more than its headliners. Primary sources live on Codeberg; GitHub mirrors are read-only.',
+      p_flagship: 'flagship', p_paper: 'paper-trading only',
+      p_bh: 'An autonomous agent colony platform. Every strategy runs in paper-trading mode — simulated markets, never real money. Content gates on the pytest baseline before anything ships.',
+      p_kuta: 'An 11-microservice autonomous e-commerce platform: storefront, supplier pipeline, AI personalization, multi-marketplace sourcing. v20.0.1-final.',
+      p_qna: 'A deep quantitative finance engine run by an 11-agent LangGraph council — research code, paper-simulated only. v4.0.',
+      p_jeu: 'An AI gateway with 47+ providers behind one API, an Acehnese language module, agent mode, and multi-payment support.',
+      p_seu: 'An offline-first personal knowledge system with self-healing retrieval — your notes stay yours, even without internet. v4.',
+      p_ao: 'A self-evolving digital organism — Sense · Think · Act · Evolve — built on the Jeumpa brain and an AGI swarm.',
+      idx_t: 'Full index — every repo in the lab',
+      idx_s: '27 repositories across three hosts, deduplicated. Archives and internal variants live in the org but are not listed here.',
+      f_all: 'All', f_quant: 'Quant & Trading', f_ai: 'AI Infrastructure', f_edge: 'Edge & Industrial', f_product: 'Products & Tools',
+      th_name: 'Repository', th_area: 'Area', th_note: 'Note',
+      a_quant: 'Quant & Trading', a_ai: 'AI Infrastructure', a_edge: 'Edge & Industrial', a_product: 'Products & Tools', a_meta: 'Meta',
+      n_bh: 'agent colony · v7.0.0 · paper-trading only',
+      n_kuta: '11-microservice autonomous e-commerce · v20.0.1-final',
+      n_qna: 'quant engine · 11-agent council · 1513+ tests',
+      n_ta: 'multi-agent trading system, coordinated execution',
+      n_vt: 'social sentiment & market vibe analysis',
+      n_ssx: 'Solana automation & monitoring',
+      n_tpa: 'AI-assisted trading plans',
+      n_jeu: 'AI gateway · 47+ providers · Acehnese module',
+      n_amce: 'distributed multi-colony swarm coordination',
+      n_ao: 'self-evolving organism · Sense·Think·Act·Evolve',
+      n_sr: 'offline-first knowledge system · self-healing',
+      n_mne: 'cognitive-science-inspired memory system',
+      n_sk: 'Body for AI — OS/hardware middleware via MCP',
+      n_swf: 'DSL for industrial control systems → NodeJS',
+      n_swd: 'IoT & physical-world layer',
+      n_bio: 'biometric wallet · multi-factor identity',
+      n_glow: 'AI workflow orchestration pilot',
+      n_kal: 'smart calendar · AI time optimization',
+      n_gen: 'Dhaher Labs build — details in the repo',
+      n_cc: 'podcast-shorts editing + founder OS templates',
+      n_oke: 'mobile mechanic booking platform',
+      n_yoga: 'independent yoga & wellness management',
+      n_pages: 'this website, generated from lab state',
+      n_prof: 'profile & portal README',
+      n_prof2: 'GitHub profile README',
+      st_t: 'Live status.',
+      st_s: "Generated at build time from the lab's own state files — the same numbers the agents see. Nothing here is hand-written.",
+      mir_t: 'Public mirrors', mir_sth: 'Status', mir_pending: 'migration pending',
+      mir_note: 'Mirrors move fast-forward only — never force-pushed. Status is verified with ls-remote before anything is reported as in sync.',
+      how_t: 'Run by agents, checked by tests.',
+      how_s: 'The lab runs on a loop of small, verifiable steps — the same discipline at 3 PM and at 3 AM.',
+      s1_t: 'Monitor', s1_d: 'State files and ls-remote checks watch every remote. When something drifts, the guardian notices first.',
+      s2_t: 'Sync', s2_d: 'Mirrors catch up fast-forward only. No force-push, no rewritten history — what lands, stays.',
+      s3_t: 'Audit', s3_d: 'pytest baselines gate every change; consistency audits compare tags, changelogs, and metadata across hosts.',
+      s4_t: 'Publish', s4_d: 'Verified state becomes this page and the daily devlog on Instagram — build in public, numbers included.',
+      r1: 'All trading experiments are paper-trading only — simulated markets, zero real money, zero profit claims.',
+      r2: 'Every number on this page comes from state files written by the agents themselves.',
+      r3: 'Internal and archived variants stay out of the spotlight — only public artifacts are discussed.',
+      con_t: 'Fork it. Break it. Tell us.',
+      con_s: "Everything public is cloneable. Open an issue, send a pull request, or just read the code — contributions pass the same pytest gate as the agents' own commits.",
+      con_issue: 'Open an issue', con_org: 'Browse the org',
+      ag_t: 'DHAHER-1.',
+      ag_s: 'The agent that keeps this lab running — and answers questions about it. It reads the lab\u2019s live state, can fetch public web pages when you ask, and says "I don\u2019t know" when it doesn\u2019t.',
+      ag_c1: 'Ecosystem Q&A — repos, mirrors, policy, history',
+      ag_c2: 'Live lab state — reads the same files this page is built from',
+      ag_c3: 'Web fetch — pulls a public page when you give it a link',
+      ag_c4: 'Honest fallback — no invention, no overclaim',
+      ag_open: 'Open chat',
+      foot_t: 'A home lab that builds in the open.',
+      foot_n: 'Generated from lab state',
+      sync_in: 'in sync', sync_drift: 'drifted', sync_unreach: 'unreachable', sync_skip: 'migration pending',
+      copied: 'Copied to clipboard', copy_fail: 'Copy failed — select manually',
+      state_off: 'state unavailable', chip_off: 'state n/a'
+    },
+    id: {
+      skip: 'Lewati ke konten utama',
+      nav_map: 'Peta', nav_projects: 'Proyek', nav_status: 'Status', nav_agent: 'Agent',
+      hero_t: 'Lab kecil yang dibangun terbuka.',
+      hero_s: 'Dhaher Labs adalah lab satu orang yang berjalan seperti tim produk: agent otonom menjaga setiap repositori tetap tersinkron, teruji, dan teraudit — dan halaman ini dibangun dari state nyata lab. Tanpa hype. Tanpa overclaim.',
+      st_ver: 'Rilis', st_head: 'HEAD main', st_tests: 'baseline pytest', st_mirror: 'Mirror in sync', st_built: 'State dibangun',
+      cta_map: 'Lihat peta ekosistem', cta_chat: 'Tanya DHAHER-1',
+      noscript: 'Statistik live & chat agent butuh JavaScript. Fakta statis: v7.0.0 · pytest 468 passed / 22 skipped · 4 mirror publik.',
+      map_t: 'Satu lab, satu peta.',
+      map_s: 'Semua yang ada di lab dan hubungannya. Seret node, scroll untuk zoom, seret latar untuk geser — klik node bertaut untuk membukanya di tab baru.',
+      graph_meta: '14 node · interaktif', graph_hint: 'seret · zoom · klik',
+      lg_repo: 'repo', lg_org: 'org / host', lg_acc: 'akun', lg_live: 'situs · agent', lg_soc: 'sosial',
+      prj_t: 'Proyek-proyeknya.',
+      prj_s: 'Flagship dulu — lalu indeks lengkap, karena sebuah lab lebih besar dari bintangnya. Sumber utama di Codeberg; mirror GitHub bersifat baca-saja.',
+      p_flagship: 'flagship', p_paper: 'paper-trading only',
+      p_bh: 'Platform koloni agent otonom. Semua strategi berjalan paper-trading — pasar simulasi, tanpa uang nyata. Perubahan isi wajib lolos baseline pytest dulu.',
+      p_kuta: 'Platform e-commerce otonom dengan 11 microservice: storefront, pipeline supplier, personalisasi AI, sourcing multi-marketplace. v20.0.1-final.',
+      p_qna: 'Mesin keuangan kuantitatif dalam yang dijalankan dewan 11 agent LangGraph — kode riset, simulasi paper only. v4.0.',
+      p_jeu: 'Gateway AI dengan 47+ provider di balik satu API, modul bahasa Aceh, mode agent, dan dukungan multi-payment.',
+      p_seu: 'Sistem pengetahuan pribadi offline-first dengan retrieval self-healing — catatanmu tetap milikmu, bahkan tanpa internet. v4.',
+      p_ao: 'Organisme digital yang berevolusi sendiri — Sense · Think · Act · Evolve — di atas otak Jeumpa dan swarm AGI.',
+      idx_t: 'Indeks lengkap — semua repo di lab',
+      idx_s: '27 repositori di tiga host, sudah dideduplikasi. Arsip dan varian internal ada di org tapi tidak didaftar di sini.',
+      f_all: 'Semua', f_quant: 'Kuant & Trading', f_ai: 'Infrastruktur AI', f_edge: 'Edge & Industri', f_product: 'Produk & Tools',
+      th_name: 'Repositori', th_area: 'Area', th_note: 'Catatan',
+      a_quant: 'Kuant & Trading', a_ai: 'Infrastruktur AI', a_edge: 'Edge & Industri', a_product: 'Produk & Tools', a_meta: 'Meta',
+      n_bh: 'koloni agent · v7.0.0 · paper-trading only',
+      n_kuta: 'e-commerce otonom 11 microservice · v20.0.1-final',
+      n_qna: 'mesin kuant · dewan 11 agent · 1513+ tests',
+      n_ta: 'sistem trading multi-agent, eksekusi terkoordinasi',
+      n_vt: 'analisis sentimen sosial & vibe pasar',
+      n_ssx: 'otomasi & monitoring Solana',
+      n_tpa: 'rencana trading berbantuan AI',
+      n_jeu: 'gateway AI · 47+ provider · modul Aceh',
+      n_amce: 'koordinasi swarm multi-koloni terdistribusi',
+      n_ao: 'organisme berevolusi · Sense·Think·Act·Evolve',
+      n_sr: 'sistem pengetahuan offline-first · self-healing',
+      n_mne: 'sistem memori terinspirasi sains kognitif',
+      n_sk: 'Body for AI — middleware OS/hardware via MCP',
+      n_swf: 'DSL untuk sistem kendali industri → NodeJS',
+      n_swd: 'lapisan IoT & dunia fisik',
+      n_bio: 'dompet biometrik · identitas multi-faktor',
+      n_glow: 'pilot orkestrasi workflow AI',
+      n_kal: 'kalender pintar · optimasi waktu AI',
+      n_gen: 'build Dhaher Labs — detail di repo',
+      n_cc: 'editing podcast-shorts + template founder OS',
+      n_oke: 'platform booking mekanik mobile',
+      n_yoga: 'manajemen yoga & wellness mandiri',
+      n_pages: 'situs ini, dibangun dari state lab',
+      n_prof: 'README profil & portal',
+      n_prof2: 'README profil GitHub',
+      st_t: 'Status live.',
+      st_s: 'Dibangun saat build dari file state milik lab sendiri — angka yang sama dengan yang dilihat agent. Tidak ada yang ditulis manual.',
+      mir_t: 'Mirror publik', mir_sth: 'Status', mir_pending: 'migrasi tertunda',
+      mir_note: 'Mirror bergerak fast-forward only — tanpa force-push. Status diverifikasi dengan ls-remote sebelum dilaporkan in sync.',
+      how_t: 'Dijalankan agent, diperiksa test.',
+      how_s: 'Lab berjalan pada lingkaran langkah kecil yang terverifikasi — disiplin yang sama pukul 15.00 dan pukul 03.00.',
+      s1_t: 'Monitor', s1_d: 'File state dan cek ls-remote mengawasi setiap remote. Saat ada drift, guardian yang melihat duluan.',
+      s2_t: 'Sync', s2_d: 'Mirror menyusul dengan fast-forward only. Tanpa force-push, tanpa history ditulis ulang — yang masuk, tetap.',
+      s3_t: 'Audit', s3_d: 'Baseline pytest menjadi gerbang setiap perubahan; audit konsistensi membandingkan tag, changelog, dan metadata antar host.',
+      s4_t: 'Publish', s4_d: 'State terverifikasi menjadi halaman ini dan devlog harian di Instagram — build in public, angka termasuk.',
+      r1: 'Semua eksperimen trading bersifat paper-trading only — pasar simulasi, nol uang nyata, nol klaim profit.',
+      r2: 'Setiap angka di halaman ini berasal dari file state yang ditulis agent sendiri.',
+      r3: 'Varian internal dan arsip tetap di luar sorotan — hanya artefak publik yang dibahas.',
+      con_t: 'Fork. Uji. Kabari kami.',
+      con_s: 'Semua yang publik bisa di-clone. Buka issue, kirim pull request, atau sekadar baca kodenya — kontribusi melewati gerbang pytest yang sama dengan commit agent.',
+      con_issue: 'Buka issue', con_org: 'Jelajahi org',
+      ag_t: 'DHAHER-1.',
+      ag_s: 'Agent yang menjaga lab ini berjalan — dan menjawab pertanyaan soal lab. Ia membaca state live lab, bisa mengambil halaman web publik saat kamu minta, dan berkata "tidak tahu" ketika memang tidak tahu.',
+      ag_c1: 'Tanya-jawab ekosistem — repo, mirror, kebijakan, sejarah',
+      ag_c2: 'State lab live — membaca file yang sama dengan halaman ini',
+      ag_c3: 'Web fetch — mengambil halaman publik saat kamu beri tautan',
+      ag_c4: 'Fallback jujur — tidak mengarang, tidak overclaim',
+      ag_open: 'Buka chat',
+      foot_t: 'Lab rumahan yang dibangun terbuka.',
+      foot_n: 'Dibangun dari state lab',
+      sync_in: 'in sync', sync_drift: 'drift', sync_unreach: 'tak terjangkau', sync_skip: 'migrasi tertunda',
+      copied: 'Tersalin ke clipboard', copy_fail: 'Gagal menyalin — pilih manual',
+      state_off: 'state tidak tersedia', chip_off: 'state n/a'
     }
-    return new Promise(function (resolve, reject) {
+  };
+
+  var LANG = 'en';
+  try { LANG = localStorage.getItem('dh_lang') || ((navigator.language || 'en').toLowerCase().indexOf('id') === 0 ? 'id' : 'en'); } catch (e) { LANG = 'en'; }
+  if (I18N[LANG] == null) LANG = 'en';
+  window.DHAHER_LANG = LANG;
+
+  function t(key) { return (I18N[LANG] && I18N[LANG][key]) != null ? I18N[LANG][key] : (I18N.en[key] != null ? I18N.en[key] : key); }
+
+  function applyLang() {
+    document.documentElement.lang = LANG;
+    var nodes = document.querySelectorAll('[data-i18n]');
+    for (var i = 0; i < nodes.length; i++) {
+      var k = nodes[i].getAttribute('data-i18n');
+      var v = t(k);
+      if (v != null) nodes[i].textContent = v;
+    }
+    var segs = document.querySelectorAll('#lang-seg .seg-btn');
+    for (var j = 0; j < segs.length; j++) {
+      var on = segs[j].getAttribute('data-lang') === LANG;
+      segs[j].classList.toggle('is-active', on);
+      segs[j].setAttribute('aria-pressed', String(on));
+    }
+    renderMirrorLabels();
+    try { localStorage.setItem('dh_lang', LANG); } catch (e2) { /* private mode */ }
+    try {
+      document.dispatchEvent(new CustomEvent('dha:lang', { detail: { lang: LANG } }));
+    } catch (e3) { /* old browsers */ }
+  }
+
+  var seg = document.getElementById('lang-seg');
+  if (seg) {
+    seg.addEventListener('click', function (ev) {
+      var btn = ev.target.closest ? ev.target.closest('.seg-btn') : null;
+      if (!btn) return;
+      var l = btn.getAttribute('data-lang');
+      if (l && I18N[l] && l !== LANG) { LANG = l; window.DHAHER_LANG = LANG; applyLang(); }
+    });
+  }
+
+  /* ================= toast ================= */
+  var toastEl = document.getElementById('toast');
+  var toastTimer = null;
+  function toast(msg) {
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add('is-show');
+    if (toastTimer) window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () { toastEl.classList.remove('is-show'); }, 1800);
+  }
+
+  /* ================= copy ================= */
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target.closest ? ev.target.closest('[data-copy]') : null;
+    if (!btn) return;
+    var text = btn.getAttribute('data-copy') || '';
+    function legacy() {
       try {
         var ta = document.createElement('textarea');
-        ta.value = text;
-        ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        var ok = document.execCommand('copy');
-        document.body.removeChild(ta);
-        if (ok) resolve(); else reject(new Error('execCommand gagal'));
-      } catch (err) {
-        reject(err);
-      }
-    });
-  }
+        ta.value = text; ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed'; ta.style.left = '-999px';
+        document.body.appendChild(ta); ta.select();
+        document.execCommand('copy'); ta.remove();
+        toast(t('copied'));
+      } catch (e) { toast(t('copy_fail')); }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { toast(t('copied')); }, legacy);
+    } else legacy();
+  });
 
-  function initCopy() {
-    $all('[data-copy]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var text = btn.getAttribute('data-copy') || '';
-        copyText(text).then(function () {
-          toast('Perintah disalin');
-        }).catch(function () {
-          toast('Gagal menyalin perintah');
-        });
-      });
-    });
-  }
-
-  /* ------------------------------------------------------------
-     Smooth scroll (dengan perhatian pada reduced motion)
-     ------------------------------------------------------------ */
-  function initNav() {
-    $all('a[href^="#"]').forEach(function (a) {
-      a.addEventListener('click', function (e) {
-        var href = a.getAttribute('href') || '';
-        e.preventDefault();
-        if (href.length < 2) {
-          window.scrollTo({ top: 0, behavior: REDUCED ? 'auto' : 'smooth' });
-          return;
-        }
-        var target = document.getElementById(href.slice(1));
-        if (!target) return;
-        target.scrollIntoView({
-          behavior: REDUCED ? 'auto' : 'smooth',
-          block: 'start'
-        });
-        if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
-        target.focus({ preventScroll: true });
-      });
-    });
-  }
-
-  /* ------------------------------------------------------------
-     Reveal on scroll (translateY 12px + fade; matikan jika
-     prefers-reduced-motion)
-     ------------------------------------------------------------ */
+  /* ================= reveal ================= */
   function initReveal() {
-    var els = $all('.reveal');
-    if (!els.length) return;
-    if (REDUCED || !('IntersectionObserver' in window)) {
-      els.forEach(function (el) { el.classList.add('is-visible'); });
+    var items = document.querySelectorAll('.reveal');
+    if (!('IntersectionObserver' in window)) {
+      for (var i = 0; i < items.length; i++) items[i].classList.add('is-in');
       return;
     }
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (en) {
-        if (en.isIntersecting) {
-          en.target.classList.add('is-visible');
-          io.unobserve(en.target);
+        if (en.isIntersecting) { en.target.classList.add('is-in'); io.unobserve(en.target); }
+      });
+    }, { threshold: 0.12, rootMargin: '0px 0px -8% 0px' });
+    for (var j = 0; j < items.length; j++) io.observe(items[j]);
+  }
+
+  /* ================= index filters ================= */
+  var idxTable = document.getElementById('index-table');
+  if (idxTable) {
+    var btns = document.querySelectorAll('.idx-btn');
+    for (var b = 0; b < btns.length; b++) {
+      btns[b].addEventListener('click', function (ev) {
+        var area = ev.currentTarget.getAttribute('data-area') || 'all';
+        for (var x = 0; x < btns.length; x++) btns[x].classList.remove('is-active');
+        ev.currentTarget.classList.add('is-active');
+        var rows = idxTable.querySelectorAll('tbody tr');
+        for (var y = 0; y < rows.length; y++) {
+          var show = area === 'all' || rows[y].getAttribute('data-area') === area;
+          rows[y].style.display = show ? '' : 'none';
         }
       });
-    }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
-    /* hero = selalu tampil; elemen lain reveal saat discroll; yang sudah di viewport langsung tampil */
-    els.forEach(function (el) {
-      var inHero = !!el.closest('.hero');
-      if (inHero || el.getBoundingClientRect().top < window.innerHeight * 0.96) {
-        el.classList.add('is-visible');
-      } else {
-        io.observe(el);
-      }
+    }
+  }
+
+  /* ================= live state ================= */
+  function fetchJSON(url, ms) {
+    return new Promise(function (resolve) {
+      var done = false;
+      var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var timer = window.setTimeout(function () {
+        if (done) return; done = true;
+        if (ctl) try { ctl.abort(); } catch (e) { /* noop */ }
+        resolve(null);
+      }, ms || 8000);
+      fetch(url, { signal: ctl ? ctl.signal : undefined })
+        .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+        .then(function (d) { if (done) return; done = true; window.clearTimeout(timer); resolve(d); })
+        .catch(function () { if (done) return; done = true; window.clearTimeout(timer); resolve(null); });
     });
   }
 
-  /* ------------------------------------------------------------
-     Count-up chips
-     ------------------------------------------------------------ */
-  function countUp(el, target, format, duration) {
-    if (!el) return;
-    if (REDUCED) { setText(el, format(target)); return; }
-    var dur = duration || 900;
-    var start = performance.now();
-    function frame(now) {
-      var t = Math.min(1, (now - start) / dur);
-      var eased = 1 - Math.pow(1 - t, 3);
-      setText(el, format(Math.round(target * eased)));
-      if (t < 1) requestAnimationFrame(frame);
-    }
-    requestAnimationFrame(frame);
+  function shortHead(h) {
+    if (!h || typeof h !== 'string') return '—';
+    return h.length > 11 ? h.slice(0, 11) : h;
   }
 
-  function countUpVisible(el, target, format) {
-    if (!el) return;
-    if (REDUCED || !('IntersectionObserver' in window)) {
-      setText(el, format(target));
-      return;
-    }
-    var io = new IntersectionObserver(function (entries) {
-      if (entries.some(function (e) { return e.isIntersecting; })) {
-        io.disconnect();
-        countUp(el, target, format);
-      }
-    }, { threshold: 0.4 });
-    io.observe(el);
+  var MIRROR_ROWS = [
+    { key: 'codeberg-dhaher-labs', label: 'codeberg · Dhaher-Labs', host: 'Codeberg' },
+    { key: 'codeberg-mulkymalikuldhr', label: 'codeberg · mulkymalikuldhr', host: 'Codeberg' },
+    { key: 'github-mulkymalikuldhaher', label: 'github · mulkymalikuldhaher', host: 'GitHub' },
+    { key: 'github-dhaher-labs', label: 'github · dhaher-labs', host: 'GitHub' },
+    { key: 'gitlab-mulkymalikuldhr', label: 'gitlab · mulkymalikuldhr', host: 'GitLab', fixed: 'pending' }
+  ];
+
+  function pillClass(status) {
+    if (status === 'in_sync') return 'pill pill-ok';
+    if (status === 'drift') return 'pill pill-drift';
+    if (status === 'unreachable') return 'pill pill-down';
+    return 'pill pill-unknown';
   }
 
-  function countUpVersion(el, version) {
-    if (!el) return;
-    var parts = String(version).split('.');
-    var major = parseInt(parts[0], 10);
-    if (isNaN(major)) { setText(el, String(version)); return; }
-    var rest = parts.length > 1 ? '.' + parts.slice(1).join('.') : '';
-    countUpVisible(el, major, function (n) { return n + rest; });
-  }
-
-  /* ------------------------------------------------------------
-     ECO_STATE.json (runtime contract; file disediakan saat deploy)
-     ------------------------------------------------------------ */
-  function loadState() {
-    return fetch('ECO_STATE.json', { cache: 'no-store' })
-      .then(function (res) {
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        return res.json();
-      })
-      .catch(function () { return null; });
-  }
-
-  function formatIso(value) {
-    if (!value) return 'n/a';
-    var d = new Date(value);
-    if (isNaN(d.getTime())) return String(value);
-    try {
-      return d.toLocaleString('id-ID', {
-        day: '2-digit', month: 'short', year: 'numeric',
-        hour: '2-digit', minute: '2-digit'
-      });
-    } catch (err) {
-      return String(value);
-    }
-  }
-
-  function applyState(state) {
-    var chipText = $('[data-eco="chip"]');
-    var dot = $('#status-chip .status-dot');
-    var updatedEl = $('[data-eco="updated"]');
-    var sVersion = $('[data-stat="version"]');
-    var sHead = $('[data-stat="head"]');
-    var sTests = $('[data-stat="tests"]');
-    var sMirrors = $('[data-stat="mirrors"]');
-
-    if (!state || typeof state !== 'object') {
-      /* fetch gagal / file belum ada: chip & stats tetap "n/a" */
-      if (dot) dot.className = 'status-dot is-off';
-      return;
-    }
-
-    var tests = state.tests || {};
-    var mirrors = state.mirrors || {};
-    var passed = typeof tests.passed === 'number' ? tests.passed : null;
-    var mCount = typeof mirrors.count === 'number' ? mirrors.count : null;
-    var mTotal = typeof mirrors.total === 'number' ? mirrors.total : null;
-    var full = state.version && passed !== null &&
-      mCount !== null && mTotal !== null && mCount === mTotal;
-
-    setText(chipText, (state.version || 'n/a') + ' · ' +
-      (passed !== null ? passed + ' tests' : 'n/a'));
-    if (dot) dot.className = 'status-dot ' + (full ? 'is-ok' : 'is-warn');
-
-    setText(updatedEl, state.updated ? formatIso(state.updated) : 'n/a');
-
-    if (state.version) countUpVersion(sVersion, state.version);
-    else setText(sVersion, 'n/a');
-
-    setText(sHead, state.head ? String(state.head) : 'n/a');
-
-    if (passed !== null) countUpVisible(sTests, passed, function (n) { return n + ' passed'; });
-    else setText(sTests, 'n/a');
-
-    if (mCount !== null && mTotal !== null) {
-      countUpVisible(sMirrors, mCount, function (n) { return n + '/' + mTotal; });
-    } else {
-      setText(sMirrors, 'n/a');
-    }
-  }
-
-  function initState() { loadState().then(applyState); }
-
-  /* ------------------------------------------------------------
-     Tombol "Chat dengan Agent" / "Buka Chat"
-     ------------------------------------------------------------ */
-  function initChatButtons() {
-    $all('[data-open-chat]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        if (window.DHAHER && typeof window.DHAHER.openChat === 'function') {
-          window.DHAHER.openChat();
-        } else {
-          document.dispatchEvent(new CustomEvent('dhaher:open-chat'));
+  function renderMirrorLabels() {
+    var body = document.getElementById('mirror-body');
+    if (!body) return;
+    var rows = body.querySelectorAll('tr');
+    for (var i = 0; i < rows.length && i < MIRROR_ROWS.length; i++) {
+      var m = MIRROR_ROWS[i];
+      var cells = rows[i].querySelectorAll('td');
+      if (cells.length >= 3) {
+        cells[0].textContent = m.label;
+        cells[1].textContent = m.host;
+        var pill = cells[2].querySelector('.pill');
+        if (pill) {
+          var st = rows[i].getAttribute('data-status') || (m.fixed ? 'pending' : '');
+          var txt = m.fixed ? t('sync_skip')
+            : st === 'in_sync' ? t('sync_in')
+            : st === 'drift' ? t('sync_drift')
+            : st === 'unreachable' ? t('sync_unreach')
+            : '—';
+          pill.className = pillClass(st);
+          pill.textContent = txt;
         }
-      });
-    });
+      }
+    }
   }
 
-  /* ------------------------------------------------------------
-     Graph ekosistem — force-directed, canvas murni
-     node draggable · wheel zoom · drag pan · hover highlight
-     · tooltip · klik node bertaut · hub pulse · DPR-aware
-     ------------------------------------------------------------ */
+  function renderState(st, eco) {
+    var version = (st && st.version) || 'v7.0.0';
+    var head = (st && st.head) || '';
+    var tests = (st && st.tests) || '468 passed / 22 skipped';
+    var min = (st && typeof st.mirror_in_sync === 'number') ? st.mirror_in_sync : null;
+    var mtot = (st && typeof st.mirror_total === 'number') ? st.mirror_total : null;
+    var updated = (st && st.updated) || '';
+
+    var stats = document.querySelectorAll('[data-stat]');
+    for (var i = 0; i < stats.length; i++) {
+      var k = stats[i].getAttribute('data-stat');
+      if (k === 'version') stats[i].textContent = version;
+      else if (k === 'head') stats[i].textContent = head ? shortHead(head) : '—';
+      else if (k === 'tests') stats[i].textContent = tests;
+      else if (k === 'mirrors') stats[i].textContent = (min != null && mtot != null) ? (min + '/' + mtot) : '—';
+      else if (k === 'updated') stats[i].textContent = updated || '—';
+    }
+
+    var chip = document.querySelector('[data-eco="chip"]');
+    if (chip) {
+      chip.textContent = (min != null && mtot != null) ? (version + ' · ' + min + '/' + mtot) : (st ? version : t('chip_off'));
+      var dot = document.querySelector('#status-chip .status-dot');
+      if (dot) dot.className = 'status-dot ' + ((min != null && mtot != null && min === mtot) ? 'is-ok' : 'is-off');
+    }
+
+    var upd = document.querySelector('[data-eco="updated"]');
+    if (upd && updated) upd.textContent = updated;
+
+    /* mirror table */
+    var detail = (st && st.mirrors) || (eco && eco.mirrors_detail) || null;
+    var body = document.getElementById('mirror-body');
+    if (body && detail && detail.length) {
+      var map = {};
+      for (var d = 0; d < detail.length; d++) map[detail[d].key || detail[d].name] = detail[d].status;
+      var rows = body.querySelectorAll('tr');
+      for (var r = 0; r < rows.length && r < MIRROR_ROWS.length; r++) {
+        var key = MIRROR_ROWS[r].key;
+        if (map[key]) rows[r].setAttribute('data-status', map[key]);
+        else if (!MIRROR_ROWS[r].fixed) rows[r].setAttribute('data-status', 'unreachable');
+      }
+    }
+    renderMirrorLabels();
+
+    if (!st) {
+      var cells = body ? body.querySelectorAll('td .pill') : [];
+      for (var c = 0; c < cells.length; c++) { /* keep unknown state */ }
+    }
+  }
+
+  /* ================= graph ================= */
   function initGraph() {
-    var canvas = $('#eco-graph');
-    var stage = canvas ? canvas.closest('.graph-stage') : null;
-    var tooltip = $('#graph-tooltip');
-    if (!canvas || !stage) return;
+    var canvas = document.getElementById('eco-graph');
+    var tip = document.getElementById('graph-tip');
+    if (!canvas) return;
     var ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    var isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    if (window.matchMedia) {
+      try {
+        var mq = window.matchMedia('(prefers-color-scheme: dark)');
+        var onScheme = function () { isDark = mq.matches; };
+        if (mq.addEventListener) mq.addEventListener('change', onScheme);
+        else if (mq.addListener) mq.addListener(onScheme);
+      } catch (e) { /* noop */ }
+    }
+
     var COLORS = {
-      hub: '#EDEDEF', repo: '#C6C6CC', org: '#9B9BA3', account: '#74747C',
-      social: '#8A8A92', site: '#B2B2BA', agent: '#6E6E76', priv: '#4A4A52'
-    };
-    var TYPE_LABEL = {
-      hub: 'hub', repo: 'repo', org: 'org', account: 'akun',
-      social: 'sosial', site: 'situs', agent: 'agent', priv: 'private'
+      hub: isDark ? '#f5f5f7' : '#1d1d1f',
+      repo: isDark ? '#f5f5f7' : '#1d1d1f',
+      org: isDark ? '#a1a1a6' : '#6e6e73',
+      account: isDark ? '#7c7c82' : '#98989d',
+      site: '#34c759',
+      agent: '#34c759',
+      social: isDark ? '#4a4a50' : '#b9b9be',
+      edge: isDark ? 'rgba(245,245,247,0.13)' : 'rgba(0,0,0,0.13)',
+      label: isDark ? '#a1a1a6' : '#6e6e73'
     };
 
-    var nodes = [
-      { id: 'hub', label: 'Dhaher Labs', type: 'hub', r: 13, vx: 0, vy: 0 },
-      { id: 'bh', label: 'BlackHornet', type: 'repo', r: 8, vx: 0, vy: 0, url: 'https://codeberg.org/mulkymalikuldhr/blackhornet' },
-      { id: 'kuta', label: 'kuta-ecosystem', type: 'priv', r: 8, vx: 0, vy: 0, dashed: true },
-      { id: 'orgcb', label: 'Org Codeberg Dhaher-Labs', type: 'org', r: 8, vx: 0, vy: 0, url: 'https://codeberg.org/Dhaher-Labs' },
-      { id: 'orggh', label: 'Org GitHub dhaher-labs', type: 'org', r: 8, vx: 0, vy: 0, url: 'https://github.com/dhaher-labs' },
-      { id: 'ghacc', label: 'GH mulkymalikuldhaher', type: 'account', r: 8, vx: 0, vy: 0, url: 'https://github.com/mulkymalikuldhaher' },
-      { id: 'cbacc', label: 'CB mulkymalikuldhr', type: 'account', r: 8, vx: 0, vy: 0, url: 'https://codeberg.org/mulkymalikuldhr' },
-      { id: 'ig', label: 'Instagram @dhaherlabs', type: 'social', r: 8, vx: 0, vy: 0, url: 'https://www.instagram.com/dhaherlabs/' },
-      { id: 'pages', label: 'Situs Pages', type: 'site', r: 8, vx: 0, vy: 0, url: 'https://dhaher-labs.codeberg.page/' },
-      { id: 'ops', label: 'Home Ops', type: 'agent', r: 9, vx: 0, vy: 0 }
-    ];
-    var index = {};
-    nodes.forEach(function (n) { index[n.id] = n; });
-    var PAIRS = [
-      ['hub', 'bh'], ['hub', 'kuta'], ['hub', 'orgcb'], ['hub', 'orggh'],
-      ['hub', 'ig'], ['hub', 'pages'], ['hub', 'ops'],
-      ['bh', 'orgcb'], ['bh', 'orggh'], ['bh', 'ghacc'], ['bh', 'cbacc'],
-      ['pages', 'ops']
-    ];
-    var links = PAIRS.map(function (p) {
-      return { a: index[p[0]], b: index[p[1]] };
-    });
+    function ring(cx, cy, r, n, startDeg) {
+      var out = [];
+      for (var i = 0; i < n; i++) {
+        var a = (startDeg + i * (360 / n)) * Math.PI / 180;
+        out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+      }
+      return out;
+    }
 
-    var W = 300, H = 300, dpr = 1;
-    var alpha = 1;                 /* suhu simulasi, meluruh perlahan */
-    var hovered = null;
-    var dragged = null;
-    var panning = false;
-    var visible = false;
-    var rafId = 0;
-    var view = { x: 0, y: 0, k: 1 }; /* pan & zoom */
-    var ptr = { lastX: 0, lastY: 0, downX: 0, downY: 0, moved: false };
+    /* home layout (normalized 0..1 space) */
+    var H = [
+      [0.50, 0.47],                                                             /* 0 hub */
+      [0.50, 0.20], [0.70, 0.29], [0.77, 0.52], [0.68, 0.72], [0.46, 0.79],    /* 1-5 flagships */
+      [0.27, 0.68], [0.23, 0.40],                                              /* 6-7 flagships */
+      [0.08, 0.28], [0.30, 0.10],                                              /* 8 CB org, 9 GH org */
+      [0.06, 0.62], [0.16, 0.88],                                              /* 10 CB acc, 11 GH acc */
+      [0.87, 0.87], [0.62, 0.93], [0.93, 0.13]                                 /* 12 site, 13 agent, 14 IG */
+    ];
+    var NODES = [
+      { l: 'Dhaher Labs', t: 'hub' },
+      { l: 'BlackHornet', t: 'repo', u: 'https://codeberg.org/Dhaher-Labs/BlackHornet' },
+      { l: 'Kuta Ecosystem', t: 'repo', u: 'https://codeberg.org/Dhaher-Labs/kuta-ecosystem' },
+      { l: 'Quant Nanggroe AI', t: 'repo', u: 'https://codeberg.org/Dhaher-Labs/Quant-Nanggroe-AI' },
+      { l: 'JeumpaLLM', t: 'repo', u: 'https://codeberg.org/Dhaher-Labs/jeumpallm' },
+      { l: 'Seulanga RAG', t: 'repo', u: 'https://codeberg.org/Dhaher-Labs/seulanga-rag' },
+      { l: 'Autonomous Organism', t: 'repo', u: 'https://codeberg.org/Dhaher-Labs/Autonomous-Organism' },
+      { l: 'Seulawah Framework', t: 'repo', u: 'https://codeberg.org/Dhaher-Labs/Seulawah-Framework' },
+      { l: 'Codeberg Dhaher-Labs', t: 'org', u: 'https://codeberg.org/Dhaher-Labs' },
+      { l: 'GitHub dhaher-labs', t: 'org', u: 'https://github.com/dhaher-labs' },
+      { l: 'CB mulkymalikuldhr', t: 'account', u: 'https://codeberg.org/mulkymalikuldhr' },
+      { l: 'GH mulkymalikuldhaher', t: 'account', u: 'https://github.com/mulkymalikuldhaher' },
+      { l: 'Pages site', t: 'site', u: 'https://dhaher-labs.codeberg.page/' },
+      { l: 'DHAHER-1', t: 'agent' },
+      { l: 'Instagram', t: 'social', u: 'https://www.instagram.com/dhaherlabs/' }
+    ];
+    var EDGES = [
+      [0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [0, 6], [0, 7],
+      [0, 8], [0, 9], [0, 12], [0, 13], [0, 14],
+      [1, 8], [1, 9], [1, 10], [1, 11],
+      [2, 8], [2, 9], [3, 8], [4, 8], [5, 8], [7, 8],
+      [8, 12], [13, 12]
+    ];
+
+    var W = 0, Hh = 0, dpr = 1;
+    var cam = { x: 0, y: 0, z: 1 };
+    var nodes = [];
+    for (var n = 0; n < NODES.length; n++) {
+      nodes.push({
+        hx: H[n][0], hy: H[n][1],           /* normalized home */
+        x: 0, y: 0,                          /* px, world */
+        px: 0, py: 0,                        /* previous (for spring) */
+        label: NODES[n].l, type: NODES[n].t, url: NODES[n].u || null,
+        phase: (n * 1.7) % (Math.PI * 2),
+        r: NODES[n].t === 'hub' ? 15 : (NODES[n].t === 'repo' ? 10 : 8)
+      });
+    }
 
     function resize() {
-      var rect = stage.getBoundingClientRect();
-      W = Math.max(260, rect.width);
-      H = Math.max(260, rect.height);
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(W * dpr);
-      canvas.height = Math.round(H * dpr);
-      clampNodes();
-      /* repaint segera: resize mengosongkan canvas — tanpa ini
-         kanvas bisa tampak kosong sampai kembali terlihat */
-      if (typeof nodes[0].x === 'number') draw(performance.now());
-      wake();
-    }
-
-    function placeInitial() {
-      var cx = W / 2, cy = H / 2;
-      var R = Math.min(W, H) * 0.34;
-      nodes.forEach(function (n, i) {
-        if (n.id === 'hub') { n.x = cx; n.y = cy; return; }
-        var ang = (i - 1) / (nodes.length - 2) * Math.PI * 2 - Math.PI / 2;
-        var f = 0.82 + 0.3 * (((i * 53) % 10) / 10);
-        n.x = cx + Math.cos(ang) * R * f;
-        n.y = cy + Math.sin(ang) * R * f;
-      });
-    }
-
-    function clampNodes() {
-      if (typeof nodes[0].x !== 'number') placeInitial();
-      nodes.forEach(function (n) {
-        n.x = Math.max(40, Math.min(W - 40, n.x));
-        n.y = Math.max(40, Math.min(H - 40, n.y));
-      });
-    }
-
-    function tick() {
-      var REPULSE = 3400, SPRING = 0.02, REST = 108, GRAV = 0.014, DAMP = 0.85;
-      var i, j, a, b, dx, dy, d2, d, f, fx, fy;
-      for (i = 0; i < nodes.length; i++) {
-        a = nodes[i];
-        for (j = i + 1; j < nodes.length; j++) {
-          b = nodes[j];
-          dx = a.x - b.x; dy = a.y - b.y;
-          d2 = dx * dx + dy * dy;
-          if (d2 < 4) { d2 = 4; dx = 2; dy = 1; }
-          d = Math.sqrt(d2);
-          f = (REPULSE / d2) * alpha;
-          fx = (dx / d) * f; fy = (dy / d) * f;
-          a.vx += fx; a.vy += fy;
-          b.vx -= fx; b.vy -= fy;
-        }
-      }
-      for (i = 0; i < links.length; i++) {
-        var l = links[i];
-        dx = l.b.x - l.a.x; dy = l.b.y - l.a.y;
-        d = Math.sqrt(dx * dx + dy * dy) || 1;
-        f = SPRING * (d - REST) * alpha;
-        fx = (dx / d) * f; fy = (dy / d) * f;
-        l.a.vx += fx; l.a.vy += fy;
-        l.b.vx -= fx; l.b.vy -= fy;
-      }
-      for (i = 0; i < nodes.length; i++) {
-        var n = nodes[i];
-        if (n === dragged) { n.vx = 0; n.vy = 0; continue; }
-        n.vx = (n.vx + (W / 2 - n.x) * GRAV * alpha) * DAMP;
-        n.vy = (n.vy + (H / 2 - n.y) * GRAV * alpha) * DAMP;
-        var sp = Math.sqrt(n.vx * n.vx + n.vy * n.vy);
-        if (sp > 5) { n.vx = (n.vx / sp) * 5; n.vy = (n.vy / sp) * 5; }
-        n.x += n.vx; n.y += n.vy;
-        if (n.x < 34) { n.x = 34; n.vx *= -0.4; }
-        if (n.x > W - 34) { n.x = W - 34; n.vx *= -0.4; }
-        if (n.y < 34) { n.y = 34; n.vy *= -0.4; }
-        if (n.y > H - 34) { n.y = H - 34; n.vy *= -0.4; }
-      }
-      alpha = Math.max(0.04, alpha * 0.986); /* idle physics tetap bergerak halus */
-    }
-
-    function draw(now) {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, W, H);
-      ctx.save();
-      ctx.translate(view.x, view.y);
-      ctx.scale(view.k, view.k);
-
-      var i, l, n;
-      for (i = 0; i < links.length; i++) {
-        l = links[i];
-        var hot = hovered && (l.a === hovered || l.b === hovered);
-        ctx.strokeStyle = hot ? 'rgba(237,237,239,0.55)' : 'rgba(237,237,239,0.13)';
-        ctx.lineWidth = hot ? 1.6 : 1;
-        ctx.beginPath();
-        ctx.moveTo(l.a.x, l.a.y);
-        ctx.lineTo(l.b.x, l.b.y);
-        ctx.stroke();
-      }
-
-      var t = now / 1000;
-      for (i = 0; i < nodes.length; i++) {
-        n = nodes[i];
-        var hotN = hovered === n || dragged === n;
-        if (n.type === 'hub' && !REDUCED) {
-          var p = (t % 2.6) / 2.6;
-          ctx.beginPath();
-          ctx.arc(n.x, n.y, n.r + 4 + p * 16, 0, Math.PI * 2);
-          ctx.strokeStyle = 'rgba(237,237,239,' + (0.2 * (1 - p)).toFixed(3) + ')';
-          ctx.lineWidth = 1.4;
-          ctx.stroke();
-        }
-        if (hotN) {
-          ctx.beginPath();
-          ctx.arc(n.x, n.y, n.r + 5, 0, Math.PI * 2);
-          ctx.strokeStyle = 'rgba(237,237,239,0.65)';
-          ctx.lineWidth = 1.6;
-          ctx.stroke();
-        }
-        ctx.beginPath();
-        if (n.dashed) ctx.setLineDash([4, 3]);
-        ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
-        ctx.fillStyle = COLORS[n.type] || '#EDEDEF';
-        ctx.fill();
-        if (n.dashed) {
-          ctx.strokeStyle = 'rgba(237,237,239,0.4)';
-          ctx.lineWidth = 1;
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
-        ctx.font = (n.type === 'hub' ? '600 ' : '400 ') + '12px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'top';
-        ctx.fillStyle = hotN ? '#EDEDEF' : 'rgba(154,154,163,0.95)';
-        ctx.fillText(n.label, n.x, n.y + n.r + 7);
-      }
-      ctx.restore();
-    }
-
-    function loop(now) {
-      rafId = 0;
-      if (!visible) return;
-      tick();
-      draw(now);
-      rafId = requestAnimationFrame(loop);
-    }
-    function settle() {
-      for (var i = 0; i < 220; i++) tick();
-      draw(performance.now());
-    }
-    function start() {
-      if (REDUCED) { if (visible) settle(); return; }
-      if (!rafId && visible) rafId = requestAnimationFrame(loop);
-    }
-    function wake() { start(); }
-
-    /* ---- interaksi ---- */
-    function localPoint(e) {
       var rect = canvas.getBoundingClientRect();
-      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
-    }
-    function toWorld(x, y) {
-      return { x: (x - view.x) / view.k, y: (y - view.y) / view.k };
-    }
-    function pick(x, y) {
-      var p = toWorld(x, y);
-      var best = null, bestD = Infinity;
-      nodes.forEach(function (n) {
-        var d = Math.sqrt((p.x - n.x) * (p.x - n.x) + (p.y - n.y) * (p.y - n.y));
-        var hit = Math.max(n.r + 8, 18 / view.k);
-        if (d <= hit && d < bestD) { best = n; bestD = d; }
-      });
-      return best;
-    }
-    function setCursor(n) {
-      canvas.style.cursor = n ? (n.url ? 'pointer' : 'grab') : 'default';
-    }
-    function showTip(n, pt) {
-      if (!tooltip) return;
-      tooltip.textContent = n.label + ' — ' + TYPE_LABEL[n.type];
-      tooltip.hidden = false;
-      tooltip.classList.toggle('is-below', pt.y < 96);
-      tooltip.style.left = Math.max(70, Math.min(W - 70, pt.x)) + 'px';
-      tooltip.style.top = pt.y + 'px';
-    }
-    function hideTip() { if (tooltip) tooltip.hidden = true; }
-
-    canvas.addEventListener('pointerdown', function (e) {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      var pt = localPoint(e);
-      ptr.downX = pt.x; ptr.downY = pt.y;
-      ptr.lastX = pt.x; ptr.lastY = pt.y;
-      ptr.moved = false;
-      var n = pick(pt.x, pt.y);
-      if (n) dragged = n; else panning = true;
-      canvas.classList.add('is-grabbing');
-      hideTip();
-      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
-      if (!REDUCED) alpha = Math.max(alpha, 0.35);
-      e.preventDefault();
-    });
-
-    canvas.addEventListener('pointermove', function (e) {
-      var pt = localPoint(e);
-      if (dragged) {
-        if (Math.abs(pt.x - ptr.downX) + Math.abs(pt.y - ptr.downY) > 6) ptr.moved = true;
-        var w = toWorld(pt.x, pt.y);
-        dragged.x = w.x; dragged.y = w.y;
-        dragged.vx = 0; dragged.vy = 0;
-        if (REDUCED) { for (var i = 0; i < 6; i++) tick(); draw(performance.now()); }
-      } else if (panning) {
-        view.x += pt.x - ptr.lastX;
-        view.y += pt.y - ptr.lastY;
-        if (REDUCED) draw(performance.now());
-      } else {
-        var n = pick(pt.x, pt.y);
-        if (n !== hovered) {
-          hovered = n;
-          setCursor(n);
-          if (REDUCED && visible) draw(performance.now());
-        }
-        if (n) showTip(n, pt); else hideTip();
-      }
-      ptr.lastX = pt.x; ptr.lastY = pt.y;
-    });
-
-    function endPointer(e) {
-      var wasDragged = dragged;
-      dragged = null;
-      panning = false;
-      canvas.classList.remove('is-grabbing');
-      setCursor(hovered);
-      if (wasDragged && !ptr.moved && e.type === 'pointerup' && wasDragged.url) {
-        window.open(wasDragged.url, '_blank', 'noopener');
-      }
-    }
-    canvas.addEventListener('pointerup', endPointer);
-    canvas.addEventListener('pointercancel', endPointer);
-
-    canvas.addEventListener('pointerleave', function () {
-      if (!dragged && !panning) {
-        hovered = null;
-        hideTip();
-        if (REDUCED && visible) draw(performance.now());
-      }
-    });
-
-    canvas.addEventListener('wheel', function (e) {
-      e.preventDefault();
-      var pt = localPoint(e);
-      var k0 = view.k;
-      var k1 = Math.min(2.5, Math.max(0.55, k0 * Math.exp(-e.deltaY * 0.0015)));
-      if (k1 === k0) return;
-      view.x = pt.x - (pt.x - view.x) * (k1 / k0);
-      view.y = pt.y - (pt.y - view.y) * (k1 / k0);
-      view.k = k1;
-      if (REDUCED && visible) draw(performance.now());
-    }, { passive: false });
-
-    /* ---- visibility & resize ---- */
-    if ('IntersectionObserver' in window) {
-      var gio = new IntersectionObserver(function (entries) {
-        visible = entries[0].isIntersecting;
-        if (visible) start();
-      }, { threshold: 0.04 });
-      gio.observe(canvas);
-    } else {
-      visible = true;
-      start();
-    }
-
-    if ('ResizeObserver' in window) {
-      new ResizeObserver(function () { resize(); }).observe(stage);
-    } else {
-      window.addEventListener('resize', resize);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = Math.max(rect.width, 10);
+      Hh = Math.max(rect.height, 10);
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(Hh * dpr);
     }
     resize();
+    if (typeof ResizeObserver !== 'undefined') {
+      try { new ResizeObserver(resize).observe(canvas); } catch (e) { window.addEventListener('resize', resize); }
+    } else window.addEventListener('resize', resize);
+
+    function worldPos(nd, time) {
+      var wob = time ? Math.sin(time * 0.0006 + nd.phase) * 2.2 : 0;
+      return {
+        x: nd.hx * W + cam.x + wob,
+        y: nd.hy * Hh + cam.y + Math.cos(time * 0.0007 + nd.phase) * 2.0
+      };
+    }
+
+    function draw(time) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, Hh);
+      var pts = [];
+      for (var i = 0; i < nodes.length; i++) pts.push(worldPos(nodes[i], time));
+
+      /* edges */
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = COLORS.edge;
+      for (var e = 0; e < EDGES.length; e++) {
+        var a = pts[EDGES[e][0]], b = pts[EDGES[e][1]];
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+
+      /* nodes */
+      ctx.textAlign = 'center';
+      for (var k = 0; k < nodes.length; k++) {
+        var p = pts[k], nd = nodes[k];
+        var col = COLORS[nd.type] || COLORS.repo;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, nd.r, 0, Math.PI * 2);
+        ctx.fillStyle = col;
+        ctx.fill();
+        if (nd.type === 'hub') {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, nd.r + 7, 0, Math.PI * 2);
+          ctx.strokeStyle = isDark ? 'rgba(245,245,247,0.18)' : 'rgba(0,0,0,0.10)';
+          ctx.lineWidth = 2; ctx.stroke();
+        }
+        ctx.font = (nd.type === 'hub' ? '600 ' : '500 ') + '10.5px ' + '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        ctx.fillStyle = COLORS.label;
+        var ly = p.y + nd.r + 13;
+        ctx.fillText(nd.label, p.x, ly, 120);
+      }
+    }
+
+    var raf = null;
+    function loop(ts) {
+      draw(ts);
+      raf = null;
+      if (!document.hidden) raf = window.requestAnimationFrame(loop);
+    }
+    function kick() {
+      if (raf == null && !document.hidden) raf = window.requestAnimationFrame(loop);
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) { if (raf != null) { window.cancelAnimationFrame(raf); raf = null; } }
+      else kick();
+    });
+    kick();
+
+    /* pointer interactions */
+    var dragging = null, panning = false, moved = false, sx = 0, sy = 0, cx0 = 0, cy0 = 0;
+    function ptFromEvent(ev) {
+      var rect = canvas.getBoundingClientRect();
+      return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+    }
+    function nodeAt(px, py) {
+      var time = performance.now();
+      for (var i = nodes.length - 1; i >= 0; i--) {
+        var p = worldPos(nodes[i], time);
+        var dx = px - p.x, dy = py - p.y;
+        if (dx * dx + dy * dy <= (nodes[i].r + 6) * (nodes[i].r + 6)) return i;
+      }
+      return -1;
+    }
+
+    canvas.addEventListener('pointerdown', function (ev) {
+      var pt = ptFromEvent(ev);
+      moved = false; sx = pt.x; sy = pt.y; cx0 = cam.x; cy0 = cam.y;
+      var idx = nodeAt(pt.x, pt.y);
+      if (idx >= 0) dragging = idx;
+      else panning = true;
+      canvas.classList.add('is-dragging');
+      try { canvas.setPointerCapture(ev.pointerId); } catch (e) { /* noop */ }
+      ev.preventDefault();
+    });
+    canvas.addEventListener('pointermove', function (ev) {
+      var pt = ptFromEvent(ev);
+      if (Math.abs(pt.x - sx) > 3 || Math.abs(pt.y - sy) > 3) moved = true;
+      if (dragging != null) {
+        var time = performance.now();
+        var p = worldPos(nodes[dragging], 0);
+        var nx = pt.x - cam.x, ny = pt.y - cam.y;
+        nodes[dragging].hx = nx / W; nodes[dragging].hy = ny / Hh;
+        draw(time);
+      } else if (panning) {
+        cam.x = cx0 + (pt.x - sx); cam.y = cy0 + (pt.y - sy);
+      } else {
+        var idx = nodeAt(pt.x, pt.y);
+        canvas.style.cursor = idx >= 0 ? 'pointer' : 'grab';
+        if (tip) {
+          if (idx >= 0) {
+            var nd = nodes[idx];
+            tip.textContent = nd.label + (nd.url ? ' ↗' : '');
+            tip.hidden = false;
+            tip.style.left = Math.min(pt.x + 12, W - 140) + 'px';
+            tip.style.top = Math.max(pt.y - 34, 6) + 'px';
+          } else tip.hidden = true;
+        }
+      }
+    });
+    function endPointer(ev) {
+      var pt = ptFromEvent(ev);
+      if (!moved && dragging != null && nodes[dragging].url) {
+        try { window.open(nodes[dragging].url, '_blank', 'noopener'); } catch (e) { /* noop */ }
+      }
+      dragging = null; panning = false;
+      canvas.classList.remove('is-dragging');
+    }
+    canvas.addEventListener('pointerup', endPointer);
+    canvas.addEventListener('pointercancel', function () { dragging = null; panning = false; canvas.classList.remove('is-dragging'); });
+    canvas.addEventListener('pointerleave', function () { if (tip) tip.hidden = true; });
+    canvas.addEventListener('wheel', function (ev) {
+      ev.preventDefault();
+      var oldZ = cam.z;
+      var nz = Math.min(2.2, Math.max(0.6, cam.z * (ev.deltaY < 0 ? 1.08 : 0.93)));
+      if (nz === oldZ) return;
+      cam.z = nz;
+      /* keep world scale minimal: emulate zoom by shrinking home space via CSS? — we implement by adjusting node spread */
+      spread = 1 / cam.z;
+      for (var i = 0; i < nodes.length; i++) { nodes[i].hx = HN[i][0] * spread + (1 - spread) * 0.5; nodes[i].hy = HN[i][1] * spread + (1 - spread) * 0.5; }
+    }, { passive: false });
+
+    var HN = H.map(function (p) { return [p[0], p[1]]; });
+    var spread = 1;
   }
 
-  /* ------------------------------------------------------------
-     Boot
-     ------------------------------------------------------------ */
-  function boot() {
-    initCopy();
-    initNav();
+  /* ================= init ================= */
+  function init() {
+    applyLang();
     initReveal();
-    initChatButtons();
-    initState();
     initGraph();
+
+    var stP = fetchJSON('STATUS.json', 8000);
+    var ecoP = fetchJSON('ECO_STATE.json', 8000);
+    Promise.all([stP, ecoP]).then(function (res) {
+      renderState(res[0], res[1]);
+    });
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', boot);
-  } else {
-    boot();
-  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
 })();

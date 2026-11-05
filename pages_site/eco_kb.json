@@ -1,38 +1,122 @@
 [
   {
-    "q": ["blackhornet", "apa itu blackhornet", "agent colony", "platform", "rust", "python", "v7"],
-    "a": "BlackHornet v7.0.0 adalah platform autonomous agent colony buatan Dhaher Labs, ditulis dengan Rust + Python. Semua strategi berjalan paper-trading only — tanpa uang nyata. Baseline test-nya: pytest 468 passed, 22 skipped."
+    "q": ["blackhornet", "agent colony", "koloni agent", "v7", "rust python"],
+    "en": "BlackHornet v7.0.0 is the flagship: an autonomous agent colony platform written in Rust + Python. Every strategy runs paper-trading only — simulated markets, never real money. Baseline: pytest 468 passed / 22 skipped. Clone: git clone https://codeberg.org/Dhaher-Labs/BlackHornet.git — GitHub mirror: https://github.com/mulkymalikuldhaher/BlackHornet",
+    "id": "BlackHornet v7.0.0 adalah flagship lab: platform koloni agent otonom dengan Rust + Python. Semua strategi berjalan paper-trading only — pasar simulasi, tanpa uang nyata. Baseline: pytest 468 passed / 22 skipped. Clone: git clone https://codeberg.org/Dhaher-Labs/BlackHornet.git — mirror GitHub: https://github.com/mulkymalikuldhaher/BlackHornet"
   },
   {
-    "q": ["kontribusi", "berkontribusi", "cara kontribusi", "pull request", "issue", "ikut"],
-    "a": "Cara kontribusi: git clone https://codeberg.org/mulkymalikuldhr/blackhornet.git, pelajari kodenya, lalu buka issue atau kirim PR melalui org codeberg.org/Dhaher-Labs. Semua perubahan isi wajib lolos pytest baseline dulu sebelum digabung."
+    "q": ["kuta", "kuta-ecosystem", "ecommerce", "e-commerce", "marketplace", "microservice"],
+    "en": "kuta-ecosystem v20.0.1-final is an 11-microservice autonomous e-commerce platform: Kuta Market storefront, automotive supplier pipeline, AI personalization, and multi-marketplace sourcing. Built with FastAPI + Next.js/Medusa. Links: https://codeberg.org/Dhaher-Labs/kuta-ecosystem and https://github.com/mulkymalikuldhaher/kuta-ecosystem",
+    "id": "kuta-ecosystem v20.0.1-final adalah platform e-commerce otonom dengan 11 microservice: storefront Kuta Market, pipeline supplier otomotif, personalisasi AI, dan sourcing multi-marketplace. Dibangun dengan FastAPI + Next.js/Medusa. Tautan: https://codeberg.org/Dhaher-Labs/kuta-ecosystem dan https://github.com/mulkymalikuldhaher/kuta-ecosystem"
   },
   {
-    "q": ["mirror", "cermin", "repositori publik", "codeberg", "github", "sinkron", "aktif"],
-    "a": "Empat mirror publik aktif: dua di Codeberg (akun mulkymalikuldhr dan org Dhaher-Labs) dan dua di GitHub (mulkymalikuldhaher dan org dhaher-labs). Kebijakan mirror: fast-forward only, tanpa force-push, dan statusnya diverifikasi lewat ls-remote."
+    "q": ["quant nanggroe", "quant-nanggroe", "langgraph", "quant engine", "1513"],
+    "en": "Quant-Nanggroe-AI v4.0 is a deep quantitative finance engine governed by an 11-agent LangGraph council, with 1513+ tests. It is research code — everything is paper-simulated. Repo: https://codeberg.org/Dhaher-Labs/Quant-Nanggroe-AI",
+    "id": "Quant-Nanggroe-AI v4.0 adalah mesin keuangan kuantitatif dalam yang dijalankan dewan 11 agent LangGraph, dengan 1513+ test. Ini kode riset — semuanya simulasi paper. Repo: https://codeberg.org/Dhaher-Labs/Quant-Nanggroe-AI"
   },
   {
-    "q": ["paper", "trading", "paper-trading", "paper trading", "simulasi", "uang"],
-    "a": "Paper-trading adalah simulasi perdagangan tanpa uang nyata — order dieksekusi di atas data pasar tiruan, bukan bursa sungguhan. Karena itu seluruh eksperimen BlackHornet aman dipelajari dan bebas risiko finansial."
+    "q": ["jeumpallm", "jeumpa", "gateway", "providers", "acehnese", "bahasa aceh"],
+    "en": "JeumpaLLM is an AI gateway that unifies 47+ model providers behind one API, includes an Acehnese language module, agent mode, and multi-payment support. Repo: https://codeberg.org/Dhaher-Labs/jeumpallm",
+    "id": "JeumpaLLM adalah gateway AI yang menyatukan 47+ provider model di balik satu API, dengan modul bahasa Aceh, mode agent, dan dukungan multi-payment. Repo: https://codeberg.org/Dhaher-Labs/jeumpallm"
   },
   {
-    "q": ["kuta", "kuta-ecosystem", "internal", "private", "repo internal"],
-    "a": "kuta-ecosystem adalah repo internal (private) milik Dhaher Labs — tanpa mirror publik dan tanpa link. Bagian ini sengaja ditutup dari publik; hanya artefak publiknya yang dibahas."
+    "q": ["seulanga", "rag", "knowledge", "pengetahuan", "offline first"],
+    "en": "Seulanga RAG v4 is an offline-first personal knowledge system with self-healing retrieval — your notes stay available even without internet. Repo: https://codeberg.org/Dhaher-Labs/seulanga-rag (archives: seulanga-archive, seulanga-rag-archive in the org)",
+    "id": "Seulanga RAG v4 adalah sistem pengetahuan pribadi offline-first dengan retrieval self-healing — catatanmu tetap tersedia bahkan tanpa internet. Repo: https://codeberg.org/Dhaher-Labs/seulanga-rag (arsip: seulanga-archive, seulanga-rag-archive di org)"
   },
   {
-    "q": ["situs", "website", "halaman", "home labs", "portofolio", "pages"],
-    "a": "Situs ini adalah portofolio Home Labs Dhaher Labs — statis, di-host di Codeberg Pages (dhaher-labs.codeberg.page). Semua angka di halamannya dibaca dari file state repo saat build, jadi selalu konsisten tanpa overclaim."
+    "q": ["autonomous organism", "acos", "organism", "self evolving", "organisme"],
+    "en": "Autonomous-Organism (ACOS) is a self-evolving digital organism following the loop Sense · Think · Act · Evolve, built on the Jeumpa brain and an AGI swarm. Repo: https://codeberg.org/Dhaher-Labs/Autonomous-Organism",
+    "id": "Autonomous-Organism (ACOS) adalah organisme digital yang berevolusi sendiri mengikuti lingkaran Sense · Think · Act · Evolve, di atas otak Jeumpa dan swarm AGI. Repo: https://codeberg.org/Dhaher-Labs/Autonomous-Organism"
   },
   {
-    "q": ["dhaher-1", "dhaher1", "siapa kamu", "kamu siapa", "agent", "asisten", "home ops"],
-    "a": "DHAHER-1 adalah agent yang menjaga lab ini: memantau state, menyinkronkan mirror, menjalankan audit, dan mempublikasikan update (monitor, mirror-sync, audit, publish). Di halaman ini saya jadi asisten yang siap menjawab soal ekosistem."
+    "q": ["seulawah", "dsl", "industrial control", "iot", "ics"],
+    "en": "Seulawah-Framework is a domain-specific language for industrial control systems that compiles to a NodeJS runtime; Seulawah-Dynamics is its IoT & physical-world layer. Repos: https://codeberg.org/Dhaher-Labs/Seulawah-Framework and https://codeberg.org/Dhaher-Labs/Seulawah-Dynamics",
+    "id": "Seulawah-Framework adalah DSL untuk sistem kendali industri yang dikompilasi ke runtime NodeJS; Seulawah-Dynamics adalah lapisan IoT & dunia fisiknya. Repo: https://codeberg.org/Dhaher-Labs/Seulawah-Framework dan https://codeberg.org/Dhaher-Labs/Seulawah-Dynamics"
   },
   {
-    "q": ["instagram", "ig", "devlog", "sosial", "dhaherlabs", "sosmed"],
-    "a": "Instagram @dhaherlabs adalah kanal devlog harian — catatan build-in-public proses pengembangan ekosistem. Kunjungi: https://www.instagram.com/dhaherlabs/"
+    "q": ["mnemosyne", "memory", "memori", "cognitive"],
+    "en": "mnemosyne is a memory and knowledge retention system inspired by cognitive science. Repo: https://codeberg.org/Dhaher-Labs/mnemosyne",
+    "id": "mnemosyne adalah sistem memori dan retensi pengetahuan yang terinspirasi sains kognitif. Repo: https://codeberg.org/Dhaher-Labs/mnemosyne"
   },
   {
-    "q": ["clone", "git clone", "unduh", "download", "perintah", "cara clone"],
-    "a": "Perintah clone: git clone https://codeberg.org/mulkymalikuldhr/blackhornet.git — sumber utama ada di Codeberg, mirror GitHub hanya baca. Setelah clone, buka issue atau PR untuk mulai kontribusi."
+    "q": ["multicolony", "swarm", "koloni", "ai-multi-colony"],
+    "en": "AI-MultiColony-Ecosystem implements distributed multi-colony AI swarm coordination. Repo: https://codeberg.org/Dhaher-Labs/AI-MultiColony-Ecosystem",
+    "id": "AI-MultiColony-Ecosystem mengimplementasikan koordinasi swarm AI multi-koloni terdistribusi. Repo: https://codeberg.org/Dhaher-Labs/AI-MultiColony-Ecosystem"
+  },
+  {
+    "q": ["seulangke", "body for ai", "mcp", "middleware"],
+    "en": "seulangke is 'Body for AI' — universal OS/hardware middleware that lets AI agents act on real machines via MCP. Repo: https://codeberg.org/Dhaher-Labs/seulangke",
+    "id": "seulangke adalah 'Body for AI' — middleware OS/hardware universal yang membuat agent AI bisa bertindak di mesin nyata via MCP. Repo: https://codeberg.org/Dhaher-Labs/seulangke"
+  },
+  {
+    "q": ["biowallet", "wallet", "dompet", "biometric", "biometrik"],
+    "en": "BioWallet is a biometric digital wallet with multi-factor authentication and secure identity. Repo: https://codeberg.org/Dhaher-Labs/BioWallet",
+    "id": "BioWallet adalah dompet digital biometrik dengan autentikasi multi-faktor dan identitas aman. Repo: https://codeberg.org/Dhaher-Labs/BioWallet"
+  },
+  {
+    "q": ["kalen", "calendar", "kalender", "scheduling"],
+    "en": "kalen is a smart calendar with AI-powered time optimization and scheduling. Repo: https://codeberg.org/Dhaher-Labs/kalen",
+    "id": "kalen adalah kalender pintar dengan optimasi waktu dan penjadwalan berbantuan AI. Repo: https://codeberg.org/Dhaher-Labs/kalen"
+  },
+  {
+    "q": ["glowpilot", "workflow", "orchestration", "orkestrasi"],
+    "en": "GlowPilot is an AI automation pilot for workflow orchestration and task management. Repo: https://codeberg.org/Dhaher-Labs/GlowPilot",
+    "id": "GlowPilot adalah pilot otomasi AI untuk orkestrasi workflow dan manajemen tugas. Repo: https://codeberg.org/Dhaher-Labs/GlowPilot"
+  },
+  {
+    "q": ["tradingsagents", "trading agents", "vibe", "solsniperx", "solana", "trading plan", "trading-agents", "vibe-trading"],
+    "en": "The trading suite (all paper-oriented): TradingAgents — multi-agent trading with coordinated execution (https://codeberg.org/Dhaher-Labs/TradingAgents); Vibe-Trading — social sentiment & market vibe analysis (https://codeberg.org/Dhaher-Labs/Vibe-Trading); SolSniperX — Solana automation & monitoring (https://codeberg.org/Dhaher-Labs/SolSniperX); Trading-Plan-AI — AI-assisted trading plans (https://codeberg.org/mulkymalikuldhr/Trading-Plan-AI). Nothing here trades real money.",
+    "id": "Suite trading (semua berorientasi paper): TradingAgents — trading multi-agent dengan eksekusi terkoordinasi (https://codeberg.org/Dhaher-Labs/TradingAgents); Vibe-Trading — analisis sentimen sosial & vibe pasar (https://codeberg.org/Dhaher-Labs/Vibe-Trading); SolSniperX — otomasi & monitoring Solana (https://codeberg.org/Dhaher-Labs/SolSniperX); Trading-Plan-AI — rencana trading berbantuan AI (https://codeberg.org/mulkymalikuldhr/Trading-Plan-AI). Tidak ada yang memakai uang nyata."
+  },
+  {
+    "q": ["clipcycle", "oke mekanik", "yoga", "job hunter", "job-hunter", "wirda", "pase-fx", "products", "produk"],
+    "en": "Products & tools in the lab: clipcycle (podcast-shorts editing + founder OS templates, https://codeberg.org/mulkymalikuldhr/clipcycle), oke-mekanik-mobile-service (mobile mechanic booking), yoga-wibawa-mandiri (wellness practice management), job-hunter, wirda, pase-fx — mostly under https://codeberg.org/Dhaher-Labs",
+    "id": "Produk & tools di lab: clipcycle (editing podcast-shorts + template founder OS, https://codeberg.org/mulkymalikuldhr/clipcycle), oke-mekanik-mobile-service (booking mekanik mobile), yoga-wibawa-mandiri (manajemen praktik wellness), job-hunter, wirda, pase-fx — sebagian besar di https://codeberg.org/Dhaher-Labs"
+  },
+  {
+    "q": ["mirror", "mirrors", "cermin", "sync", "sinkron", "codeberg", "github", "gitlab"],
+    "en": "Four public mirrors, fast-forward only, never force-pushed: Codeberg org Dhaher-Labs and account mulkymalikuldhr (primary), GitHub org dhaher-labs and account mulkymalikuldhaher (read-only). Status is verified with git ls-remote before being reported as in sync — the live numbers are on the Status section of this page, or ask me to 'USE' state. A GitLab mirror is migration-pending.",
+    "id": "Empat mirror publik, fast-forward only, tanpa force-push: org Codeberg Dhaher-Labs dan akun mulkymalikuldhr (utama), org GitHub dhaher-labs dan akun mulkymalikuldhaher (baca-saja). Status diverifikasi dengan git ls-remote sebelum dilaporkan in sync — angka live ada di bagian Status halaman ini. Mirror GitLab tertunda migrasi."
+  },
+  {
+    "q": ["paper", "trading", "uang", "money", "profit", "risiko"],
+    "en": "Paper-trading means simulated trading: orders execute against mock market data, not a real exchange. Every trading experiment in this lab — BlackHornet, Quant-Nanggroe-AI, the trading suite — is paper-only. No real money, no profit claims, no third-party services.",
+    "id": "Paper-trading berarti trading simulasi: order dieksekusi di atas data pasar tiruan, bukan bursa nyata. Semua eksperimen trading di lab ini — BlackHornet, Quant-Nanggroe-AI, suite trading — paper-only. Tanpa uang nyata, tanpa klaim profit, tanpa layanan ke pihak ketiga."
+  },
+  {
+    "q": ["contribute", "kontribusi", "pull request", "issue", "clone", "fork"],
+    "en": "Contributing is simple: git clone https://codeberg.org/Dhaher-Labs/BlackHornet.git (or any repo under https://codeberg.org/Dhaher-Labs), then open an issue or a pull request. Content changes must pass the pytest baseline (468 passed / 22 skipped for BlackHornet) before they land.",
+    "id": "Kontribusi sederhana: git clone https://codeberg.org/Dhaher-Labs/BlackHornet.git (atau repo mana pun di https://codeberg.org/Dhaher-Labs), lalu buka issue atau pull request. Perubahan isi wajib lolos baseline pytest dulu (468 passed / 22 skipped untuk BlackHornet)."
+  },
+  {
+    "q": ["dhaher-1", "dhaher1", "who are you", "siapa kamu", "about you", "tentang kamu"],
+    "en": "I'm DHAHER-1 — the agent that keeps the lab running: monitoring state, syncing mirrors fast-forward-only, auditing against test baselines, and publishing verified numbers to this site. On this page I answer questions about the ecosystem, can read the lab's live state files, and can fetch a public web page if you give me an https link. When I don't know something, I say so.",
+    "id": "Saya DHAHER-1 — agent yang menjaga lab ini: memantau state, menyinkronkan mirror fast-forward-only, mengaudit terhadap baseline test, dan menerbitkan angka terverifikasi ke situs ini. Di halaman ini saya menjawab pertanyaan soal ekosistem, bisa membaca file state live lab, dan bisa mengambil halaman web publik kalau kamu beri tautan https. Kalau saya tidak tahu, saya bilang tidak tahu."
+  },
+  {
+    "q": ["how many repos", "repo list", "daftar repo", "all repos", "semua repo", "27"],
+    "en": "The lab has 27 public repositories (deduplicated across hosts). Flagships: BlackHornet, kuta-ecosystem, Quant-Nanggroe-AI, JeumpaLLM, Seulanga RAG, Autonomous-Organism, Seulawah-Framework + Seulawah-Dynamics. The full categorized index is in the Projects section of this page — quant & trading, AI infrastructure, edge & industrial, products & tools.",
+    "id": "Lab punya 27 repositori publik (sudah dideduplikasi antar host). Flagship: BlackHornet, kuta-ecosystem, Quant-Nanggroe-AI, JeumpaLLM, Seulanga RAG, Autonomous-Organism, Seulawah-Framework + Seulawah-Dynamics. Indeks lengkap per kategori ada di bagian Projects halaman ini — kuant & trading, infrastruktur AI, edge & industri, produk & tools."
+  },
+  {
+    "q": ["instagram", "ig", "dhaherlabs", "devlog", "sosmed", "social"],
+    "en": "Instagram @dhaherlabs is the daily build-in-public devlog of the lab: https://www.instagram.com/dhaherlabs/",
+    "id": "Instagram @dhaherlabs adalah devlog build-in-public harian lab: https://www.instagram.com/dhaherlabs/"
+  },
+  {
+    "q": ["website", "site", "situs", "pages", "how this site", "halaman ini"],
+    "en": "This site (https://dhaher-labs.codeberg.page/) is static and regenerated from the lab's real state files (STATUS.json / ECO_STATE.json) on every build — the same numbers the agents see. Nothing hand-written, no overclaim. Source: https://codeberg.org/Dhaher-Labs/pages",
+    "id": "Situs ini (https://dhaher-labs.codeberg.page/) statis dan dibangun ulang dari file state nyata lab (STATUS.json / ECO_STATE.json) pada setiap build — angka yang sama dengan yang dilihat agent. Tanpa tulisan manual, tanpa overclaim. Sumber: https://codeberg.org/Dhaher-Labs/pages"
+  },
+  {
+    "q": ["version", "versi", "head", "release", "rilis", "tests", "test"],
+    "en": "Current lab state (from the latest build): BlackHornet v7.0.0, pytest baseline 468 passed / 22 skipped; kuta-ecosystem at v20.0.1-final. For the exact live HEAD and mirror sync numbers, check the Status section of this page — or ask me to check the state tool.",
+    "id": "State lab saat ini (dari build terakhir): BlackHornet v7.0.0, baseline pytest 468 passed / 22 skipped; kuta-ecosystem di v20.0.1-final. Untuk HEAD live persis dan angka sinkronisasi mirror, lihat bagian Status di halaman ini — atau minta saya cek tool state."
+  },
+  {
+    "q": ["archive", "arsip", "private", "internal", "hidden"],
+    "en": "Some org repos are archives or internal variants (seulanga-archive, seulanga-rag-archive, JeumpaLLM-Need-Merge) and are intentionally not featured. Only public artifacts are discussed here.",
+    "id": "Beberapa repo org adalah arsip atau varian internal (seulanga-archive, seulanga-rag-archive, JeumpaLLM-Need-Merge) dan sengaja tidak ditonjolkan. Hanya artefak publik yang dibahas di sini."
   }
 ]
