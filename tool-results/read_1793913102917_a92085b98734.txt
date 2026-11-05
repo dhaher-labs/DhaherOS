@@ -1,0 +1,640 @@
+     1→/* ============================================================
+     2→   Dhaher Labs — Home Labs · app.js
+     3→   i18n (EN/ID) · live state · ecosystem graph · index filters
+     4→   Anti-hang rules: every fetch has a timeout; canvas rAF loop
+     5→   pauses when the tab is hidden; no unbounded loops.
+     6→   IIFE strict — globals: none (window.DHAHER_LANG only).
+     7→   ============================================================ */
+     8→(function () {
+     9→  'use strict';
+    10→
+    11→  /* ================= i18n ================= */
+    12→  var I18N = {
+    13→    en: {
+    14→      skip: 'Skip to main content',
+    15→      nav_map: 'Map', nav_projects: 'Projects', nav_status: 'Status', nav_agent: 'Agent',
+    16→      hero_t: 'A small lab, built in the open.',
+    17→      hero_s: "Dhaher Labs is a one-person lab run like a product team: autonomous agents keep every repository synced, tested, and audited — and this page is generated from the lab's real state. No hype. No overclaim.",
+    18→      st_ver: 'Release', st_head: 'Main HEAD', st_tests: 'pytest baseline', st_mirror: 'Mirrors in sync', st_built: 'State built',
+    19→      cta_map: 'Explore the ecosystem map', cta_chat: 'Ask DHAHER-1',
+    20→      noscript: 'Live stats and the agent chat need JavaScript. Static facts: v7.0.0 · pytest 468 passed / 22 skipped · 4 public mirrors.',
+    21→      map_t: 'One lab, one map.',
+    22→      map_s: 'Everything in the lab and how it connects. Drag nodes, scroll to zoom, drag the background to pan — click any linked node to open it in a new tab.',
+    23→      graph_meta: '14 nodes · interactive', graph_hint: 'drag · zoom · click',
+    24→      lg_repo: 'repo', lg_org: 'org / host', lg_acc: 'account', lg_live: 'site · agent', lg_soc: 'social',
+    25→      prj_t: 'The projects.',
+    26→      prj_s: 'Flagships first — then the full index, because a lab is more than its headliners. Primary sources live on Codeberg; GitHub mirrors are read-only.',
+    27→      p_flagship: 'flagship', p_paper: 'paper-trading only', p_research: 'research',
+    28→      p_bh: 'An autonomous agent colony platform. Every strategy runs in paper-trading mode — simulated markets, never real money. Content gates on the pytest baseline before anything ships.',
+    29→      p_kuta: 'An AI-agent-driven marketplace: 11 microservices where autonomous agents run the storefront, supplier pipeline, AI personalization, and multi-marketplace sourcing. v20.0.1-final.',
+    30→      p_qna: 'A deep quantitative finance engine run by an 11-agent LangGraph council — early research code, paper-simulated only. Not a product yet. v4.0.',
+    31→      p_jeu: 'An AI gateway with 47+ providers behind one API, an Acehnese language module, agent mode, and multi-payment support.',
+    32→      p_seu: 'An offline-first personal knowledge system with self-healing retrieval — your notes stay yours, even without internet. v4.',
+    33→      p_ao: 'A self-evolving digital organism — Sense · Think · Act · Evolve — built on the Jeumpa brain and an AGI swarm. Early research: an experiment, not yet useful in practice.',
+    34→      idx_t: 'Full index — every repo in the lab',
+    35→      idx_s: '27 repositories across three hosts, deduplicated. Archives and internal variants live in the org but are not listed here.',
+    36→      f_all: 'All', f_agents: 'AI Agents & Commerce', f_quant: 'Quant & Trading', f_ai: 'AI Infrastructure', f_edge: 'Edge & Industrial', f_product: 'Products & Tools',
+    37→      th_name: 'Repository', th_area: 'Area', th_note: 'Note',
+    38→      a_agents: 'AI Agents & Commerce', a_quant: 'Quant & Trading', a_ai: 'AI Infrastructure', a_edge: 'Edge & Industrial', a_product: 'Products & Tools', a_meta: 'Meta',
+    39→      n_bh: 'AI agent colony · v7.0.0 · paper-trading only',
+    40→      n_kuta: 'AI-agent-driven marketplace · 11 microservices · v20.0.1-final',
+    41→      n_qna: 'quant research engine · 11-agent council · early stage',
+    42→      n_ta: 'multi-agent trading system, coordinated execution',
+    43→      n_vt: 'social sentiment & market vibe analysis',
+    44→      n_ssx: 'Solana automation & monitoring',
+    45→      n_tpa: 'AI-assisted trading plans',
+    46→      n_jeu: 'AI gateway · 47+ providers · Acehnese module',
+    47→      n_amce: 'experimental swarm research — early stage',
+    48→      n_ao: 'self-evolving organism research — not yet useful',
+    49→      n_sr: 'offline-first knowledge system · self-healing',
+    50→      n_mne: 'experimental memory research — cognitive-science inspired',
+    51→      n_sk: 'Body for AI middleware — early research prototype',
+    52→      n_swf: 'DSL for industrial control systems → NodeJS',
+    53→      n_swd: 'IoT & physical-world layer',
+    54→      n_bio: 'biometric wallet · multi-factor identity',
+    55→      n_glow: 'AI workflow orchestration pilot',
+    56→      n_kal: 'smart calendar · AI time optimization',
+    57→      n_gen: 'Dhaher Labs build — details in the repo',
+    58→      n_cc: 'podcast-shorts editing + founder OS templates',
+    59→      n_oke: 'mobile mechanic booking platform',
+    60→      n_yoga: 'independent yoga & wellness management',
+    61→      n_pages: 'this website, generated from lab state',
+    62→      n_prof: 'profile & portal README',
+    63→      n_prof2: 'GitHub profile README',
+    64→      st_t: 'Live status.',
+    65→      st_s: "Generated at build time from the lab's own state files — the same numbers the agents see. Nothing here is hand-written.",
+    66→      mir_t: 'Public mirrors', mir_sth: 'Status', mir_pending: 'migration pending',
+    67→      mir_note: 'Mirrors move fast-forward only — never force-pushed. Status is verified with ls-remote before anything is reported as in sync.',
+    68→      how_t: 'Run by agents, checked by tests.',
+    69→      how_s: 'The lab runs on a loop of small, verifiable steps — the same discipline at 3 PM and at 3 AM.',
+    70→      s1_t: 'Monitor', s1_d: 'State files and ls-remote checks watch every remote. When something drifts, the guardian notices first.',
+    71→      s2_t: 'Sync', s2_d: 'Mirrors catch up fast-forward only. No force-push, no rewritten history — what lands, stays.',
+    72→      s3_t: 'Audit', s3_d: 'pytest baselines gate every change; consistency audits compare tags, changelogs, and metadata across hosts.',
+    73→      s4_t: 'Publish', s4_d: 'Verified state becomes this page and the daily devlog on Instagram — build in public, numbers included.',
+    74→      r1: 'All trading experiments are paper-trading only — simulated markets, zero real money, zero profit claims.',
+    75→      r2: 'Every number on this page comes from state files written by the agents themselves.',
+    76→      r3: 'Internal and archived variants stay out of the spotlight — only public artifacts are discussed.',
+    77→      con_t: 'Fork it. Break it. Tell us.',
+    78→      con_s: "Everything public is cloneable. Open an issue, send a pull request, or just read the code — contributions pass the same pytest gate as the agents' own commits.",
+    79→      con_issue: 'Open an issue', con_org: 'Browse the org',
+    80→      ag_t: 'DHAHER-1.',
+    81→      ag_s: 'The agent that keeps this lab running — and answers questions about it. It reads the lab\u2019s live state, can fetch public web pages when you ask, and says "I don\u2019t know" when it doesn\u2019t.',
+    82→      ag_c1: 'Ecosystem Q&A — repos, mirrors, policy, history',
+    83→      ag_c2: 'Live lab state — reads the same files this page is built from',
+    84→      ag_c3: 'Web fetch — pulls a public page when you give it a link',
+    85→      ag_c4: 'Honest fallback — no invention, no overclaim',
+    86→      ag_open: 'Open chat',
+    87→      foot_t: 'A home lab that builds in the open.',
+    88→      foot_n: 'Generated from lab state',
+    89→      sync_in: 'in sync', sync_drift: 'drifted', sync_unreach: 'unreachable', sync_skip: 'migration pending',
+    90→      copied: 'Copied to clipboard', copy_fail: 'Copy failed — select manually',
+    91→      state_off: 'state unavailable', chip_off: 'state n/a'
+    92→    },
+    93→    id: {
+    94→      skip: 'Lewati ke konten utama',
+    95→      nav_map: 'Peta', nav_projects: 'Proyek', nav_status: 'Status', nav_agent: 'Agent',
+    96→      hero_t: 'Lab kecil yang dibangun terbuka.',
+    97→      hero_s: 'Dhaher Labs adalah lab satu orang yang berjalan seperti tim produk: agent otonom menjaga setiap repositori tetap tersinkron, teruji, dan teraudit — dan halaman ini dibangun dari state nyata lab. Tanpa hype. Tanpa overclaim.',
+    98→      st_ver: 'Rilis', st_head: 'HEAD main', st_tests: 'baseline pytest', st_mirror: 'Mirror in sync', st_built: 'State dibangun',
+    99→      cta_map: 'Lihat peta ekosistem', cta_chat: 'Tanya DHAHER-1',
+   100→      noscript: 'Statistik live & chat agent butuh JavaScript. Fakta statis: v7.0.0 · pytest 468 passed / 22 skipped · 4 mirror publik.',
+   101→      map_t: 'Satu lab, satu peta.',
+   102→      map_s: 'Semua yang ada di lab dan hubungannya. Seret node, scroll untuk zoom, seret latar untuk geser — klik node bertaut untuk membukanya di tab baru.',
+   103→      graph_meta: '14 node · interaktif', graph_hint: 'seret · zoom · klik',
+   104→      lg_repo: 'repo', lg_org: 'org / host', lg_acc: 'akun', lg_live: 'situs · agent', lg_soc: 'sosial',
+   105→      prj_t: 'Proyek-proyeknya.',
+   106→      prj_s: 'Flagship dulu — lalu indeks lengkap, karena sebuah lab lebih besar dari bintangnya. Sumber utama di Codeberg; mirror GitHub bersifat baca-saja.',
+   107→      p_flagship: 'flagship', p_paper: 'paper-trading only', p_research: 'riset',
+   108→      p_bh: 'Platform koloni agent otonom. Semua strategi berjalan paper-trading — pasar simulasi, tanpa uang nyata. Perubahan isi wajib lolos baseline pytest dulu.',
+   109→      p_kuta: 'Marketplace yang dijalankan agent AI: 11 microservice dengan agent otonom yang menggerakkan storefront, pipeline supplier, personalisasi AI, dan sourcing multi-marketplace. v20.0.1-final.',
+   110→      p_qna: 'Mesin keuangan kuantitatif dalam yang dijalankan dewan 11 agent LangGraph — kode riset awal, simulasi paper only. Belum produk jadi. v4.0.',
+   111→      p_jeu: 'Gateway AI dengan 47+ provider di balik satu API, modul bahasa Aceh, mode agent, dan dukungan multi-payment.',
+   112→      p_seu: 'Sistem pengetahuan pribadi offline-first dengan retrieval self-healing — catatanmu tetap milikmu, bahkan tanpa internet. v4.',
+   113→      p_ao: 'Organisme digital yang berevolusi sendiri — Sense · Think · Act · Evolve — di atas otak Jeumpa dan swarm AGI. Riset awal: eksperimen, belum berguna dalam praktik.',
+   114→      idx_t: 'Indeks lengkap — semua repo di lab',
+   115→      idx_s: '27 repositori di tiga host, sudah dideduplikasi. Arsip dan varian internal ada di org tapi tidak didaftar di sini.',
+   116→      f_all: 'Semua', f_agents: 'AI Agents & Commerce', f_quant: 'Kuant & Trading', f_ai: 'Infrastruktur AI', f_edge: 'Edge & Industri', f_product: 'Produk & Tools',
+   117→      th_name: 'Repositori', th_area: 'Area', th_note: 'Catatan',
+   118→      a_agents: 'AI Agents & Commerce', a_quant: 'Kuant & Trading', a_ai: 'Infrastruktur AI', a_edge: 'Edge & Industri', a_product: 'Produk & Tools', a_meta: 'Meta',
+   119→      n_bh: 'koloni agent AI · v7.0.0 · paper-trading only',
+   120→      n_kuta: 'marketplace driven agent AI · 11 microservice · v20.0.1-final',
+   121→      n_qna: 'mesin kuant riset · dewan 11 agent · tahap awal',
+   122→      n_ta: 'sistem trading multi-agent, eksekusi terkoordinasi',
+   123→      n_vt: 'analisis sentimen sosial & vibe pasar',
+   124→      n_ssx: 'otomasi & monitoring Solana',
+   125→      n_tpa: 'rencana trading berbantuan AI',
+   126→      n_jeu: 'gateway AI · 47+ provider · modul Aceh',
+   127→      n_amce: 'riset swarm eksperimental — tahap awal',
+   128→      n_ao: 'riset organisme berevolusi — belum berguna',
+   129→      n_sr: 'sistem pengetahuan offline-first · self-healing',
+   130→      n_mne: 'riset memori eksperimental — inspirasi sains kognitif',
+   131→      n_sk: 'middleware Body for AI — prototipe riset awal',
+   132→      n_swf: 'DSL untuk sistem kendali industri → NodeJS',
+   133→      n_swd: 'lapisan IoT & dunia fisik',
+   134→      n_bio: 'dompet biometrik · identitas multi-faktor',
+   135→      n_glow: 'pilot orkestrasi workflow AI',
+   136→      n_kal: 'kalender pintar · optimasi waktu AI',
+   137→      n_gen: 'build Dhaher Labs — detail di repo',
+   138→      n_cc: 'editing podcast-shorts + template founder OS',
+   139→      n_oke: 'platform booking mekanik mobile',
+   140→      n_yoga: 'manajemen yoga & wellness mandiri',
+   141→      n_pages: 'situs ini, dibangun dari state lab',
+   142→      n_prof: 'README profil & portal',
+   143→      n_prof2: 'README profil GitHub',
+   144→      st_t: 'Status live.',
+   145→      st_s: 'Dibangun saat build dari file state milik lab sendiri — angka yang sama dengan yang dilihat agent. Tidak ada yang ditulis manual.',
+   146→      mir_t: 'Mirror publik', mir_sth: 'Status', mir_pending: 'migrasi tertunda',
+   147→      mir_note: 'Mirror bergerak fast-forward only — tanpa force-push. Status diverifikasi dengan ls-remote sebelum dilaporkan in sync.',
+   148→      how_t: 'Dijalankan agent, diperiksa test.',
+   149→      how_s: 'Lab berjalan pada lingkaran langkah kecil yang terverifikasi — disiplin yang sama pukul 15.00 dan pukul 03.00.',
+   150→      s1_t: 'Monitor', s1_d: 'File state dan cek ls-remote mengawasi setiap remote. Saat ada drift, guardian yang melihat duluan.',
+   151→      s2_t: 'Sync', s2_d: 'Mirror menyusul dengan fast-forward only. Tanpa force-push, tanpa history ditulis ulang — yang masuk, tetap.',
+   152→      s3_t: 'Audit', s3_d: 'Baseline pytest menjadi gerbang setiap perubahan; audit konsistensi membandingkan tag, changelog, dan metadata antar host.',
+   153→      s4_t: 'Publish', s4_d: 'State terverifikasi menjadi halaman ini dan devlog harian di Instagram — build in public, angka termasuk.',
+   154→      r1: 'Semua eksperimen trading bersifat paper-trading only — pasar simulasi, nol uang nyata, nol klaim profit.',
+   155→      r2: 'Setiap angka di halaman ini berasal dari file state yang ditulis agent sendiri.',
+   156→      r3: 'Varian internal dan arsip tetap di luar sorotan — hanya artefak publik yang dibahas.',
+   157→      con_t: 'Fork. Uji. Kabari kami.',
+   158→      con_s: 'Semua yang publik bisa di-clone. Buka issue, kirim pull request, atau sekadar baca kodenya — kontribusi melewati gerbang pytest yang sama dengan commit agent.',
+   159→      con_issue: 'Buka issue', con_org: 'Jelajahi org',
+   160→      ag_t: 'DHAHER-1.',
+   161→      ag_s: 'Agent yang menjaga lab ini berjalan — dan menjawab pertanyaan soal lab. Ia membaca state live lab, bisa mengambil halaman web publik saat kamu minta, dan berkata "tidak tahu" ketika memang tidak tahu.',
+   162→      ag_c1: 'Tanya-jawab ekosistem — repo, mirror, kebijakan, sejarah',
+   163→      ag_c2: 'State lab live — membaca file yang sama dengan halaman ini',
+   164→      ag_c3: 'Web fetch — mengambil halaman publik saat kamu beri tautan',
+   165→      ag_c4: 'Fallback jujur — tidak mengarang, tidak overclaim',
+   166→      ag_open: 'Buka chat',
+   167→      foot_t: 'Lab rumahan yang dibangun terbuka.',
+   168→      foot_n: 'Dibangun dari state lab',
+   169→      sync_in: 'in sync', sync_drift: 'drift', sync_unreach: 'tak terjangkau', sync_skip: 'migrasi tertunda',
+   170→      copied: 'Tersalin ke clipboard', copy_fail: 'Gagal menyalin — pilih manual',
+   171→      state_off: 'state tidak tersedia', chip_off: 'state n/a'
+   172→    }
+   173→  };
+   174→
+   175→  var LANG = 'en';
+   176→  try { LANG = localStorage.getItem('dh_lang') || ((navigator.language || 'en').toLowerCase().indexOf('id') === 0 ? 'id' : 'en'); } catch (e) { LANG = 'en'; }
+   177→  if (I18N[LANG] == null) LANG = 'en';
+   178→  window.DHAHER_LANG = LANG;
+   179→
+   180→  function t(key) { return (I18N[LANG] && I18N[LANG][key]) != null ? I18N[LANG][key] : (I18N.en[key] != null ? I18N.en[key] : key); }
+   181→
+   182→  function applyLang() {
+   183→    document.documentElement.lang = LANG;
+   184→    var nodes = document.querySelectorAll('[data-i18n]');
+   185→    for (var i = 0; i < nodes.length; i++) {
+   186→      var k = nodes[i].getAttribute('data-i18n');
+   187→      var v = t(k);
+   188→      if (v != null) nodes[i].textContent = v;
+   189→    }
+   190→    var segs = document.querySelectorAll('#lang-seg .seg-btn');
+   191→    for (var j = 0; j < segs.length; j++) {
+   192→      var on = segs[j].getAttribute('data-lang') === LANG;
+   193→      segs[j].classList.toggle('is-active', on);
+   194→      segs[j].setAttribute('aria-pressed', String(on));
+   195→    }
+   196→    renderMirrorLabels();
+   197→    try { localStorage.setItem('dh_lang', LANG); } catch (e2) { /* private mode */ }
+   198→    try {
+   199→      document.dispatchEvent(new CustomEvent('dha:lang', { detail: { lang: LANG } }));
+   200→    } catch (e3) { /* old browsers */ }
+   201→  }
+   202→
+   203→  var seg = document.getElementById('lang-seg');
+   204→  if (seg) {
+   205→    seg.addEventListener('click', function (ev) {
+   206→      var btn = ev.target.closest ? ev.target.closest('.seg-btn') : null;
+   207→      if (!btn) return;
+   208→      var l = btn.getAttribute('data-lang');
+   209→      if (l && I18N[l] && l !== LANG) { LANG = l; window.DHAHER_LANG = LANG; applyLang(); }
+   210→    });
+   211→  }
+   212→
+   213→  /* ================= toast ================= */
+   214→  var toastEl = document.getElementById('toast');
+   215→  var toastTimer = null;
+   216→  function toast(msg) {
+   217→    if (!toastEl) return;
+   218→    toastEl.textContent = msg;
+   219→    toastEl.classList.add('is-show');
+   220→    if (toastTimer) window.clearTimeout(toastTimer);
+   221→    toastTimer = window.setTimeout(function () { toastEl.classList.remove('is-show'); }, 1800);
+   222→  }
+   223→
+   224→  /* ================= copy ================= */
+   225→  document.addEventListener('click', function (ev) {
+   226→    var btn = ev.target.closest ? ev.target.closest('[data-copy]') : null;
+   227→    if (!btn) return;
+   228→    var text = btn.getAttribute('data-copy') || '';
+   229→    function legacy() {
+   230→      try {
+   231→        var ta = document.createElement('textarea');
+   232→        ta.value = text; ta.setAttribute('readonly', '');
+   233→        ta.style.position = 'fixed'; ta.style.left = '-999px';
+   234→        document.body.appendChild(ta); ta.select();
+   235→        document.execCommand('copy'); ta.remove();
+   236→        toast(t('copied'));
+   237→      } catch (e) { toast(t('copy_fail')); }
+   238→    }
+   239→    if (navigator.clipboard && navigator.clipboard.writeText) {
+   240→      navigator.clipboard.writeText(text).then(function () { toast(t('copied')); }, legacy);
+   241→    } else legacy();
+   242→  });
+   243→
+   244→  /* ================= reveal ================= */
+   245→  function initReveal() {
+   246→    var items = document.querySelectorAll('.reveal');
+   247→    if (!('IntersectionObserver' in window)) {
+   248→      for (var i = 0; i < items.length; i++) items[i].classList.add('is-in');
+   249→      return;
+   250→    }
+   251→    var io = new IntersectionObserver(function (entries) {
+   252→      entries.forEach(function (en) {
+   253→        if (en.isIntersecting) { en.target.classList.add('is-in'); io.unobserve(en.target); }
+   254→      });
+   255→    }, { threshold: 0.12, rootMargin: '0px 0px -8% 0px' });
+   256→    for (var j = 0; j < items.length; j++) io.observe(items[j]);
+   257→  }
+   258→
+   259→  /* ================= index filters ================= */
+   260→  var idxTable = document.getElementById('index-table');
+   261→  if (idxTable) {
+   262→    var btns = document.querySelectorAll('.idx-btn');
+   263→    for (var b = 0; b < btns.length; b++) {
+   264→      btns[b].addEventListener('click', function (ev) {
+   265→        var area = ev.currentTarget.getAttribute('data-area') || 'all';
+   266→        for (var x = 0; x < btns.length; x++) btns[x].classList.remove('is-active');
+   267→        ev.currentTarget.classList.add('is-active');
+   268→        var rows = idxTable.querySelectorAll('tbody tr');
+   269→        for (var y = 0; y < rows.length; y++) {
+   270→          var show = area === 'all' || rows[y].getAttribute('data-area') === area;
+   271→          rows[y].style.display = show ? '' : 'none';
+   272→        }
+   273→      });
+   274→    }
+   275→  }
+   276→
+   277→  /* ================= live state ================= */
+   278→  function fetchJSON(url, ms) {
+   279→    return new Promise(function (resolve) {
+   280→      var done = false;
+   281→      var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+   282→      var timer = window.setTimeout(function () {
+   283→        if (done) return; done = true;
+   284→        if (ctl) try { ctl.abort(); } catch (e) { /* noop */ }
+   285→        resolve(null);
+   286→      }, ms || 8000);
+   287→      fetch(url, { signal: ctl ? ctl.signal : undefined })
+   288→        .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+   289→        .then(function (d) { if (done) return; done = true; window.clearTimeout(timer); resolve(d); })
+   290→        .catch(function () { if (done) return; done = true; window.clearTimeout(timer); resolve(null); });
+   291→    });
+   292→  }
+   293→
+   294→  function shortHead(h) {
+   295→    if (!h || typeof h !== 'string') return '—';
+   296→    return h.length > 11 ? h.slice(0, 11) : h;
+   297→  }
+   298→
+   299→  var MIRROR_ROWS = [
+   300→    { key: 'codeberg-dhaher-labs', label: 'codeberg · Dhaher-Labs', host: 'Codeberg' },
+   301→    { key: 'codeberg-mulkymalikuldhr', label: 'codeberg · mulkymalikuldhr', host: 'Codeberg' },
+   302→    { key: 'github-mulkymalikuldhaher', label: 'github · mulkymalikuldhaher', host: 'GitHub' },
+   303→    { key: 'github-dhaher-labs', label: 'github · dhaher-labs', host: 'GitHub' },
+   304→    { key: 'gitlab-mulkymalikuldhr', label: 'gitlab · mulkymalikuldhr', host: 'GitLab', fixed: 'pending' }
+   305→  ];
+   306→
+   307→  function pillClass(status) {
+   308→    if (status === 'in_sync') return 'pill pill-ok';
+   309→    if (status === 'drift') return 'pill pill-drift';
+   310→    if (status === 'unreachable') return 'pill pill-down';
+   311→    return 'pill pill-unknown';
+   312→  }
+   313→
+   314→  function renderMirrorLabels() {
+   315→    var body = document.getElementById('mirror-body');
+   316→    if (!body) return;
+   317→    var rows = body.querySelectorAll('tr');
+   318→    for (var i = 0; i < rows.length && i < MIRROR_ROWS.length; i++) {
+   319→      var m = MIRROR_ROWS[i];
+   320→      var cells = rows[i].querySelectorAll('td');
+   321→      if (cells.length >= 3) {
+   322→        cells[0].textContent = m.label;
+   323→        cells[1].textContent = m.host;
+   324→        var pill = cells[2].querySelector('.pill');
+   325→        if (pill) {
+   326→          var st = rows[i].getAttribute('data-status') || (m.fixed ? 'pending' : '');
+   327→          var txt = m.fixed ? t('sync_skip')
+   328→            : st === 'in_sync' ? t('sync_in')
+   329→            : st === 'drift' ? t('sync_drift')
+   330→            : st === 'unreachable' ? t('sync_unreach')
+   331→            : '—';
+   332→          pill.className = pillClass(st);
+   333→          pill.textContent = txt;
+   334→        }
+   335→      }
+   336→    }
+   337→  }
+   338→
+   339→  function renderState(st, eco) {
+   340→    var version = (st && st.version) || 'v7.0.0';
+   341→    var head = (st && st.head) || '';
+   342→    var tests = (st && st.tests) || '468 passed / 22 skipped';
+   343→    var min = (st && typeof st.mirror_in_sync === 'number') ? st.mirror_in_sync : null;
+   344→    var mtot = (st && typeof st.mirror_total === 'number') ? st.mirror_total : null;
+   345→    var updated = (st && st.updated) || '';
+   346→
+   347→    var stats = document.querySelectorAll('[data-stat]');
+   348→    for (var i = 0; i < stats.length; i++) {
+   349→      var k = stats[i].getAttribute('data-stat');
+   350→      if (k === 'version') stats[i].textContent = version;
+   351→      else if (k === 'head') stats[i].textContent = head ? shortHead(head) : '—';
+   352→      else if (k === 'tests') stats[i].textContent = tests;
+   353→      else if (k === 'mirrors') stats[i].textContent = (min != null && mtot != null) ? (min + '/' + mtot) : '—';
+   354→      else if (k === 'updated') stats[i].textContent = updated || '—';
+   355→    }
+   356→
+   357→    var chip = document.querySelector('[data-eco="chip"]');
+   358→    if (chip) {
+   359→      chip.textContent = (min != null && mtot != null) ? (version + ' · ' + min + '/' + mtot) : (st ? version : t('chip_off'));
+   360→      var dot = document.querySelector('#status-chip .status-dot');
+   361→      if (dot) dot.className = 'status-dot ' + ((min != null && mtot != null && min === mtot) ? 'is-ok' : 'is-off');
+   362→    }
+   363→
+   364→    var upd = document.querySelector('[data-eco="updated"]');
+   365→    if (upd && updated) upd.textContent = updated;
+   366→
+   367→    /* mirror table */
+   368→    var detail = (st && st.mirrors) || (eco && eco.mirrors_detail) || null;
+   369→    var body = document.getElementById('mirror-body');
+   370→    if (body && detail && detail.length) {
+   371→      var map = {};
+   372→      for (var d = 0; d < detail.length; d++) map[detail[d].key || detail[d].name] = detail[d].status;
+   373→      var rows = body.querySelectorAll('tr');
+   374→      for (var r = 0; r < rows.length && r < MIRROR_ROWS.length; r++) {
+   375→        var key = MIRROR_ROWS[r].key;
+   376→        if (map[key]) rows[r].setAttribute('data-status', map[key]);
+   377→        else if (!MIRROR_ROWS[r].fixed) rows[r].setAttribute('data-status', 'unreachable');
+   378→      }
+   379→    }
+   380→    renderMirrorLabels();
+   381→
+   382→    if (!st) {
+   383→      var cells = body ? body.querySelectorAll('td .pill') : [];
+   384→      for (var c = 0; c < cells.length; c++) { /* keep unknown state */ }
+   385→    }
+   386→  }
+   387→
+   388→  /* ================= graph ================= */
+   389→  function initGraph() {
+   390→    var canvas = document.getElementById('eco-graph');
+   391→    var tip = document.getElementById('graph-tip');
+   392→    if (!canvas) return;
+   393→    var ctx = canvas.getContext('2d');
+   394→    if (!ctx) return;
+   395→
+   396→    var isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+   397→    if (window.matchMedia) {
+   398→      try {
+   399→        var mq = window.matchMedia('(prefers-color-scheme: dark)');
+   400→        var onScheme = function () { isDark = mq.matches; };
+   401→        if (mq.addEventListener) mq.addEventListener('change', onScheme);
+   402→        else if (mq.addListener) mq.addListener(onScheme);
+   403→      } catch (e) { /* noop */ }
+   404→    }
+   405→
+   406→    var COLORS = {
+   407→      hub: isDark ? '#f5f5f7' : '#1d1d1f',
+   408→      repo: isDark ? '#f5f5f7' : '#1d1d1f',
+   409→      org: isDark ? '#a1a1a6' : '#6e6e73',
+   410→      account: isDark ? '#7c7c82' : '#98989d',
+   411→      site: '#34c759',
+   412→      agent: '#34c759',
+   413→      social: isDark ? '#4a4a50' : '#b9b9be',
+   414→      edge: isDark ? 'rgba(245,245,247,0.13)' : 'rgba(0,0,0,0.13)',
+   415→      label: isDark ? '#a1a1a6' : '#6e6e73'
+   416→    };
+   417→
+   418→    function ring(cx, cy, r, n, startDeg) {
+   419→      var out = [];
+   420→      for (var i = 0; i < n; i++) {
+   421→        var a = (startDeg + i * (360 / n)) * Math.PI / 180;
+   422→        out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+   423→      }
+   424→      return out;
+   425→    }
+   426→
+   427→    /* home layout (normalized 0..1 space) */
+   428→    var H = [
+   429→      [0.50, 0.47],                                                             /* 0 hub */
+   430→      [0.50, 0.20], [0.70, 0.29], [0.77, 0.52], [0.68, 0.72], [0.46, 0.79],    /* 1-5 flagships */
+   431→      [0.27, 0.68], [0.23, 0.40],                                              /* 6-7 flagships */
+   432→      [0.08, 0.28], [0.30, 0.10],                                              /* 8 CB org, 9 GH org */
+   433→      [0.06, 0.62], [0.16, 0.88],                                              /* 10 CB acc, 11 GH acc */
+   434→      [0.87, 0.87], [0.62, 0.93], [0.93, 0.13]                                 /* 12 site, 13 agent, 14 IG */
+   435→    ];
+   436→    var NODES = [
+   437→      { l: 'Dhaher Labs', t: 'hub' },
+   438→      { l: 'BlackHornet', t: 'repo', u: 'https://codeberg.org/Dhaher-Labs/BlackHornet' },
+   439→      { l: 'Kuta Ecosystem', t: 'repo', u: 'https://codeberg.org/Dhaher-Labs/kuta-ecosystem' },
+   440→      { l: 'Quant Nanggroe AI', t: 'repo', u: 'https://codeberg.org/Dhaher-Labs/Quant-Nanggroe-AI' },
+   441→      { l: 'JeumpaLLM', t: 'repo', u: 'https://codeberg.org/Dhaher-Labs/jeumpallm' },
+   442→      { l: 'Seulanga RAG', t: 'repo', u: 'https://codeberg.org/Dhaher-Labs/seulanga-rag' },
+   443→      { l: 'Autonomous Organism', t: 'repo', u: 'https://codeberg.org/Dhaher-Labs/Autonomous-Organism' },
+   444→      { l: 'Seulawah Framework', t: 'repo', u: 'https://codeberg.org/Dhaher-Labs/Seulawah-Framework' },
+   445→      { l: 'Codeberg Dhaher-Labs', t: 'org', u: 'https://codeberg.org/Dhaher-Labs' },
+   446→      { l: 'GitHub dhaher-labs', t: 'org', u: 'https://github.com/dhaher-labs' },
+   447→      { l: 'CB mulkymalikuldhr', t: 'account', u: 'https://codeberg.org/mulkymalikuldhr' },
+   448→      { l: 'GH mulkymalikuldhaher', t: 'account', u: 'https://github.com/mulkymalikuldhaher' },
+   449→      { l: 'Pages site', t: 'site', u: 'https://dhaher-labs.codeberg.page/' },
+   450→      { l: 'DHAHER-1', t: 'agent' },
+   451→      { l: 'Instagram', t: 'social', u: 'https://www.instagram.com/dhaherlabs/' }
+   452→    ];
+   453→    var EDGES = [
+   454→      [0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [0, 6], [0, 7],
+   455→      [0, 8], [0, 9], [0, 12], [0, 13], [0, 14],
+   456→      [1, 8], [1, 9], [1, 10], [1, 11],
+   457→      [2, 8], [2, 9], [3, 8], [4, 8], [5, 8], [7, 8],
+   458→      [8, 12], [13, 12]
+   459→    ];
+   460→
+   461→    var W = 0, Hh = 0, dpr = 1;
+   462→    var cam = { x: 0, y: 0, z: 1 };
+   463→    var nodes = [];
+   464→    for (var n = 0; n < NODES.length; n++) {
+   465→      nodes.push({
+   466→        hx: H[n][0], hy: H[n][1],           /* normalized home */
+   467→        x: 0, y: 0,                          /* px, world */
+   468→        px: 0, py: 0,                        /* previous (for spring) */
+   469→        label: NODES[n].l, type: NODES[n].t, url: NODES[n].u || null,
+   470→        phase: (n * 1.7) % (Math.PI * 2),
+   471→        r: NODES[n].t === 'hub' ? 15 : (NODES[n].t === 'repo' ? 10 : 8)
+   472→      });
+   473→    }
+   474→
+   475→    function resize() {
+   476→      var rect = canvas.getBoundingClientRect();
+   477→      dpr = Math.min(window.devicePixelRatio || 1, 2);
+   478→      W = Math.max(rect.width, 10);
+   479→      Hh = Math.max(rect.height, 10);
+   480→      canvas.width = Math.round(W * dpr);
+   481→      canvas.height = Math.round(Hh * dpr);
+   482→    }
+   483→    resize();
+   484→    if (typeof ResizeObserver !== 'undefined') {
+   485→      try { new ResizeObserver(resize).observe(canvas); } catch (e) { window.addEventListener('resize', resize); }
+   486→    } else window.addEventListener('resize', resize);
+   487→
+   488→    function worldPos(nd, time) {
+   489→      var wob = time ? Math.sin(time * 0.0006 + nd.phase) * 2.2 : 0;
+   490→      return {
+   491→        x: nd.hx * W + cam.x + wob,
+   492→        y: nd.hy * Hh + cam.y + Math.cos(time * 0.0007 + nd.phase) * 2.0
+   493→      };
+   494→    }
+   495→
+   496→    function draw(time) {
+   497→      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+   498→      ctx.clearRect(0, 0, W, Hh);
+   499→      var pts = [];
+   500→      for (var i = 0; i < nodes.length; i++) pts.push(worldPos(nodes[i], time));
+   501→
+   502→      /* edges */
+   503→      ctx.lineWidth = 1;
+   504→      ctx.strokeStyle = COLORS.edge;
+   505→      for (var e = 0; e < EDGES.length; e++) {
+   506→        var a = pts[EDGES[e][0]], b = pts[EDGES[e][1]];
+   507→        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+   508→      }
+   509→
+   510→      /* nodes */
+   511→      ctx.textAlign = 'center';
+   512→      for (var k = 0; k < nodes.length; k++) {
+   513→        var p = pts[k], nd = nodes[k];
+   514→        var col = COLORS[nd.type] || COLORS.repo;
+   515→        ctx.beginPath();
+   516→        ctx.arc(p.x, p.y, nd.r, 0, Math.PI * 2);
+   517→        ctx.fillStyle = col;
+   518→        ctx.fill();
+   519→        if (nd.type === 'hub') {
+   520→          ctx.beginPath();
+   521→          ctx.arc(p.x, p.y, nd.r + 7, 0, Math.PI * 2);
+   522→          ctx.strokeStyle = isDark ? 'rgba(245,245,247,0.18)' : 'rgba(0,0,0,0.10)';
+   523→          ctx.lineWidth = 2; ctx.stroke();
+   524→        }
+   525→        ctx.font = (nd.type === 'hub' ? '600 ' : '500 ') + '10.5px ' + '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+   526→        ctx.fillStyle = COLORS.label;
+   527→        var ly = p.y + nd.r + 13;
+   528→        ctx.fillText(nd.label, p.x, ly, 120);
+   529→      }
+   530→    }
+   531→
+   532→    var raf = null;
+   533→    function loop(ts) {
+   534→      draw(ts);
+   535→      raf = null;
+   536→      if (!document.hidden) raf = window.requestAnimationFrame(loop);
+   537→    }
+   538→    function kick() {
+   539→      if (raf == null && !document.hidden) raf = window.requestAnimationFrame(loop);
+   540→    }
+   541→    document.addEventListener('visibilitychange', function () {
+   542→      if (document.hidden) { if (raf != null) { window.cancelAnimationFrame(raf); raf = null; } }
+   543→      else kick();
+   544→    });
+   545→    kick();
+   546→
+   547→    /* pointer interactions */
+   548→    var dragging = null, panning = false, moved = false, sx = 0, sy = 0, cx0 = 0, cy0 = 0;
+   549→    function ptFromEvent(ev) {
+   550→      var rect = canvas.getBoundingClientRect();
+   551→      return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+   552→    }
+   553→    function nodeAt(px, py) {
+   554→      var time = performance.now();
+   555→      for (var i = nodes.length - 1; i >= 0; i--) {
+   556→        var p = worldPos(nodes[i], time);
+   557→        var dx = px - p.x, dy = py - p.y;
+   558→        if (dx * dx + dy * dy <= (nodes[i].r + 6) * (nodes[i].r + 6)) return i;
+   559→      }
+   560→      return -1;
+   561→    }
+   562→
+   563→    canvas.addEventListener('pointerdown', function (ev) {
+   564→      var pt = ptFromEvent(ev);
+   565→      moved = false; sx = pt.x; sy = pt.y; cx0 = cam.x; cy0 = cam.y;
+   566→      var idx = nodeAt(pt.x, pt.y);
+   567→      if (idx >= 0) dragging = idx;
+   568→      else panning = true;
+   569→      canvas.classList.add('is-dragging');
+   570→      try { canvas.setPointerCapture(ev.pointerId); } catch (e) { /* noop */ }
+   571→      ev.preventDefault();
+   572→    });
+   573→    canvas.addEventListener('pointermove', function (ev) {
+   574→      var pt = ptFromEvent(ev);
+   575→      if (Math.abs(pt.x - sx) > 3 || Math.abs(pt.y - sy) > 3) moved = true;
+   576→      if (dragging != null) {
+   577→        var time = performance.now();
+   578→        var p = worldPos(nodes[dragging], 0);
+   579→        var nx = pt.x - cam.x, ny = pt.y - cam.y;
+   580→        nodes[dragging].hx = nx / W; nodes[dragging].hy = ny / Hh;
+   581→        draw(time);
+   582→      } else if (panning) {
+   583→        cam.x = cx0 + (pt.x - sx); cam.y = cy0 + (pt.y - sy);
+   584→      } else {
+   585→        var idx = nodeAt(pt.x, pt.y);
+   586→        canvas.style.cursor = idx >= 0 ? 'pointer' : 'grab';
+   587→        if (tip) {
+   588→          if (idx >= 0) {
+   589→            var nd = nodes[idx];
+   590→            tip.textContent = nd.label + (nd.url ? ' ↗' : '');
+   591→            tip.hidden = false;
+   592→            tip.style.left = Math.min(pt.x + 12, W - 140) + 'px';
+   593→            tip.style.top = Math.max(pt.y - 34, 6) + 'px';
+   594→          } else tip.hidden = true;
+   595→        }
+   596→      }
+   597→    });
+   598→    function endPointer(ev) {
+   599→      var pt = ptFromEvent(ev);
+   600→      if (!moved && dragging != null && nodes[dragging].url) {
+   601→        try { window.open(nodes[dragging].url, '_blank', 'noopener'); } catch (e) { /* noop */ }
+   602→      }
+   603→      dragging = null; panning = false;
+   604→      canvas.classList.remove('is-dragging');
+   605→    }
+   606→    canvas.addEventListener('pointerup', endPointer);
+   607→    canvas.addEventListener('pointercancel', function () { dragging = null; panning = false; canvas.classList.remove('is-dragging'); });
+   608→    canvas.addEventListener('pointerleave', function () { if (tip) tip.hidden = true; });
+   609→    canvas.addEventListener('wheel', function (ev) {
+   610→      ev.preventDefault();
+   611→      var oldZ = cam.z;
+   612→      var nz = Math.min(2.2, Math.max(0.6, cam.z * (ev.deltaY < 0 ? 1.08 : 0.93)));
+   613→      if (nz === oldZ) return;
+   614→      cam.z = nz;
+   615→      /* keep world scale minimal: emulate zoom by shrinking home space via CSS? — we implement by adjusting node spread */
+   616→      spread = 1 / cam.z;
+   617→      for (var i = 0; i < nodes.length; i++) { nodes[i].hx = HN[i][0] * spread + (1 - spread) * 0.5; nodes[i].hy = HN[i][1] * spread + (1 - spread) * 0.5; }
+   618→    }, { passive: false });
+   619→
+   620→    var HN = H.map(function (p) { return [p[0], p[1]]; });
+   621→    var spread = 1;
+   622→  }
+   623→
+   624→  /* ================= init ================= */
+   625→  function init() {
+   626→    applyLang();
+   627→    initReveal();
+   628→    initGraph();
+   629→
+   630→    var stP = fetchJSON('STATUS.json', 8000);
+   631→    var ecoP = fetchJSON('ECO_STATE.json', 8000);
+   632→    Promise.all([stP, ecoP]).then(function (res) {
+   633→      renderState(res[0], res[1]);
+   634→    });
+   635→  }
+   636→
+   637→  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+   638→  else init();
+   639→})();
+   640→

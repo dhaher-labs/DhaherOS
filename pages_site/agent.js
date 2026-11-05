@@ -194,26 +194,51 @@
   }
 
   /* ---------------- offline KB ---------------- */
+  /* token-based matching: boundary-safe phrase hits + distinct-word coverage,
+     stopwords stripped — far fewer false positives than raw substring search */
+  var STOPW = { the: 1, a: 1, an: 1, is: 1, are: 1, was: 1, of: 1, to: 1, in: 1, on: 1, it: 1, its: 1, what: 1, which: 1, who: 1, how: 1, does: 1, do: 1, did: 1, i: 1, you: 1, your: 1, me: 1, my: 1, we: 1, this: 1, that: 1, these: 1, those: 1, and: 1, or: 1, for: 1, with: 1, about: 1, tell: 1, can: 1, could: 1, please: 1, apa: 1, apakah: 1, itu: 1, yang: 1, dan: 1, siapa: 1, ada: 1, di: 1, ke: 1, dari: 1, dengan: 1, untuk: 1, saya: 1, kamu: 1, bagaimana: 1, kenapa: 1, mengapa: 1, saja: 1 };
+  function qTokens(s) {
+    return String(s).toLowerCase().replace(/[^a-z0-9\- ]+/g, ' ').split(/\s+/).filter(function (w) { return w && w.length > 1 && !STOPW[w]; });
+  }
+  function kwHit(text, k) {
+    if (text.indexOf(k) === -1) return 0;
+    if (k.indexOf(' ') !== -1) return /^[a-z0-9]/.test(k) ? (new RegExp('\\b' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(text) ? 4 : 0) : 4;
+    if (/^[a-z0-9\-]+$/.test(k)) return (new RegExp('\\b' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(text) ? 2 : 0);
+    return 1; /* non-alphanumeric keyword: containment counts, low weight */
+  }
   function answerOffline(q) {
     var text = String(q).toLowerCase();
+    var qtoks = qTokens(q);
     var best = null, bestScore = 0;
     kb.forEach(function (item) {
       if (!item) return;
       var ans = (LANG === 'id' ? (item.id || item.en || item.a) : (item.en || item.a || item.id));
       if (!ans) return;
-      var score = 0;
       var kws = Array.isArray(item.q) ? item.q : [];
+      if (!kws.length) return;
+      var score = 0;
       kws.forEach(function (kw) {
         var k = String(kw).toLowerCase();
-        if (!k) return;
-        if (text.indexOf(k) !== -1) score += k.indexOf(' ') !== -1 ? 3 : 2;
-        else if (k.length > 4 && text.indexOf(k.slice(0, 4)) !== -1) score += 1;
+        if (k) score += kwHit(text, k);
       });
+      /* distinct query words covered by this entry's keywords */
+      if (qtoks.length) {
+        var covered = {};
+        kws.forEach(function (kw) {
+          qTokens(kw).forEach(function (kt) {
+            for (var i = 0; i < qtoks.length; i++) {
+              if (qtoks[i] === kt || (kt.length > 4 && qtoks[i].indexOf(kt) === 0)) covered[i] = 1;
+            }
+          });
+        });
+        var cover = 0; for (var c in covered) cover++;
+        score += cover;
+      }
       if (score > bestScore) { bestScore = score; best = item; }
     });
-    if (!(best && bestScore > 0)) return null;
-    var ans = (LANG === 'id' ? (best.id || best.en || best.a) : (best.en || best.a || best.id));
-    return ans || null;
+    if (!(best && bestScore >= 2)) return null;
+    var ans2 = (LANG === 'id' ? (best.id || best.en || best.a) : (best.en || best.a || best.id));
+    return ans2 || null;
   }
 
   /* ---------------- remote model ---------------- */
