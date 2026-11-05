@@ -186,8 +186,8 @@ while true; do
 
   # -- (3) tailscaled watchdog (v3, Task 22 tailscale 11-06) --
   if ! pgrep -f "tailscaled --tun=userspace-networking" >/dev/null 2>&1; then
-    beat "tailscaled DOWN -> supervisor restart (userspace-networking, socket /home/z/.tailscale)"
-    bash -c "setsid nohup /home/z/.tailscale-bin/tailscaled --tun=userspace-networking --socket=/home/z/.tailscale/tailscaled.sock --statedir=/home/z/.tailscale --port=41641 >/home/z/.tailscale/tailscaled.log 2>&1 </dev/null &"
+    beat "tailscaled DOWN -> supervisor restart (userspace-networking + socks5 127.0.0.1:1055)"
+    bash -c "setsid nohup /home/z/.tailscale-bin/tailscaled --tun=userspace-networking --socket=/home/z/.tailscale/tailscaled.sock --statedir=/home/z/.tailscale --port=41641 --socks5-server=127.0.0.1:1055 --outbound-http-proxy-listen=127.0.0.1:1056 >/home/z/.tailscale/tailscaled.log 2>&1 </dev/null &"
   fi
 
   write_state "$CODE" "$LASTPID"
