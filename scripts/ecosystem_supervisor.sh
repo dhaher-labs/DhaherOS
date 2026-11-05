@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# ecosystem_supervisor_v2 — HARDENED STAGING (Task 20 sub-run 00:45, job 483330).
+# ecosystem_supervisor_v3 — TAILSCALE STAGING (Task 22, 2026-11-06, directif USER tailscale).
+# Perubahan vs v2 (logika v2 dipertahankan penuh): tambah (3) tailscaled watchdog.
 # JANGAN jalankan file ini secara manual bersama supervisor live (single-instance guard
 # akan menolak; ini adalah artefak adopsi, bukan proses).
 #
@@ -22,6 +23,11 @@
 # Logika v1 yang dipertahankan: single-instance guard pidfile; counter persisten; anti-reaper
 # fifo wait; nested-orphan restart (pola 4170); fallback dev-server 60s + guard pgrep + retry
 # 3x10s; write_state atomik; heartbeat touch.
+#
+# (3) TAILSCALED WATCHDOG: non-root userspace-networking (sandbox tanpa /dev/net/tun & sudo).
+#     Node tailnet: blackhornet-sandbox 100.93.205.83 — peer USER: dhaher-labs (Windows).
+#     State: /home/z/.tailscale/tailscaled.state — setelah up sekali, reconnect otomatis.
+#     CLI: /home/z/.tailscale-bin/tailscale --socket=/home/z/.tailscale/tailscaled.sock <cmd>
 set -u
 PROJ=/home/z/my-project
 HB="$PROJ/keepalive.log"
@@ -176,6 +182,12 @@ while true; do
       beat "dev-server masih '$CODE2' setelah 3 attempt (cek dev.log)"
     fi
     CODE="$CODE2"
+  fi
+
+  # -- (3) tailscaled watchdog (v3, Task 22 tailscale 11-06) --
+  if ! pgrep -f "tailscaled --tun=userspace-networking" >/dev/null 2>&1; then
+    beat "tailscaled DOWN -> supervisor restart (userspace-networking, socket /home/z/.tailscale)"
+    bash -c "setsid nohup /home/z/.tailscale-bin/tailscaled --tun=userspace-networking --socket=/home/z/.tailscale/tailscaled.sock --statedir=/home/z/.tailscale --port=41641 >/home/z/.tailscale/tailscaled.log 2>&1 </dev/null &"
   fi
 
   write_state "$CODE" "$LASTPID"
