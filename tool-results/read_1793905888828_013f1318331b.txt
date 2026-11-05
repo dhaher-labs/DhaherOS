@@ -1,0 +1,370 @@
+     1→<!DOCTYPE html>
+     2→<html lang="en" class="no-js">
+     3→<head>
+     4→<meta charset="utf-8">
+     5→<meta name="viewport" content="width=device-width, initial-scale=1">
+     6→<meta name="color-scheme" content="light">
+     7→<meta name="theme-color" content="#f5f5f7">
+     8→<meta name="description" content="Dhaher Labs — a personal home lab run like a product team. 27 repos across quant, AI infrastructure, edge, and products — synced and audited by agents, built in the open.">
+     9→<meta property="og:title" content="Dhaher Labs — Home Labs">
+    10→<meta property="og:description" content="A small lab that builds in the open: flagship repos, agent-run sync & audit, live build state. No hype, no overclaim.">
+    11→<meta property="og:type" content="website">
+    12→<title>Dhaher Labs — Home Labs</title>
+    13→<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d1d1f'/%3E%3Ccircle cx='32' cy='32' r='13' fill='%23f5f5f7'/%3E%3C/svg%3E">
+    14→<link rel="stylesheet" href="style.css">
+    15→</head>
+    16→<body>
+    17→<a class="skip-link" href="#main" data-i18n="skip">Skip to main content</a>
+    18→
+    19→<!-- ============ NAV ============ -->
+    20→<header class="nav" id="top">
+    21→  <div class="container nav-inner">
+    22→    <a class="brand" href="#top" aria-label="Dhaher Labs — back to top">
+    23→      <span class="brand-dot" aria-hidden="true"></span>
+    24→      <span class="brand-name">DHAHER&nbsp;LABS</span>
+    25→    </a>
+    26→    <nav class="nav-links" aria-label="Primary">
+    27→      <a href="#map" data-i18n="nav_map">Map</a>
+    28→      <a href="#projects" data-i18n="nav_projects">Projects</a>
+    29→      <a href="#status" data-i18n="nav_status">Status</a>
+    30→      <a href="#agent" data-i18n="nav_agent">Agent</a>
+    31→    </nav>
+    32→    <div class="nav-right">
+    33→      <div class="status-chip" id="status-chip" role="status" aria-live="polite">
+    34→        <span class="status-dot is-off" aria-hidden="true"></span>
+    35→        <span class="status-text" data-eco="chip">—</span>
+    36→      </div>
+    37→      <div class="seg" role="group" aria-label="Language / Bahasa" id="lang-seg">
+    38→        <button type="button" class="seg-btn is-active" data-lang="en" aria-pressed="true">EN</button>
+    39→        <button type="button" class="seg-btn" data-lang="id" aria-pressed="false">ID</button>
+    40→      </div>
+    41→    </div>
+    42→  </div>
+    43→</header>
+    44→
+    45→<main id="main">
+    46→
+    47→  <!-- ============ HERO ============ -->
+    48→  <section class="hero" aria-labelledby="hero-title">
+    49→    <div class="container">
+    50→      <p class="kicker reveal">HOME LABS · BUILD IN PUBLIC</p>
+    51→      <h1 class="hero-title reveal" id="hero-title" data-i18n="hero_t">A small lab, built in the open.</h1>
+    52→      <p class="hero-sub reveal" data-i18n="hero_s">Dhaher Labs is a one-person lab run like a product team: autonomous agents keep every repository synced, tested, and audited — and this page is generated from the lab's real state. No hype. No overclaim.</p>
+    53→
+    54→      <div class="stats reveal" role="list" aria-label="Live lab stats">
+    55→        <div class="stat" role="listitem"><span class="stat-label" data-i18n="st_ver">Release</span><span class="stat-value" data-stat="version">—</span></div>
+    56→        <div class="stat" role="listitem"><span class="stat-label" data-i18n="st_head">Main HEAD</span><span class="stat-value mono" data-stat="head">—</span></div>
+    57→        <div class="stat" role="listitem"><span class="stat-label" data-i18n="st_tests">pytest baseline</span><span class="stat-value" data-stat="tests">—</span></div>
+    58→        <div class="stat" role="listitem"><span class="stat-label" data-i18n="st_mirror">Mirrors in sync</span><span class="stat-value" data-stat="mirrors">—</span></div>
+    59→      </div>
+    60→
+    61→      <div class="hero-cta reveal">
+    62→        <a class="btn btn-primary" href="#map" data-i18n="cta_map">Explore the ecosystem map</a>
+    63→        <button type="button" class="btn btn-quiet" data-open-chat data-i18n="cta_chat">Ask DHAHER-1</button>
+    64→      </div>
+    65→      <noscript><p class="noscript" data-i18n="noscript">Live stats and the agent chat need JavaScript. Static facts: v7.0.0 · pytest 468 passed / 22 skipped · 4 public mirrors.</p></noscript>
+    66→    </div>
+    67→  </section>
+    68→
+    69→  <!-- ============ 01 · MAP ============ -->
+    70→  <section class="section" id="map" aria-labelledby="map-title">
+    71→    <div class="container">
+    72→      <header class="section-head reveal">
+    73→        <p class="section-kicker">01</p>
+    74→        <h2 id="map-title" data-i18n="map_t">One lab, one map.</h2>
+    75→        <p class="section-sub" data-i18n="map_s">Everything in the lab and how it connects. Drag nodes, scroll to zoom, drag the background to pan — click any linked node to open it in a new tab.</p>
+    76→      </header>
+    77→
+    78→      <div class="graph-card reveal" id="graph-card">
+    79→        <div class="graph-meta"><span data-i18n="graph_meta">14 nodes · interactive</span><span class="graph-hint" data-i18n="graph_hint">drag · zoom · click</span></div>
+    80→        <div class="graph-stage">
+    81→          <canvas id="eco-graph" role="img" aria-label="Ecosystem graph of Dhaher Labs: hub connected to flagship repos (BlackHornet, Kuta Ecosystem, Quant Nanggroe AI, JeumpaLLM, Seulanga RAG, Autonomous Organism, Seulawah Framework), hosting orgs and accounts, this website, the DHAHER-1 agent, and Instagram."></canvas>
+    82→          <div class="graph-tip" id="graph-tip" hidden></div>
+    83→        </div>
+    84→        <ul class="sr-only">
+    85→          <li>Dhaher Labs — hub (no link)</li>
+    86→          <li>BlackHornet — https://codeberg.org/Dhaher-Labs/BlackHornet</li>
+    87→          <li>kuta-ecosystem — https://codeberg.org/Dhaher-Labs/kuta-ecosystem</li>
+    88→          <li>Quant-Nanggroe-AI — https://codeberg.org/Dhaher-Labs/Quant-Nanggroe-AI</li>
+    89→          <li>jeumpallm — https://codeberg.org/Dhaher-Labs/jeumpallm</li>
+    90→          <li>seulanga-rag — https://codeberg.org/Dhaher-Labs/seulanga-rag</li>
+    91→          <li>Autonomous-Organism — https://codeberg.org/Dhaher-Labs/Autonomous-Organism</li>
+    92→          <li>Seulawah-Framework — https://codeberg.org/Dhaher-Labs/Seulawah-Framework</li>
+    93→          <li>Org Codeberg Dhaher-Labs — https://codeberg.org/Dhaher-Labs</li>
+    94→          <li>Org GitHub dhaher-labs — https://github.com/dhaher-labs</li>
+    95→          <li>Codeberg mulkymalikuldhr — https://codeberg.org/mulkymalikuldhr</li>
+    96→          <li>GitHub mulkymalikuldhaher — https://github.com/mulkymalikuldhaher</li>
+    97→          <li>Pages site — https://dhaher-labs.codeberg.page/</li>
+    98→          <li>DHAHER-1 — autonomous keeper agent (no link)</li>
+    99→          <li>Instagram @dhaherlabs — https://www.instagram.com/dhaherlabs/</li>
+   100→        </ul>
+   101→      </div>
+   102→
+   103→      <div class="legend reveal">
+   104→        <span class="lg"><i class="lg-dot" style="--c:#1d1d1f"></i><span data-i18n="lg_repo">repo</span></span>
+   105→        <span class="lg"><i class="lg-dot" style="--c:#6e6e73"></i><span data-i18n="lg_org">org / host</span></span>
+   106→        <span class="lg"><i class="lg-dot" style="--c:#98989d"></i><span data-i18n="lg_acc">account</span></span>
+   107→        <span class="lg"><i class="lg-dot" style="--c:#34c759"></i><span data-i18n="lg_live">site · agent</span></span>
+   108→        <span class="lg"><i class="lg-dot" style="--c:#b9b9be"></i><span data-i18n="lg_soc">social</span></span>
+   109→      </div>
+   110→    </div>
+   111→  </section>
+   112→
+   113→  <!-- ============ 02 · PROJECTS ============ -->
+   114→  <section class="section" id="projects" aria-labelledby="projects-title">
+   115→    <div class="container">
+   116→      <header class="section-head reveal">
+   117→        <p class="section-kicker">02</p>
+   118→        <h2 id="projects-title" data-i18n="prj_t">The projects.</h2>
+   119→        <p class="section-sub" data-i18n="prj_s">Flagships first — then the full index, because a lab is more than its headliners. Primary sources live on Codeberg; GitHub mirrors are read-only.</p>
+   120→      </header>
+   121→
+   122→      <!-- Flagships -->
+   123→      <div class="grid">
+   124→        <article class="card card-wide reveal">
+   125→          <div class="card-head">
+   126→            <h3>BlackHornet</h3>
+   127→            <span class="pill" data-i18n="p_flagship">flagship</span>
+   128→          </div>
+   129→          <ul class="chips" aria-label="BlackHornet tech">
+   130→            <li>Rust</li><li>Python</li><li data-i18n="p_paper">paper-trading only</li><li>autonomous agents</li>
+   131→          </ul>
+   132→          <p class="card-desc" data-i18n="p_bh">An autonomous agent colony platform. Every strategy runs in paper-trading mode — simulated markets, never real money. Content gates on the pytest baseline before anything ships.</p>
+   133→          <div class="clone-box">
+   134→            <code>git clone https://codeberg.org/Dhaher-Labs/BlackHornet.git</code>
+   135→            <button type="button" class="btn-copy" data-copy="git clone https://codeberg.org/Dhaher-Labs/BlackHornet.git" aria-label="Copy BlackHornet clone command">
+   136→              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+   137→              <span data-i18n="copy">Copy</span>
+   138→            </button>
+   139→          </div>
+   140→          <p class="card-links"><a href="https://codeberg.org/Dhaher-Labs/BlackHornet" target="_blank" rel="noopener noreferrer">Codeberg<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg></a><a href="https://github.com/mulkymalikuldhaher/BlackHornet" target="_blank" rel="noopener noreferrer">GitHub<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg></a></p>
+   141→        </article>
+   142→
+   143→        <article class="card reveal">
+   144→          <div class="card-head"><h3>Kuta Ecosystem</h3><span class="pill" data-i18n="p_flagship">flagship</span></div>
+   145→          <ul class="chips"><li>FastAPI</li><li>Next.js / Medusa</li><li>11 microservices</li></ul>
+   146→          <p class="card-desc" data-i18n="p_kuta">An 11-microservice autonomous e-commerce platform: storefront, supplier pipeline, AI personalization, multi-marketplace sourcing. v20.0.1-final.</p>
+   147→          <p class="card-links"><a href="https://codeberg.org/Dhaher-Labs/kuta-ecosystem" target="_blank" rel="noopener noreferrer">Codeberg<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg></a><a href="https://github.com/mulkymalikuldhaher/kuta-ecosystem" target="_blank" rel="noopener noreferrer">GitHub<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg></a></p>
+   148→        </article>
+   149→
+   150→        <article class="card reveal">
+   151→          <div class="card-head"><h3>Quant Nanggroe AI</h3><span class="pill" data-i18n="p_flagship">flagship</span></div>
+   152→          <ul class="chips"><li>LangGraph</li><li>11-agent council</li><li>1513+ tests</li></ul>
+   153→          <p class="card-desc" data-i18n="p_qna">A deep quantitative finance engine run by an 11-agent LangGraph council — research code, paper-simulated only. v4.0.</p>
+   154→          <p class="card-links"><a href="https://codeberg.org/Dhaher-Labs/Quant-Nanggroe-AI" target="_blank" rel="noopener noreferrer">Codeberg<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg></a></p>
+   155→        </article>
+   156→
+   157→        <article class="card reveal">
+   158→          <div class="card-head"><h3>JeumpaLLM</h3><span class="pill" data-i18n="p_flagship">flagship</span></div>
+   159→          <ul class="chips"><li>gateway</li><li>47+ providers</li><li>agent mode</li></ul>
+   160→          <p class="card-desc" data-i18n="p_jeu">An AI gateway with 47+ providers behind one API, an Acehnese language module, agent mode, and multi-payment support.</p>
+   161→          <p class="card-links"><a href="https://codeberg.org/Dhaher-Labs/jeumpallm" target="_blank" rel="noopener noreferrer">Codeberg<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg></a></p>
+   162→        </article>
+   163→
+   164→        <article class="card reveal">
+   165→          <div class="card-head"><h3>Seulanga RAG</h3><span class="pill" data-i18n="p_flagship">flagship</span></div>
+   166→          <ul class="chips"><li>offline-first</li><li>RAG</li><li>self-healing</li></ul>
+   167→          <p class="card-desc" data-i18n="p_seu">An offline-first personal knowledge system with self-healing retrieval — your notes stay yours, even without internet. v4.</p>
+   168→          <p class="card-links"><a href="https://codeberg.org/Dhaher-Labs/seulanga-rag" target="_blank" rel="noopener noreferrer">Codeberg<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg></a></p>
+   169→        </article>
+   170→
+   171→        <article class="card reveal">
+   172→          <div class="card-head"><h3>Autonomous Organism</h3><span class="pill" data-i18n="p_flagship">flagship</span></div>
+   173→          <ul class="chips"><li>ACOS</li><li>self-evolving</li></ul>
+   174→          <p class="card-desc" data-i18n="p_ao">A self-evolving digital organism — Sense · Think · Act · Evolve — built on the Jeumpa brain and an AGI swarm.</p>
+   175→          <p class="card-links"><a href="https://codeberg.org/Dhaher-Labs/Autonomous-Organism" target="_blank" rel="noopener noreferrer">Codeberg<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg></a></p>
+   176→        </article>
+   177→
+   178→        <article class="card reveal">
+   179→          <div class="card-head"><h3>Seulawah Framework</h3></div>
+   180→          <ul class="chips"><li>DSL</li><li>industrial control</li><li>NodeJS</li></ul>
+   181→          <p class="card-desc" data-i18n="p_swf">A domain-specific language for industrial control systems, compiled to a NodeJS runtime. Its sibling Seulawah-Dynamics adds the IoT &amp; physical-world layer.</p>
+   182→          <p class="card-links"><a href="https://codeberg.org/Dhaher-Labs/Seulawah-Framework" target="_blank" rel="noopener noreferrer">Codeberg<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg></a><a href="https://codeberg.org/Dhaher-Labs/Seulawah-Dynamics" target="_blank" rel="noopener noreferrer">Seulawah-Dynamics<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg></a></p>
+   183→        </article>
+   184→      </div>
+   185→
+   186→      <!-- Full index -->
+   187→      <div class="index-wrap reveal">
+   188→        <div class="index-head">
+   189→          <h3 data-i18n="idx_t">Full index — every repo in the lab</h3>
+   190→          <p data-i18n="idx_s">27 repositories across three hosts, deduplicated. Archives and internal variants live in the org but are not listed here.</p>
+   191→        </div>
+   192→        <div class="index-filters" role="group" aria-label="Index filters">
+   193→          <button type="button" class="idx-btn is-active" data-area="all" data-i18n="f_all">All</button>
+   194→          <button type="button" class="idx-btn" data-area="quant" data-i18n="f_quant">Quant &amp; Trading</button>
+   195→          <button type="button" class="idx-btn" data-area="ai" data-i18n="f_ai">AI Infrastructure</button>
+   196→          <button type="button" class="idx-btn" data-area="edge" data-i18n="f_edge">Edge &amp; Industrial</button>
+   197→          <button type="button" class="idx-btn" data-area="product" data-i18n="f_product">Products &amp; Tools</button>
+   198→        </div>
+   199→        <div class="index-scroll">
+   200→          <table class="index-table" id="index-table">
+   201→            <thead><tr><th data-i18n="th_name">Repository</th><th data-i18n="th_area">Area</th><th data-i18n="th_note">Note</th><th class="sr-only">Link</th></tr></thead>
+   202→            <tbody>
+   203→              <tr data-area="quant"><td>BlackHornet</td><td data-i18n="a_quant">Quant &amp; Trading</td><td data-i18n="n_bh">agent colony · v7.0.0 · paper-trading only</td><td><a href="https://codeberg.org/Dhaher-Labs/BlackHornet" target="_blank" rel="noopener noreferrer">Codeberg</a> · <a href="https://github.com/mulkymalikuldhaher/BlackHornet" target="_blank" rel="noopener noreferrer">GitHub</a></td></tr>
+   204→              <tr data-area="quant"><td>kuta-ecosystem</td><td data-i18n="a_quant">Quant &amp; Trading</td><td data-i18n="n_kuta">11-microservice autonomous e-commerce · v20.0.1-final</td><td><a href="https://codeberg.org/Dhaher-Labs/kuta-ecosystem" target="_blank" rel="noopener noreferrer">Codeberg</a> · <a href="https://github.com/mulkymalikuldhaher/kuta-ecosystem" target="_blank" rel="noopener noreferrer">GitHub</a></td></tr>
+   205→              <tr data-area="quant"><td>Quant-Nanggroe-AI</td><td data-i18n="a_quant">Quant &amp; Trading</td><td data-i18n="n_qna">quant engine · 11-agent council · 1513+ tests</td><td><a href="https://codeberg.org/Dhaher-Labs/Quant-Nanggroe-AI" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   206→              <tr data-area="quant"><td>TradingAgents</td><td data-i18n="a_quant">Quant &amp; Trading</td><td data-i18n="n_ta">multi-agent trading system, coordinated execution</td><td><a href="https://codeberg.org/Dhaher-Labs/TradingAgents" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   207→              <tr data-area="quant"><td>Vibe-Trading</td><td data-i18n="a_quant">Quant &amp; Trading</td><td data-i18n="n_vt">social sentiment &amp; market vibe analysis</td><td><a href="https://codeberg.org/Dhaher-Labs/Vibe-Trading" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   208→              <tr data-area="quant"><td>SolSniperX</td><td data-i18n="a_quant">Quant &amp; Trading</td><td data-i18n="n_ssx">Solana automation &amp; monitoring</td><td><a href="https://codeberg.org/Dhaher-Labs/SolSniperX" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   209→              <tr data-area="quant"><td>Trading-Plan-AI</td><td data-i18n="a_quant">Quant &amp; Trading</td><td data-i18n="n_tpa">AI-assisted trading plans</td><td><a href="https://codeberg.org/mulkymalikuldhr/Trading-Plan-AI" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   210→              <tr data-area="ai"><td>jeumpallm</td><td data-i18n="a_ai">AI Infrastructure</td><td data-i18n="n_jeu">AI gateway · 47+ providers · Acehnese module</td><td><a href="https://codeberg.org/Dhaher-Labs/jeumpallm" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   211→              <tr data-area="ai"><td>AI-MultiColony-Ecosystem</td><td data-i18n="a_ai">AI Infrastructure</td><td data-i18n="n_amce">distributed multi-colony swarm coordination</td><td><a href="https://codeberg.org/Dhaher-Labs/AI-MultiColony-Ecosystem" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   212→              <tr data-area="ai"><td>Autonomous-Organism</td><td data-i18n="a_ai">AI Infrastructure</td><td data-i18n="n_ao">self-evolving organism · Sense·Think·Act·Evolve</td><td><a href="https://codeberg.org/Dhaher-Labs/Autonomous-Organism" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   213→              <tr data-area="ai"><td>seulanga-rag</td><td data-i18n="a_ai">AI Infrastructure</td><td data-i18n="n_sr">offline-first knowledge system · self-healing</td><td><a href="https://codeberg.org/Dhaher-Labs/seulanga-rag" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   214→              <tr data-area="ai"><td>mnemosyne</td><td data-i18n="a_ai">AI Infrastructure</td><td data-i18n="n_mne">cognitive-science-inspired memory system</td><td><a href="https://codeberg.org/Dhaher-Labs/mnemosyne" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   215→              <tr data-area="ai"><td>seulangke</td><td data-i18n="a_ai">AI Infrastructure</td><td data-i18n="n_sk">Body for AI — OS/hardware middleware via MCP</td><td><a href="https://codeberg.org/Dhaher-Labs/seulangke" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   216→              <tr data-area="edge"><td>Seulawah-Framework</td><td data-i18n="a_edge">Edge &amp; Industrial</td><td data-i18n="n_swf">DSL for industrial control systems → NodeJS</td><td><a href="https://codeberg.org/Dhaher-Labs/Seulawah-Framework" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   217→              <tr data-area="edge"><td>Seulawah-Dynamics</td><td data-i18n="a_edge">Edge &amp; Industrial</td><td data-i18n="n_swd">IoT &amp; physical-world layer</td><td><a href="https://codeberg.org/Dhaher-Labs/Seulawah-Dynamics" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   218→              <tr data-area="product"><td>BioWallet</td><td data-i18n="a_product">Products &amp; Tools</td><td data-i18n="n_bio">biometric wallet · multi-factor identity</td><td><a href="https://codeberg.org/Dhaher-Labs/BioWallet" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   219→              <tr data-area="product"><td>GlowPilot</td><td data-i18n="a_product">Products &amp; Tools</td><td data-i18n="n_glow">AI workflow orchestration pilot</td><td><a href="https://codeberg.org/Dhaher-Labs/GlowPilot" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   220→              <tr data-area="product"><td>kalen</td><td data-i18n="a_product">Products &amp; Tools</td><td data-i18n="n_kal">smart calendar · AI time optimization</td><td><a href="https://codeberg.org/Dhaher-Labs/kalen" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   221→              <tr data-area="product"><td>wirda</td><td data-i18n="a_product">Products &amp; Tools</td><td data-i18n="n_gen">Dhaher Labs build — details in the repo</td><td><a href="https://codeberg.org/Dhaher-Labs/wirda" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   222→              <tr data-area="product"><td>pase-fx</td><td data-i18n="a_product">Products &amp; Tools</td><td data-i18n="n_gen">Dhaher Labs build — details in the repo</td><td><a href="https://codeberg.org/Dhaher-Labs/pase-fx" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   223→              <tr data-area="product"><td>clipcycle</td><td data-i18n="a_product">Products &amp; Tools</td><td data-i18n="n_cc">podcast-shorts editing + founder OS templates</td><td><a href="https://codeberg.org/mulkymalikuldhr/clipcycle" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   224→              <tr data-area="product"><td>oke-mekanik-mobile-service</td><td data-i18n="a_product">Products &amp; Tools</td><td data-i18n="n_oke">mobile mechanic booking platform</td><td><a href="https://codeberg.org/Dhaher-Labs/oke-mekanik-mobile-service" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   225→              <tr data-area="product"><td>yoga-wibawa-mandiri</td><td data-i18n="a_product">Products &amp; Tools</td><td data-i18n="n_yoga">independent yoga &amp; wellness management</td><td><a href="https://codeberg.org/Dhaher-Labs/yoga-wibawa-mandiri" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   226→              <tr data-area="product"><td>job-hunter</td><td data-i18n="a_product">Products &amp; Tools</td><td data-i18n="n_gen">Dhaher Labs build — details in the repo</td><td><a href="https://codeberg.org/Dhaher-Labs/job-hunter" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   227→              <tr data-area="product"><td>pages</td><td data-i18n="a_meta">Meta</td><td data-i18n="n_pages">this website, generated from lab state</td><td><a href="https://codeberg.org/Dhaher-Labs/pages" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   228→              <tr data-area="product"><td>dhaher-labs</td><td data-i18n="a_meta">Meta</td><td data-i18n="n_prof">profile &amp; portal README</td><td><a href="https://codeberg.org/mulkymalikuldhr/dhaher-labs" target="_blank" rel="noopener noreferrer">Codeberg</a></td></tr>
+   229→              <tr data-area="product"><td>mulkymalikuldhaher</td><td data-i18n="a_meta">Meta</td><td data-i18n="n_prof2">GitHub profile README</td><td><a href="https://github.com/mulkymalikuldhaher/mulkymalikuldhaher" target="_blank" rel="noopener noreferrer">GitHub</a></td></tr>
+   230→            </tbody>
+   231→          </table>
+   232→        </div>
+   233→      </div>
+   234→    </div>
+   235→  </section>
+   236→
+   237→  <!-- ============ 03 · STATUS ============ -->
+   238→  <section class="section" id="status" aria-labelledby="status-title">
+   239→    <div class="container">
+   240→      <header class="section-head reveal">
+   241→        <p class="section-kicker">03</p>
+   242→        <h2 id="status-title" data-i18n="st_t">Live status.</h2>
+   243→        <p class="section-sub" data-i18n="st_s">Generated at build time from the lab's own state files — the same numbers the agents see. Nothing here is hand-written.</p>
+   244→      </header>
+   245→
+   246→      <div class="status-grid reveal">
+   247→        <div class="stat big"><span class="stat-label" data-i18n="st_ver">Release</span><span class="stat-value" data-stat="version">—</span></div>
+   248→        <div class="stat big"><span class="stat-label" data-i18n="st_head">Main HEAD</span><span class="stat-value mono" data-stat="head">—</span></div>
+   249→        <div class="stat big"><span class="stat-label" data-i18n="st_tests">pytest baseline</span><span class="stat-value" data-stat="tests">—</span></div>
+   250→        <div class="stat big"><span class="stat-label" data-i18n="st_mirror">Mirrors in sync</span><span class="stat-value" data-stat="mirrors">—</span></div>
+   251→        <div class="stat big"><span class="stat-label" data-i18n="st_built">State built</span><span class="stat-value" data-stat="updated">—</span></div>
+   252→      </div>
+   253→
+   254→      <div class="mirrors reveal">
+   255→        <h3 data-i18n="mir_t">Public mirrors</h3>
+   256→        <div class="index-scroll">
+   257→          <table class="index-table" id="mirror-table">
+   258→            <thead><tr><th>Remote</th><th>Host</th><th data-i18n="mir_sth">Status</th></tr></thead>
+   259→            <tbody id="mirror-body">
+   260→              <tr><td>codeberg · Dhaher-Labs</td><td>Codeberg</td><td><span class="pill pill-unknown">—</span></td></tr>
+   261→              <tr><td>codeberg · mulkymalikuldhr</td><td>Codeberg</td><td><span class="pill pill-unknown">—</span></td></tr>
+   262→              <tr><td>github · mulkymalikuldhaher</td><td>GitHub</td><td><span class="pill pill-unknown">—</span></td></tr>
+   263→              <tr><td>github · dhaher-labs</td><td>GitHub</td><td><span class="pill pill-unknown">—</span></td></tr>
+   264→              <tr><td>gitlab · mulkymalikuldhr</td><td>GitLab</td><td><span class="pill pill-unknown" data-i18n="mir_pending">migration pending</span></td></tr>
+   265→            </tbody>
+   266→          </table>
+   267→        </div>
+   268→        <p class="mirrors-note" data-i18n="mir_note">Mirrors move fast-forward only — never force-pushed. Status is verified with ls-remote before anything is reported as in sync.</p>
+   269→      </div>
+   270→    </div>
+   271→  </section>
+   272→
+   273→  <!-- ============ 04 · HOW IT RUNS ============ -->
+   274→  <section class="section" id="how" aria-labelledby="how-title">
+   275→    <div class="container">
+   276→      <header class="section-head reveal">
+   277→        <p class="section-kicker">04</p>
+   278→        <h2 id="how-title" data-i18n="how_t">Run by agents, checked by tests.</h2>
+   279→        <p class="section-sub" data-i18n="how_s">The lab runs on a loop of small, verifiable steps — the same discipline at 3 PM and at 3 AM.</p>
+   280→      </header>
+   281→
+   282→      <div class="steps reveal">
+   283→        <div class="step"><span class="step-n">1</span><h3 data-i18n="s1_t">Monitor</h3><p data-i18n="s1_d">State files and ls-remote checks watch every remote. When something drifts, the guardian notices first.</p></div>
+   284→        <div class="step"><span class="step-n">2</span><h3 data-i18n="s2_t">Sync</h3><p data-i18n="s2_d">Mirrors catch up fast-forward only. No force-push, no rewritten history — what lands, stays.</p></div>
+   285→        <div class="step"><span class="step-n">3</span><h3 data-i18n="s3_t">Audit</h3><p data-i18n="s3_d">pytest baselines gate every change; consistency audits compare tags, changelogs, and metadata across hosts.</p></div>
+   286→        <div class="step"><span class="step-n">4</span><h3 data-i18n="s4_t">Publish</h3><p data-i18n="s4_d">Verified state becomes this page and the daily devlog on Instagram — build in public, numbers included.</p></div>
+   287→      </div>
+   288→
+   289→      <div class="rules reveal">
+   290→        <ul>
+   291→          <li data-i18n="r1">All trading experiments are paper-trading only — simulated markets, zero real money, zero profit claims.</li>
+   292→          <li data-i18n="r2">Every number on this page comes from state files written by the agents themselves.</li>
+   293→          <li data-i18n="r3">Internal and archived variants stay out of the spotlight — only public artifacts are discussed.</li>
+   294→        </ul>
+   295→      </div>
+   296→    </div>
+   297→  </section>
+   298→
+   299→  <!-- ============ 05 · CONTRIBUTE ============ -->
+   300→  <section class="section" id="contribute" aria-labelledby="contrib-title">
+   301→    <div class="container">
+   302→      <header class="section-head reveal">
+   303→        <p class="section-kicker">05</p>
+   304→        <h2 id="contrib-title" data-i18n="con_t">Fork it. Break it. Tell us.</h2>
+   305→        <p class="section-sub" data-i18n="con_s">Everything public is cloneable. Open an issue, send a pull request, or just read the code — contributions pass the same pytest gate as the agents' own commits.</p>
+   306→      </header>
+   307→      <div class="contrib reveal">
+   308→        <div class="clone-box">
+   309→          <code>git clone https://codeberg.org/Dhaher-Labs/BlackHornet.git</code>
+   310→          <button type="button" class="btn-copy" data-copy="git clone https://codeberg.org/Dhaher-Labs/BlackHornet.git" aria-label="Copy clone command">
+   311→            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+   312→            <span data-i18n="copy">Copy</span>
+   313→          </button>
+   314→        </div>
+   315→        <p class="card-links"><a href="https://codeberg.org/Dhaher-Labs/BlackHornet/issues" target="_blank" rel="noopener noreferrer" data-i18n="con_issue">Open an issue<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg></a><a href="https://codeberg.org/Dhaher-Labs" target="_blank" rel="noopener noreferrer" data-i18n="con_org">Browse the org<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg></a></p>
+   316→      </div>
+   317→    </div>
+   318→  </section>
+   319→
+   320→  <!-- ============ 06 · AGENT ============ -->
+   321→  <section class="section" id="agent" aria-labelledby="agent-title">
+   322→    <div class="container">
+   323→      <header class="section-head reveal">
+   324→        <p class="section-kicker">06</p>
+   325→        <h2 id="agent-title" data-i18n="ag_t">DHAHER-1.</h2>
+   326→        <p class="section-sub" data-i18n="ag_s">The agent that keeps this lab running — and answers questions about it. It reads the lab's live state, can fetch public web pages when you ask, and says "I don't know" when it doesn't.</p>
+   327→      </header>
+   328→      <div class="agent-card reveal">
+   329→        <span class="agent-avatar" aria-hidden="true">
+   330→          <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.4 7.1L22 12l-7.6 2.9L12 22l-2.4-7.1L2 12l7.6-2.9z"/></svg>
+   331→        </span>
+   332→        <ul class="agent-cap">
+   333→          <li data-i18n="ag_c1">Ecosystem Q&amp;A — repos, mirrors, policy, history</li>
+   334→          <li data-i18n="ag_c2">Live lab state — reads the same files this page is built from</li>
+   335→          <li data-i18n="ag_c3">Web fetch — pulls a public page when you give it a link</li>
+   336→          <li data-i18n="ag_c4">Honest fallback — no invention, no overclaim</li>
+   337→        </ul>
+   338→        <button type="button" class="btn btn-primary" data-open-chat data-i18n="ag_open">Open chat</button>
+   339→      </div>
+   340→    </div>
+   341→  </section>
+   342→</main>
+   343→
+   344→<!-- ============ FOOTER ============ -->
+   345→<footer class="footer">
+   346→  <div class="container footer-inner">
+   347→    <div class="foot-brand">
+   348→      <span class="brand-dot" aria-hidden="true"></span>
+   349→      <span class="brand-name">DHAHER&nbsp;LABS</span>
+   350→      <p data-i18n="foot_t">A home lab that builds in the open.</p>
+   351→    </div>
+   352→    <ul class="foot-links">
+   353→      <li><a href="https://codeberg.org/Dhaher-Labs" target="_blank" rel="noopener noreferrer">Codeberg org</a></li>
+   354→      <li><a href="https://codeberg.org/mulkymalikuldhr" target="_blank" rel="noopener noreferrer">Codeberg account</a></li>
+   355→      <li><a href="https://github.com/dhaher-labs" target="_blank" rel="noopener noreferrer">GitHub org</a></li>
+   356→      <li><a href="https://github.com/mulkymalikuldhaher" target="_blank" rel="noopener noreferrer">GitHub account</a></li>
+   357→      <li><a href="https://www.instagram.com/dhaherlabs/" target="_blank" rel="noopener noreferrer">Instagram</a></li>
+   358→      <li><a href="#map" data-i18n="nav_map">Map</a></li>
+   359→    </ul>
+   360→    <p class="foot-note"><span data-i18n="foot_n">Generated from lab state</span> · <span data-eco="updated">—</span></p>
+   361→  </div>
+   362→</footer>
+   363→
+   364→<div class="toast" id="toast" role="status" aria-live="polite"></div>
+   365→
+   366→<script src="app.js" defer></script>
+   367→<script src="agent.js" defer></script>
+   368→</body>
+   369→</html>
+   370→

@@ -5,14 +5,14 @@
     "id": "BlackHornet v7.0.0 adalah flagship lab: platform koloni agent otonom dengan Rust + Python. Semua strategi berjalan paper-trading only — pasar simulasi, tanpa uang nyata. Baseline: pytest 468 passed / 22 skipped. Clone: git clone https://codeberg.org/Dhaher-Labs/BlackHornet.git — mirror GitHub: https://github.com/mulkymalikuldhaher/BlackHornet"
   },
   {
-    "q": ["kuta", "kuta-ecosystem", "ecommerce", "e-commerce", "marketplace", "microservice"],
-    "en": "kuta-ecosystem v20.0.1-final is an 11-microservice autonomous e-commerce platform: Kuta Market storefront, automotive supplier pipeline, AI personalization, and multi-marketplace sourcing. Built with FastAPI + Next.js/Medusa. Links: https://codeberg.org/Dhaher-Labs/kuta-ecosystem and https://github.com/mulkymalikuldhaher/kuta-ecosystem",
-    "id": "kuta-ecosystem v20.0.1-final adalah platform e-commerce otonom dengan 11 microservice: storefront Kuta Market, pipeline supplier otomotif, personalisasi AI, dan sourcing multi-marketplace. Dibangun dengan FastAPI + Next.js/Medusa. Tautan: https://codeberg.org/Dhaher-Labs/kuta-ecosystem dan https://github.com/mulkymalikuldhaher/kuta-ecosystem"
+    "q": ["kuta", "kuta-ecosystem", "ecommerce", "e-commerce", "marketplace", "microservice", "ai agent driven marketplace"],
+    "en": "kuta-ecosystem v20.0.1-final is an AI-agent-driven marketplace — NOT a quant or trading project. It is an 11-microservice e-commerce platform where autonomous agents run the Kuta Market storefront, automotive supplier pipeline, AI personalization, and multi-marketplace sourcing. Built with FastAPI + Next.js/Medusa. Links: https://codeberg.org/Dhaher-Labs/kuta-ecosystem and https://github.com/mulkymalikuldhaher/kuta-ecosystem",
+    "id": "kuta-ecosystem v20.0.1-final adalah marketplace yang dijalankan agent AI — BUKAN proyek kuant atau trading. Platform e-commerce 11 microservice dengan agent otonom yang menggerakkan storefront Kuta Market, pipeline supplier otomotif, personalisasi AI, dan sourcing multi-marketplace. Dibangun dengan FastAPI + Next.js/Medusa. Tautan: https://codeberg.org/Dhaher-Labs/kuta-ecosystem dan https://github.com/mulkymalikuldhaher/kuta-ecosystem"
   },
   {
     "q": ["quant nanggroe", "quant-nanggroe", "langgraph", "quant engine", "1513"],
-    "en": "Quant-Nanggroe-AI v4.0 is a deep quantitative finance engine governed by an 11-agent LangGraph council, with 1513+ tests. It is research code — everything is paper-simulated. Repo: https://codeberg.org/Dhaher-Labs/Quant-Nanggroe-AI",
-    "id": "Quant-Nanggroe-AI v4.0 adalah mesin keuangan kuantitatif dalam yang dijalankan dewan 11 agent LangGraph, dengan 1513+ test. Ini kode riset — semuanya simulasi paper. Repo: https://codeberg.org/Dhaher-Labs/Quant-Nanggroe-AI"
+    "en": "Quant-Nanggroe-AI v4.0 is a deep quantitative finance engine governed by an 11-agent LangGraph council, with 1513+ tests. It is EARLY RESEARCH — not a product, not yet useful in practice; everything is paper-simulated. Repo: https://codeberg.org/Dhaher-Labs/Quant-Nanggroe-AI",
+    "id": "Quant-Nanggroe-AI v4.0 adalah mesin keuangan kuantitatif dalam yang dijalankan dewan 11 agent LangGraph, dengan 1513+ test. Ini RISET AWAL — belum produk, belum berguna dalam praktik; semuanya simulasi paper. Repo: https://codeberg.org/Dhaher-Labs/Quant-Nanggroe-AI"
   },
   {
     "q": ["jeumpallm", "jeumpa", "gateway", "providers", "acehnese", "bahasa aceh"],
@@ -26,8 +26,8 @@
   },
   {
     "q": ["autonomous organism", "acos", "organism", "self evolving", "organisme"],
-    "en": "Autonomous-Organism (ACOS) is a self-evolving digital organism following the loop Sense · Think · Act · Evolve, built on the Jeumpa brain and an AGI swarm. Repo: https://codeberg.org/Dhaher-Labs/Autonomous-Organism",
-    "id": "Autonomous-Organism (ACOS) adalah organisme digital yang berevolusi sendiri mengikuti lingkaran Sense · Think · Act · Evolve, di atas otak Jeumpa dan swarm AGI. Repo: https://codeberg.org/Dhaher-Labs/Autonomous-Organism"
+    "en": "Autonomous-Organism (ACOS) is a self-evolving digital organism following the loop Sense · Think · Act · Evolve, built on the Jeumpa brain and an AGI swarm. It is EARLY RESEARCH — an experiment, not yet useful in practice. Repo: https://codeberg.org/Dhaher-Labs/Autonomous-Organism",
+    "id": "Autonomous-Organism (ACOS) adalah organisme digital yang berevolusi sendiri mengikuti lingkaran Sense · Think · Act · Evolve, di atas otak Jeumpa dan swarm AGI. Ini RISET AWAL — eksperimen, belum berguna dalam praktik. Repo: https://codeberg.org/Dhaher-Labs/Autonomous-Organism"
   },
   {
     "q": ["seulawah", "dsl", "industrial control", "iot", "ics"],
@@ -36,18 +36,18 @@
   },
   {
     "q": ["mnemosyne", "memory", "memori", "cognitive"],
-    "en": "mnemosyne is a memory and knowledge retention system inspired by cognitive science. Repo: https://codeberg.org/Dhaher-Labs/mnemosyne",
-    "id": "mnemosyne adalah sistem memori dan retensi pengetahuan yang terinspirasi sains kognitif. Repo: https://codeberg.org/Dhaher-Labs/mnemosyne"
+    "en": "mnemosyne is a memory and knowledge retention system inspired by cognitive science. It is experimental research — not a finished product. Repo: https://codeberg.org/Dhaher-Labs/mnemosyne",
+    "id": "mnemosyne adalah sistem memori dan retensi pengetahuan yang terinspirasi sains kognitif. Ini riset eksperimental — belum produk jadi. Repo: https://codeberg.org/Dhaher-Labs/mnemosyne"
   },
   {
     "q": ["multicolony", "swarm", "koloni", "ai-multi-colony"],
-    "en": "AI-MultiColony-Ecosystem implements distributed multi-colony AI swarm coordination. Repo: https://codeberg.org/Dhaher-Labs/AI-MultiColony-Ecosystem",
-    "id": "AI-MultiColony-Ecosystem mengimplementasikan koordinasi swarm AI multi-koloni terdistribusi. Repo: https://codeberg.org/Dhaher-Labs/AI-MultiColony-Ecosystem"
+    "en": "AI-MultiColony-Ecosystem implements distributed multi-colony AI swarm coordination. It is experimental research at an early stage — not a product yet. Repo: https://codeberg.org/Dhaher-Labs/AI-MultiColony-Ecosystem",
+    "id": "AI-MultiColony-Ecosystem mengimplementasikan koordinasi swarm AI multi-koloni terdistribusi. Ini riset eksperimental tahap awal — belum produk. Repo: https://codeberg.org/Dhaher-Labs/AI-MultiColony-Ecosystem"
   },
   {
     "q": ["seulangke", "body for ai", "mcp", "middleware"],
-    "en": "seulangke is 'Body for AI' — universal OS/hardware middleware that lets AI agents act on real machines via MCP. Repo: https://codeberg.org/Dhaher-Labs/seulangke",
-    "id": "seulangke adalah 'Body for AI' — middleware OS/hardware universal yang membuat agent AI bisa bertindak di mesin nyata via MCP. Repo: https://codeberg.org/Dhaher-Labs/seulangke"
+    "en": "seulangke is 'Body for AI' — universal OS/hardware middleware that lets AI agents act on real machines via MCP. It is an early research prototype — not production-ready. Repo: https://codeberg.org/Dhaher-Labs/seulangke",
+    "id": "seulangke adalah 'Body for AI' — middleware OS/hardware universal yang membuat agent AI bisa bertindak di mesin nyata via MCP. Ini prototipe riset awal — belum siap produksi. Repo: https://codeberg.org/Dhaher-Labs/seulangke"
   },
   {
     "q": ["biowallet", "wallet", "dompet", "biometric", "biometrik"],
@@ -96,8 +96,8 @@
   },
   {
     "q": ["how many repos", "repo list", "daftar repo", "all repos", "semua repo", "27"],
-    "en": "The lab has 27 public repositories (deduplicated across hosts). Flagships: BlackHornet, kuta-ecosystem, Quant-Nanggroe-AI, JeumpaLLM, Seulanga RAG, Autonomous-Organism, Seulawah-Framework + Seulawah-Dynamics. The full categorized index is in the Projects section of this page — quant & trading, AI infrastructure, edge & industrial, products & tools.",
-    "id": "Lab punya 27 repositori publik (sudah dideduplikasi antar host). Flagship: BlackHornet, kuta-ecosystem, Quant-Nanggroe-AI, JeumpaLLM, Seulanga RAG, Autonomous-Organism, Seulawah-Framework + Seulawah-Dynamics. Indeks lengkap per kategori ada di bagian Projects halaman ini — kuant & trading, infrastruktur AI, edge & industri, produk & tools."
+    "en": "The lab has 27 public repositories (deduplicated across hosts). Core flagships (functional): BlackHornet (AI agent colony), kuta-ecosystem (AI-agent-driven marketplace), JeumpaLLM, Seulanga RAG, Seulawah-Framework + Seulawah-Dynamics. Research-stage — on purpose, not yet useful: Quant-Nanggroe-AI, Autonomous-Organism, AI-MultiColony-Ecosystem, mnemosyne, seulangke. The full categorized index is in the Projects section of this page — AI agents & commerce, quant & trading (research), AI infrastructure, edge & industrial, products & tools.",
+    "id": "Lab punya 27 repositori publik (sudah dideduplikasi antar host). Flagship inti (fungsional): BlackHornet (koloni agent AI), kuta-ecosystem (marketplace driven agent AI), JeumpaLLM, Seulanga RAG, Seulawah-Framework + Seulawah-Dynamics. Tahap riset — memang disengaja, belum berguna: Quant-Nanggroe-AI, Autonomous-Organism, AI-MultiColony-Ecosystem, mnemosyne, seulangke. Indeks lengkap per kategori ada di bagian Projects halaman ini — AI agents & commerce, kuant & trading (riset), infrastruktur AI, edge & industri, produk & tools."
   },
   {
     "q": ["instagram", "ig", "dhaherlabs", "devlog", "sosmed", "social"],

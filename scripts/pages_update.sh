@@ -65,8 +65,10 @@ eco_json = {
     "mirrors": {"count": ok, "total": len(PUB)},
     "mirrors_detail": detail,
     "repos": {"total": 27,
-              "flagships": ["BlackHornet", "kuta-ecosystem", "Quant-Nanggroe-AI", "JeumpaLLM",
-                             "seulanga-rag", "Autonomous-Organism", "Seulawah-Framework", "Seulawah-Dynamics"]},
+              "flagships": ["BlackHornet", "kuta-ecosystem", "JeumpaLLM",
+                             "seulanga-rag", "Seulawah-Framework", "Seulawah-Dynamics"],
+              "research_stage": ["Quant-Nanggroe-AI", "Autonomous-Organism",
+                                  "AI-MultiColony-Ecosystem", "mnemosyne", "seulangke"]},
     "site": "https://dhaher-labs.codeberg.page/",
 }
 with open("/tmp/STATUS.json.out", "w") as f: json.dump(status_json, f, indent=2)

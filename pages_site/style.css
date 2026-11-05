@@ -200,6 +200,7 @@ button { font-family: inherit; }
 }
 .pill-ok { background: rgba(52, 199, 89, 0.14); color: #248a3d; }
 .pill-drift { background: var(--gray-fill); color: var(--text-2); }
+.pill-research { background: rgba(255, 149, 0, 0.14); color: #b25000; }
 .pill-down { background: rgba(255, 59, 48, 0.12); color: #d70015; }
 .pill-unknown { background: var(--gray-fill); color: var(--text-3); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; }
