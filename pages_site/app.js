@@ -436,7 +436,7 @@
     var NODES = [
       { l: 'Dhaher Labs', t: 'hub' },
       { l: 'BlackHornet', t: 'repo', u: 'https://codeberg.org/Dhaher-Labs/BlackHornet' },
-      { l: 'Kuta Ecosystem', t: 'repo', u: 'https://codeberg.org/Dhaher-Labs/kuta-ecosystem' },
+      { l: 'Kuta Ecosystem', t: 'repo', u: 'https://github.com/mulkymalikuldhaher/kuta-ecosystem' },
       { l: 'Quant Nanggroe AI', t: 'repo', u: 'https://codeberg.org/Dhaher-Labs/Quant-Nanggroe-AI' },
       { l: 'JeumpaLLM', t: 'repo', u: 'https://codeberg.org/Dhaher-Labs/jeumpallm' },
       { l: 'Seulanga RAG', t: 'repo', u: 'https://codeberg.org/Dhaher-Labs/seulanga-rag' },

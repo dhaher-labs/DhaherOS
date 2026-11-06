@@ -6,8 +6,8 @@
   },
   {
     "q": ["kuta", "kuta-ecosystem", "ecommerce", "e-commerce", "marketplace", "microservice", "ai agent driven marketplace"],
-    "en": "kuta-ecosystem v20.0.1-final is an AI-agent-driven marketplace — NOT a quant or trading project. It is an 11-microservice e-commerce platform where autonomous agents run the Kuta Market storefront, automotive supplier pipeline, AI personalization, and multi-marketplace sourcing. Built with FastAPI + Next.js/Medusa. Links: https://codeberg.org/Dhaher-Labs/kuta-ecosystem and https://github.com/mulkymalikuldhaher/kuta-ecosystem",
-    "id": "kuta-ecosystem v20.0.1-final adalah marketplace yang dijalankan agent AI — BUKAN proyek kuant atau trading. Platform e-commerce 11 microservice dengan agent otonom yang menggerakkan storefront Kuta Market, pipeline supplier otomotif, personalisasi AI, dan sourcing multi-marketplace. Dibangun dengan FastAPI + Next.js/Medusa. Tautan: https://codeberg.org/Dhaher-Labs/kuta-ecosystem dan https://github.com/mulkymalikuldhaher/kuta-ecosystem"
+    "en": "kuta-ecosystem v20.0.1-final is an AI-agent-driven marketplace — NOT a quant or trading project. It is an 11-microservice e-commerce platform where autonomous agents run the Kuta Market storefront, automotive supplier pipeline, AI personalization, and multi-marketplace sourcing. Built with FastAPI + Next.js/Medusa. Public link: https://github.com/mulkymalikuldhaher/kuta-ecosystem (the Codeberg copy is private).",
+    "id": "kuta-ecosystem v20.0.1-final adalah marketplace yang dijalankan agent AI — BUKAN proyek kuant atau trading. Platform e-commerce 11 microservice dengan agent otonom yang menggerakkan storefront Kuta Market, pipeline supplier otomotif, personalisasi AI, dan sourcing multi-marketplace. Dibangun dengan FastAPI + Next.js/Medusa. Tautan publik: https://github.com/mulkymalikuldhaher/kuta-ecosystem (salinan Codeberg bersifat privat)."
   },
   {
     "q": ["quant nanggroe", "quant-nanggroe", "langgraph", "quant engine", "1513"],
