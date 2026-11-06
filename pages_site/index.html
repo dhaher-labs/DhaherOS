@@ -366,5 +366,20 @@
 
 <script src="app.js" defer></script>
 <script src="agent.js" defer></script>
+<script>
+/* stale-cache killer: purge legacy service worker + old caches (dhaher-labs-v3) */
+(function () {
+  try {
+    if ('caches' in window && caches.keys) {
+      caches.keys().then(function (ks) { ks.forEach(function (k) { caches.delete(k); }); }).catch(function () {});
+    }
+  } catch (e) { /* no-op */ }
+  try {
+    if ('serviceWorker' in navigator && navigator.getRegistrations) {
+      navigator.getRegistrations().then(function (rs) { rs.forEach(function (r) { r.unregister(); }); }).catch(function () {});
+    }
+  } catch (e) { /* no-op */ }
+})();
+</script>
 </body>
 </html>
