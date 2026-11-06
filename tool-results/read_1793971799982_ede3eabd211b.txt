@@ -1,0 +1,402 @@
+    30→15. [Risk register](#15-risk-register)
+    31→16. [Decision log dan pertanyaan terbuka](#16-decision-log-dan-pertanyaan-terbuka)
+    32→17. [Changelog](#17-changelog)
+    33→18. [Glosarium](#18-glosarium)
+    34→19. [Sumber, batas bukti, dan status](#19-sumber-batas-bukti-dan-status)
+    35→
+    36→## Status dan label informasi
+    37→
+    38→- **[Pernyataan langsung — P16/P18/P20]**: pernyataan atau permintaan pemilik yang tercantum langsung dalam percakapan sumber.
+    39→- **[Materi draft — P22]**: isi teks konsolidasi yang ditempelkan pemilik sebagai tambahan. Draft itu sendiri menyebut baseline 28 Oktober 2026, versi 1.0-draft, dan belum diaudit terhadap repository atau mesin lokal. Isinya dipertahankan sebagai bahan perencanaan, bukan dianggap keputusan langsung yang telah dikonfirmasi satu per satu.
+    40→- **[Permintaan langsung — P23, 2026-11-05]**: pemilik meminta rancangan antarmuka provider custom OpenAI-compatible dan Anthropic-compatible, kemampuan RAG sederhana untuk dokumen/data/memory yang dipilih, serta pembaruan design UI. Permintaan ini memasukkan area tersebut ke cakupan dokumen; bukan bukti implementasi atau keputusan rinci API, penyimpanan, endpoint/provider, retensi, maupun framework.
+    41→- **[S1–S6]**: sumber tambahan yang dipetakan satu per satu di §19; setiap klaim mengikuti jenis sumbernya (catatan orang pertama, wishlist, contoh UI, kompilasi, klaim CV, atau spesifikasi generik), bukan otomatis menjadi keputusan produk.
+    42→- **[Usulan]**: sintesis/rekomendasi untuk membuat rencana bisa ditindaklanjuti; menunggu pemeriksaan atau keputusan bila berpengaruh pada produk.
+    43→- **[OPEN]**: belum diputuskan oleh pemilik atau belum cukup informasinya.
+    44→- **[Belum diverifikasi]**: memerlukan pemeriksaan repository, akun, runtime, data, atau pengujian sebelum dinyatakan benar.
+    45→
+    46→---
+    47→
+    48→## 1. README — ringkasan proyek
+    49→
+    50→### Apa itu DhaherOS?
+    51→
+    52→**[Pernyataan langsung — P20]** Pemilik ingin menyusun ulang DhaherOS dan menghubungkan AI dengan data. Ungkapan mengenai sambungan yang luas diperlakukan sebagai arah/visi integrasi, bukan izin untuk membaca semua data tanpa batas.
+    53→
+    54→**[Materi draft — P22]** Draft membayangkan DhaherOS sebagai platform kendali dan operasi AI untuk pekerjaan pribadi, proyek, dan institusi. Platform mengoordinasikan tugas serta runtime yang berbeda, mengelola konteks dan akses, lalu memeriksa dan mencatat hasil. Bentuk produk terpadu ini adalah arah dalam draft; belum dikonfirmasi sebagai spesifikasi final.
+    55→
+    56→### Ringkasan status
+    57→
+    58→- **Sudah menjadi konteks langsung:** kebutuhan menata ulang DhaherOS; keinginan menghubungkan AI dengan data; aspirasi karier dan pendidikan pemilik yang dicatat pada bagian Goals.
+    59→- **Diusulkan draft:** fondasi Rust, runtime eksternal, model organisasi/capability, integrasi knowledge/repository, dan eksekusi bertahap.
+    60→- **Belum dibuktikan:** keadaan repository DhaherOS, implementasi kode, koneksi ke runtime atau sumber data, hasil benchmark, serta status pengujian.
+    61→- **Cakupan rancangan tambahan P23 (belum implementasi):** profil custom OpenAI-compatible dan Anthropic, RAG atas sumber dokumen/data/memory yang dipilih, serta UI provider/source/chat yang menampilkan kemampuan, izin, sitasi, dan disclosure konteks.
+    62→- **Langkah perencanaan berikutnya:** audit aset yang memang relevan untuk DhaherOS, putuskan cakupan MVP dan batas akses, lalu tetapkan satu alur kerja yang dapat diuji.
+    63→
+    64→- Sumber tambahan S1–S6 memperkaya konteks personal dan memberi contoh/klaim yang perlu validasi, tetapi tidak membuktikan fitur, integrasi, atau status implementasi DhaherOS.
+    65→- Konflik prioritas, status pendidikan, dan keterkaitan aset/proyek dengan DhaherOS tetap OPEN.
+    66→
+    67→### Prinsip penggunaan dokumen
+    68→
+    69→Gunakan file ini sebagai peta keputusan dan rancangan awal. Jangan menganggap setiap domain harus dibuat sekarang, setiap runtime harus diintegrasikan, atau setiap usulan teknis sudah dipilih. Perbarui status keputusan setelah pemilik mengonfirmasi atau bukti teknis tersedia.
+    70→
+    71→---
+    72→
+    73→## 2. Blueprint dan project charter
+    74→
+    75→### Tujuan
+    76→
+    77→**[Pernyataan langsung — P20]** Menata ulang DhaherOS dan mengeksplorasi integrasi AI yang dapat mengakses data yang relevan.
+    78→
+    79→**[Usulan]** Tujuan proyek adalah membangun perangkat lunak yang membantu mengubah konteks, tujuan, dan sumber data berizin menjadi pekerjaan yang dapat dijalankan dan diverifikasi. Fokus pertama bukan jumlah agen atau banyaknya integrasi, melainkan satu alur ujung-ke-ujung yang berguna, terbatas, bisa dihentikan, dan bukti hasilnya bisa diperiksa.
+    80→
+    81→### Visi produk dalam draft
+    82→
+    83→**[Materi draft — P22]** Platform dengan tiga skala kerja yang menggunakan fondasi dan model izin bersama:
+    84→
+    85→1. **Personal OS** — tujuan, tugas, jadwal, riset pribadi, catatan, keputusan, pengingat, dan pekerjaan lintas proyek.
+    86→2. **Project OS** — repository, aplikasi, eksperimen, dokumentasi, issue, pengujian, deployment, riset, dan pemeliharaan.
+    87→3. **Institution OS** — Labs, perusahaan, quant desk, operasi media, organisasi, dan komunitas; tiap institusi dapat memiliki divisi, tanggung jawab, anggaran, workflow, pengetahuan, dan kebijakan sendiri.
+    88→
+    89→Hubungan antar-skala—misalnya riset menjadi proyek engineering, produk, lalu pekerjaan bisnis atau konten—sebaiknya direpresentasikan sebagai tugas, dependensi, keputusan, dan artefak yang dapat ditelusuri, bukan hanya percakapan ant agen.
+    90→
+    91→### Masalah yang hendak dipecahkan
+    92→
+    93→**[Usulan dari P20 dan P22]** Konteks kerja tersebar di proyek, repository, catatan, runtime, dan sumber data. Tanpa kontrol terpadu, pekerjaan sulit dilanjutkan, akses sulit dibatasi, status dan hasil sulit dibuktikan, dan integrasi berpotensi berkembang lebih cepat daripada manfaatnya.
+    94→
+    95→### Nilai yang dituju
+    96→
+    97→- Satu pekerjaan mempunyai pemilik/konteks, status, izin, anggaran, hasil, dan bukti yang terlihat.
+    98→- Runtime dan konektor dapat dipilih sesuai kemampuan yang benar-benar diuji.
+    99→- Data diambil secukupnya, dengan provenance dan kemampuan mencabut akses.
+   100→- Sistem dapat menolak, menunggu, atau meminta persetujuan saat data, izin, atau nilai tindakan belum cukup.
+   101→- Pekerjaan berkembang melalui tahap dengan hasil yang dapat dijalankan, bukan hanya dokumen dan diagram.
+   102→
+   103→### Prinsip desain tingkat proyek
+   104→
+   105→1. **Bukti sebelum klaim.** Status sukses harus ditopang hasil pengujian, diff, artefak, atau evaluator yang sesuai.
+   106→2. **Least privilege.** Akses dimulai dari minimum yang diperlukan; sumber data dan tindakan ditambahkan secara eksplisit.
+   107→3. **Runtime tetap independen.** Orchestrator berkomunikasi melalui adapter/entrypoint dan tidak berpura-pura mengendalikan fitur yang runtime tidak sediakan.
+   108→4. **Tugas dan artefak dapat ditelusuri.** Simpan hubungan dari tujuan sampai evaluasi.
+   109→5. **Batas aman lebih penting daripada otonomi tanpa batas.** Persetujuan, anggaran, pembatalan, dan kondisi berhenti adalah bagian dari rancangan.
+   110→6. **Satu milestone, satu hasil nyata.** Perluasan terjadi setelah gerbang sebelumnya lulus.
+   111→7. **Domain adalah kemampuan yang dapat dikembangkan bertahap.** Katalog luas bukan daftar pekerjaan MVP.
+   112→
+   113→---
+   114→
+   115→## 3. Konteks pemilik dan sasaran pribadi
+   116→
+   117→### Aspirasi yang dinyatakan
+   118→
+   119→- **[Pernyataan langsung — P16]** Pemilik menggambarkan dirinya dalam konteks sebagai mahasiswa RPL/Teknik Informatika dan pekerja maintenance, serta meminta bantuan menyeimbangkan belajar pemrograman, jalur karier IT, website/portofolio, monetisasi, arus kas, tabungan, kuliah, proyek, dan pekerjaan.
+   120→- **[Pernyataan langsung — P18]** Aspirasi yang disebut adalah menjadi AI engineer, melanjutkan S2, pergi ke luar negeri, dan menjadi kaya.
+   121→- **[Pernyataan langsung — P20]** DhaherOS perlu ditata ulang dan ide integrasi AI/data menjadi motivasi proyek.
+   122→
+   123→### Konteks tambahan dari bahan yang ditinjau
+   124→
+   125→- **[Pernyataan orang pertama dalam workbook — S2; keberlakuan kini belum dipastikan]** Catatan menekankan keselamatan, menjaga arus kas, menghindari kebocoran/impuls, dan tidak melakukan trading impulsif saat emosi. Ini konteks dan aturan yang tertulis di workbook, bukan verifikasi kondisi finansial saat ini atau nasihat finansial; nominal dan rincian akun tidak disalin.
+   126→- **[Wishlist/aspirasi — S1/S2/S3]** Bahan sumber memuat tujuan bertahap terkait stabilisasi, keselamatan, pendidikan, usaha/pendapatan, AI/lab, ruang kerja, serta leverage jangka panjang. Label MUST/NEXT/LATER/FANTASY, status fase, biaya, dan rentang waktunya tidak diperlakukan sebagai anggaran, tenggat, atau komitmen aktif.
+   127→- **[Klaim CV — S4/S5]** CV menggambarkan pengalaman kerja operasional/maintenance dan keterlibatan pengembangan perangkat lunak, otomasi, serta proyek AI. Ini hanya konteks portofolio yang dilaporkan sendiri; tingkat kemahiran, status proyek, dan keterkaitannya dengan DhaherOS belum diverifikasi. Nama proyek legacy dari bahan sumber tidak dibawa ke rencana.
+   128→- **[Kompilasi — S3]** Ekspor Markdown merangkum profil, aspirasi, dan preferensi; ia bukan transkrip primer. Atribusi dalam ekspor tidak dinaikkan menjadi keputusan langsung tanpa sumber yang lebih kuat.
+   129→- **[OPEN]** Status pendidikan, program, dan jadwal studi saat ini perlu dikonfirmasi karena deskripsi pada rencana terdahulu, ekspor, dan CV tidak sepenuhnya selaras. Tujuan studi/karier tetap aspirasi, bukan spesifikasi produk.
+   130→- **[OPEN]** Prioritas antara stabilisasi/arus kas, trading, usaha, dan AI berbeda antar sumber. Pertahankan sebagai konflik yang perlu diklarifikasi; jangan menyatukan atau memilih prioritas diam-diam.
+   131→
+   132→### Hubungan dengan DhaherOS
+   133→
+   134→**[Usulan]** DhaherOS sebaiknya mendukung sasaran pemilik dengan mengubah proyek besar menjadi prioritas dan milestone yang dapat diukur, bukan menambah beban atau membuat seluruh domain aktif bersamaan. Pengembangan proyek tidak menggantikan pendidikan, pekerjaan, kesehatan, atau perencanaan keuangan pribadi.
+   135→
+   136→### Yang bukan spesifikasi produk
+   137→
+   138→Permintaan awal untuk potret pribadi, gambar, bahan story Instagram, dan perencanaan hidup adalah konteks percakapan, tetapi bukan persyaratan fitur DhaherOS dengan sendirinya. Domain konten/media dapat dipertimbangkan dalam visi platform; pembuatan fitur atau workflow khususnya bukan komitmen MVP.
+   139→
+   140→**[OPEN]** Prioritas dan alokasi waktu antara kuliah, kerja, proyek, belajar, tabungan, dan rencana S2 belum ditetapkan di dokumen ini. Target tanggal, negara, program studi, dan ukuran finansial juga belum diberikan.
+   141→
+   142→---
+   143→
+   144→## 4. Goals dan non-goals
+   145→
+   146→### Sasaran produk
+   147→
+   148→**[Materi draft — P22]** Arah produk yang diusulkan:
+   149→
+   150→- **G1 — Control plane terbukti:** menjalankan satu task dengan state persisten, status yang dapat diperiksa, dan hasil yang dapat diverifikasi.
+   151→- **G2 — Kerja lintas konteks:** menghubungkan pekerjaan personal, proyek, dan institusi melalui fondasi bersama dengan batas akses yang tetap terpisah.
+   152→- **G3 — Runtime federation:** memungkinkan integrasi beberapa runtime melalui kontrak adapter; runtime tambahan hanya dipertahankan bila memberi nilai yang terukur.
+   153→- **G4 — Knowledge dan provenance:** menemukan konteks relevan dan menunjukkan sumber, keputusan, serta artefaknya.
+   154→- **G5 — Pengelolaan capability:** mendefinisikan workflow, role, dan capability tanpa membangun agen permanen untuk tiap nama jabatan.
+   155→- **G6 — Otonomi terkendali:** menggunakan event, jadwal, dan tujuan untuk memilih pekerjaan berikutnya dalam batas izin, anggaran, dan kondisi berhenti.
+   156→- **G7 — Hasil yang dapat diuji:** setiap tahap menghasilkan perangkat lunak atau alur kerja yang dapat dijalankan dan dievaluasi.
+   157→
+   158→### Cakupan langsung P23 dalam rancangan
+   159→
+   160→- Profil endpoint custom OpenAI-compatible dan antarmuka Anthropic-compatible; usulan memisahkan endpoint custom dari adapter Anthropic native Messages.
+   161→- RAG sederhana atas dokumen, data proyek, dan memory yang dipilih/diotorisasi pemilik per scope, dengan provenance, sitasi, ACL dan lifecycle pencabutan.
+   162→- Design UI yang diperbarui untuk provider profiles, RAG source manager, memory, serta chat yang menampilkan provider, sumber dan konteks eksternal.
+   163→
+   164→Permintaan ini memperluas cakupan dokumen, bukan menetapkan urutan MVP, pilihan teknis, atau status implementasi.
+   165→
+   166→### Sasaran pemilik yang berkaitan
+   167→
+   168→**[Pernyataan langsung — P16/P18]** Membangun jalur menuju karier AI engineering, pendidikan S2, kesempatan ke luar negeri, dan kondisi finansial yang lebih baik. Ini adalah aspirasi pribadi, bukan target bisnis yang sudah didefinisikan untuk produk.
+   169→
+   170→**[Usulan]** DhaherOS dapat membantu melalui pengelolaan proyek dan portofolio belajar/engineering, tetapi kaitan tersebut perlu dibuktikan dengan hasil yang dipakai pemilik.
+   171→
+   172→### Non-goals untuk MVP
+   173→
+   174→**[Usulan]** MVP tidak akan berusaha:
+   175→
+   176→- mengaktifkan seluruh katalog domain atau membuat puluhan persona/agen;
+   177→- memberikan akses tidak terbatas ke akun, repository, file, atau data pribadi;
+   178→- mengintegrasikan semua runtime, model, MCP, cloud, dan akun sekaligus;
+   179→- mengklaim sistem otonom yang berjalan tanpa pemilik, batas biaya, batas percobaan, atau mekanisme berhenti;
+   180→- membangun platform SaaS multi-tenant lengkap sebelum satu alur internal terbukti;
+   181→- menetapkan model bisnis, tarif, margin, lisensi komersial, atau target pendapatan tanpa keputusan dan data;
+   182→- menganggap diagram arsitektur atau struktur folder konseptual sebagai implementasi.
+   183→
+   184→### Pertanyaan strategi produk yang belum dijawab
+   185→
+   186→**[OPEN]** Siapa pengguna/pelanggan pertama? Apakah produk untuk penggunaan pribadi/internal atau akan dikomersialkan? Masalah apa yang paling bernilai untuk dibuktikan? Apa model pendapatan, harga, biaya operasional, dan margin yang diinginkan? Aspirasi menjadi kaya tidak otomatis menentukan model bisnis DhaherOS.
+   187→
+   188→---
+   189→
+   190→## 5. PRD — kebutuhan produk
+   191→
+   192→### Pengguna dan konteks
+   193→
+   194→**[Materi draft — P22]** Kemungkinan konteks pengguna meliputi:
+   195→
+   196→- pemilik/pengguna individual yang mengelola tujuan dan proyek;
+   197→- pengelola proyek engineering atau repository;
+   198→- tim Labs/riset, quant, bisnis, konten, knowledge, keamanan, atau komunitas;
+   199→- organisasi yang membutuhkan pemisahan identitas, kebijakan, workflow, dan anggaran.
+   200→
+   201→Ini adalah cakupan rancangan, bukan daftar pelanggan tervalidasi atau riset pengguna.
+   202→
+   203→### Kebutuhan inti
+   204→
+   205→| ID | Kebutuhan | Prioritas rancangan | Status |
+   206→|---|---|---:|---|
+   207→| PR-01 | Membuat task dengan tujuan, konteks, resource, dan kriteria selesai yang eksplisit | MVP | Usulan |
+   208→| PR-02 | Menyimpan state task sehingga status penting tidak hilang setelah restart | MVP | Draft P22 + usulan |
+   209→| PR-03 | Menghubungkan task ke executor/runtime melalui adapter yang melaporkan kemampuan sebenarnya | MVP | Draft P22 + usulan |
+   210→| PR-04 | Menjalankan task hanya pada workspace dan resource yang ditentukan | MVP | Usulan keamanan |
+   211→| PR-05 | Merekam output, artefak, status, error, dan bukti evaluasi | MVP | Draft P22 + usulan |
+   212→| PR-06 | Memungkinkan operator memeriksa, membatalkan, dan meminta persetujuan untuk tindakan berisiko | MVP | Draft P22 + rekomendasi |
+   213→| PR-07 | Mengambil knowledge dengan sumber/provenance yang jelas | Tahap lanjut | Draft P22 |
+   214→| PR-08 | Menghubungkan repository lokal/cloud dan state proyek | Tahap lanjut | Draft P22 |
+   215→| PR-09 | Mengelola identity, organisasi, role, capability, policy, dan workflow | Tahap lanjut | Draft P22 |
+   216→| PR-10 | Menggunakan event, jadwal, dan perencanaan tujuan dengan kondisi berhenti | Tahap lanjut | Draft P22 |
+   217→| PR-11 | Menetapkan kontrol retensi, penghapusan, dan pencabutan akses sampai ke indeks/cadangan | Sebelum koneksi data luas | Rekomendasi; detail OPEN |
+   218→| PR-12 | Mengelola model, provider, biaya, resource, dan evaluasi model | Tahap lanjut | Draft P22; provider/anggaran OPEN |
+   219→| PR-13 | Mendukung profil endpoint custom OpenAI-compatible dengan base URL, model ID, auth/custom headers, dan capability probe yang dilaporkan per profil | Tahap lanjut; urutan OPEN | Permintaan langsung P23; detail protokol/kemampuan OPEN |
+   220→| PR-14 | Mendukung adapter Anthropic native Messages API yang terpisah dari adapter OpenAI-compatible dan melaporkan kemampuan yang benar-benar diuji | Tahap lanjut; urutan OPEN | Permintaan langsung P23; versi/fitur/provider lain OPEN |
+   221→| PR-15 | Menyediakan RAG sederhana atas dokumen, data, dan memory yang secara eksplisit dipilih/diotorisasi pemilik, dengan ACL, provenance, sitasi, dan lifecycle revoke/delete | Tahap lanjut; urutan OPEN | Permintaan langsung P23; rincian teknis OPEN |
+   222→| PR-16 | Memperbarui rancangan UI untuk profil provider, pengelola sumber RAG/memory, dan chat yang menunjukkan sitasi serta konteks eksternal | Perencanaan; implementasi OPEN | Permintaan langsung P23; framework/platform OPEN |
+   223→
+   224→### Kebutuhan non-fungsional
+   225→
+   226→**[Usulan]** Sistem perlu memenuhi sasaran berikut sebelum cakupan operasional diperluas:
+   227→
+   228→- **Keamanan:** default deny, isolasi workspace, batas akses per proyek/organisasi, perlindungan credential.
+   229→- **Keandalan:** state tahan restart; retry tidak menghasilkan efek ganda yang tak terdeteksi.
+   230→- **Keterlacakan:** hubungan tujuan → task → delegasi → runtime/tool → artefak → evaluasi dapat diperiksa.
+   231→- **Pengendalian:** cancellation, timeout, batas resource/biaya, approval gate, dan kill switch.
+   232→- **Interoperabilitas:** kemampuan runtime dinyatakan lewat adapter dan diuji, bukan disimpulkan dari nama.
+   233→- **Perawatan:** modul dan dependency ditambahkan saat membuktikan nilai; batas arsitektur tidak memaksa microservice.
+   234→- **Privasi:** pengumpulan data secukupnya, provenance, dan kebijakan retensi/penghapusan yang kelak ditetapkan.
+   235→- **Batas provider/RAG:** izin sumber diperiksa oleh otoritas ACL sumber (otoritas mana yang dipilih tetap OPEN), bukan oleh model atau filter metadata indeks saja; konteks yang keluar ke endpoint remote ditampilkan dan memerlukan notice/approval yang ruang lingkupnya belum diputuskan.
+   236→
+   237→### Kebijakan fitur dan prioritas
+   238→
+   239→**[Usulan]** Urutkan prioritas berdasarkan manfaat yang bisa diuji, risiko, dan biaya pemeliharaan. Pekerjaan yang memiliki efek eksternal—misalnya publikasi, perubahan repository bersama, atau tindakan finansial—tidak boleh disamakan dengan pembacaan atau pembuatan artefak lokal.
+   240→
+   241→---
+   242→
+   243→## 6. Katalog domain dan kemampuan
+   244→
+   245→**[Materi draft — P22]** Katalog berikut memetakan cakupan jangka panjang. Ini bukan rencana untuk membuat satu agent per jabatan dan bukan komitmen bahwa tiap domain masuk MVP.
+   246→
+   247→1. **Executive, Commander & Personal Operations:** perencanaan, keputusan, tugas, jadwal, reminder, manajemen proyek, dan dukungan administratif.
+   248→2. **Labs & R&D:** riset literatur, eksperimen, analisis, benchmark, prototipe, dan transfer teknologi. P22 mencatat Labs sebagai domain penuh; struktur internalnya masih dapat berkembang.
+   249→3. **Software Engineering & Repository Operations:** arsitektur, Rust/web/API/database, DevOps/SRE, keamanan, QA, dokumentasi, release, CI, dan koordinasi repository.
+   250→4. **Quant, Trading & Investment:** riset pasar/strategi, data, backtest, pengelolaan risiko, validasi model, dan audit hasil.
+   251→5. **Company & Venture Operations:** strategi, riset pasar, produk, keuangan, penjualan, dukungan, pengadaan, kepatuhan, dan operasi.
+   252→6. **Content, Social Media & Distribution:** riset, editorial, copy, skrip, desain, video, media sosial/Instagram, publikasi, SEO, dan evaluasi performa.
+   253→7. **Knowledge, Librarian & Memory:** arsip, metadata, indeks, retrieval, verifikasi sumber, pencatatan keputusan, kontradiksi, dan pemeliharaan dokumentasi.
+   254→8. **Education & Advisory:** tutor, kurikulum, evaluator, mitra berpikir kritis, perencanaan belajar/karier, dan riset; informasi medis, jika kelak dipertimbangkan, perlu batas klinis yang tegas.
+   255→9. **Security, Privacy & Assurance:** audit akses, secure-code review, riset ancaman yang berizin, incident response, privasi, dan pemulihan.
+   256→10. **Organization & Community Operations:** struktur unit, moderasi, onboarding, acara, kebijakan, pengelolaan kontributor, dan kesehatan komunitas.
+   257→11. **Platform & Runtime Operations:** scheduler, model/router, konektor, resource monitoring, penyimpanan/backup, lingkungan eksekusi, observability, insiden, dan biaya.
+   258→
+   259→**[Materi draft — P22]** Domain dapat dibagi lagi sesuai kebutuhan, misalnya Labs menjadi beberapa lab riset, engineering menjadi tim per repository, atau konten menjadi unit per brand/kanal. Struktur tersebut bukan keputusan final.
+   260→
+   261→---
+   262→
+   263→## 7. Design — rancangan pengalaman dan alur kerja
+   264→
+   265→### Pengalaman operator dan design UI yang diperbarui
+   266→
+   267→**[Materi draft — P22]** Permukaan pengalaman yang disebut mencakup command center, chat, CLI, dashboard, notifikasi, dan persetujuan.
+   268→
+   269→**[Permintaan langsung — P23]** Cakupan rancangan sekarang mencakup UI yang diperbarui bersama profil provider dan RAG. Ini permintaan design, bukan klaim bahwa UI telah dibuat atau pilihan framework/platform.
+   270→
+   271→**[Usulan design — perlu ditinjau pemilik]** Gunakan satu ruang kerja yang mengutamakan keterbacaan, hierarki status, dan kontrol sumber; jangan membuat dashboard dekoratif yang menyembunyikan izin atau provenance. Konsep layar inti:
+   272→
+   273→- **Ruang kerja/Chat:** navigasi konteks proyek dan task; tujuan/kriteria selesai, provider/model aktif, status, batas/biaya yang tersedia, sumber konteks yang dipilih, sitasi per jawaban, serta preview dan approval atas konteks yang akan dikirim ke endpoint remote.
+   274→- **Provider Profiles:** protokol (custom OpenAI-compatible atau Anthropic native), endpoint/base URL dan model ID, status kemampuan yang diuji, referensi secret yang dimasking, hasil uji koneksi sintetis, retry/budget/cost status, dan kontrol disable/revoke. Tampilkan dengan jelas bila suatu fitur atau skema tool tidak didukung.
+   275→- **RAG Source Manager:** scope proyek/resource dan ACL, status ingest/sync/index, preview chunk beserta locator/version, sitasi/provenance, serta kontrol reindex/revoke/delete dengan status purge yang masih tertunda bila ada.
+   276→- **Memory panel:** pisahkan memory yang ditulis/disetujui pemilik dari ringkasan turunan agent; tampilkan sumber, waktu, versi, status kepercayaan/lifecycle, dan tindakan tinjau/cabut.
+   277→- **Status terpadu:** **[Usulan dari pola eksternal yang ditinjau—belum dipilih]** satu permukaan dashboard/API dapat menyajikan state kanonis task/agent/event dengan pembaruan status langsung bila mekanisme event dipilih; konsistensi API, transport/live updates, dan desain aksesibilitas masih OPEN.
+   278→- **Keadaan antarmuka:** permission-denied, sumber stale, no-result, provider error, capability mismatch, degraded/experimental, loading/sync, dan purge-pending harus mempunyai penjelasan dan tindakan berikutnya yang berbeda; jangan menyajikan no-result atau status degraded sebagai sukses.
+   279→
+   280→**[Usulan]** Di setiap layar task, pertahankan visibilitas tujuan, resource/izin, executor dan kemampuan terverifikasi, status/progress, alasan berhenti, artefak, diff, hasil tes, dan evaluasi. **[OPEN]** Platform, framework UI, sistem desain/warna, navigasi final, responsivitas, serta target aksesibilitas belum dipilih. WCAG 2.2 AA tetap sasaran opsional untuk diputuskan sebelum klaim kesesuaian; tidak ada UI yang diklaim tersedia.
+   281→
+   282→### Opsi alur personal dari contoh sumber
+   283→
+   284→**[Contoh UI/worksheet — S1/S2; bukan keputusan produk]** Mockup dan workbook menampilkan konsep dashboard pribadi, pencatatan arus kas, daftar tujuan berstatus, serta alur input–proses–penyimpanan–output dan ringkasan berkala. Ini hanya bahan validasi kebutuhan. Klaim CV mengenai dashboard terdahulu tidak membuktikan bahwa proyek itu adalah DhaherOS atau aset yang siap dipakai ulang.
+   285→
+   286→**[Usulan untuk dievaluasi]** Laporan status/audit berkala dari sumber yang secara eksplisit dipilih pemilik dapat menjadi satu kandidat workflow Personal OS. Ini bukan MVP, kebijakan pemantauan, atau izin membaca sumber secara otomatis. Sumber data, tujuan, kolom minimum, frekuensi, dan penerima harus ditetapkan terpisah.
+   287→
+   288→### Siklus kerja
+   289→
+   290→**[Materi draft — P22]** Siklus inti yang dicatat adalah:
+   291→
+   292→`observe → understand state → detect gaps → research → decide → delegate → execute → verify → document → update state → repeat`
+   293→
+   294→**[Usulan]** Setiap transisi menyimpan state dan alasan yang relevan. Sistem sebaiknya berhenti atau meminta arahan ketika data tidak cukup, izin tidak ada, risiko melampaui ambang yang kelak ditetapkan, atau nilai tindakan tidak sebanding dengan biaya.
+   295→
+   296→### Lifecycle task konseptual
+   297→
+   298→**[Usulan]** Status minimal yang bisa diuji dapat berupa:
+   299→
+   300→`draft → ready → approved (bila diperlukan) → queued → running → verifying → succeeded`
+   301→
+   302→Status akhir/pengecualian: `failed`, `blocked`, atau `cancelled`. Nama status dan transisi ini adalah rancangan awal; definisi final perlu disesuaikan dengan executor dan model persistensi.
+   303→
+   304→### Tingkat efek tindakan
+   305→
+   306→**[Rekomendasi tim]** Klasifikasikan tindakan sebelum dieksekusi, setidaknya menjadi:
+   307→
+   308→- baca data/resource yang sudah diizinkan;
+   309→- perubahan lokal yang mudah ditinjau atau dibatalkan;
+   310→- perubahan pada resource bersama/remote;
+   311→- tindakan eksternal seperti publikasi atau komunikasi keluar;
+   312→- tindakan yang memiliki konsekuensi finansial, legal, atau sulit dibalik.
+   313→
+   314→Tindakan berisiko lebih tinggi memerlukan izin eksplisit/approval sesuai policy. Ambang dan matriks final masih **[OPEN]**; daftar ini bukan policy yang sudah diterapkan.
+   315→
+   316→---
+   317→
+   318→## 8. Architecture — blueprint teknis
+   319→
+   320→### Batas domain logis
+   321→
+   322→**[Materi draft — P22]** Dua belas domain arsitektur berikut adalah batas tanggung jawab logis, bukan keputusan untuk membuat dua belas service/microservice:
+   323→
+   324→1. **Human Control & Experience:** command center, chat, CLI, dashboard, notifikasi, persetujuan.
+   325→2. **Identity & Governance:** pengguna, organisasi, peran, policy, kepemilikan, dan wewenang delegasi.
+   326→3. **Intelligence & Planning:** planner, riset, kritik, advis, dan pengambilan keputusan.
+   327→4. **Orchestration & Work Management:** task graph, queue, scheduler, dependensi, event, retry, dan recovery.
+   328→5. **Federated Agent Runtimes:** adapter OpenCode, Hermes, runtime eksternal opsional, model/executor.
+   329→6. **Capability & Organization Engine:** registry role/capability, komposisi tim, template institusi, domain packs.
+   330→7. **Tools & Access:** MCP, konektor, shell, browser, API, referensi credential, dan approval.
+   331→8. **Knowledge & Memory:** Obsidian, librarian, provenance sumber, memori proyek, keputusan, dan pengetahuan institusi.
+   332→9. **Assets & Environments:** repository lokal/cloud, workspace, dataset, file, akun, artefak, dan metadata lingkungan.
+   333→10. **Domain Operations:** engineering, Labs, quant, bisnis, konten, personal, komunitas, dan keamanan.
+   334→11. **Evaluation & Evolution:** benchmark, verifikasi, penilaian kualitas, analisis kegagalan, dan peningkatan capability terkendali.
+   335→12. **Rust Core Infrastructure:** state persisten, event log, observability, enforcement keamanan, budget, backup, dan recovery.
+   336→
+   337→### Layanan lintas-domain yang harus dipetakan
+   338→
+   339→**[Materi draft — P22]** Komponen yang perlu masuk peta desain, walaupun tidak semua dibuat di awal:
+   340→
+   341→- **Model Gateway / Provider Registry:** pemilihan model, fallback, batas token, biaya, latency, dan evaluasi model; rancangan membedakan endpoint custom OpenAI-compatible dari adapter Anthropic native dan menyatakan capability per profil/provider, bukan menjanjikan parity.
+   342→- **Trigger & Event Engine:** jadwal, perubahan repository, issue, kegagalan tes, eksperimen, atau peristiwa eksternal.
+   343→- **Notification & Approval Center:** laporan, permintaan persetujuan, eskalasi, dan pemberitahuan kegagalan.
+   344→- **Artifact & Provenance System:** versi output, sumber, commit, log, dataset, hasil agent, dan bukti verifikasi.
+   345→- **Budget & Resource Manager:** biaya model, jumlah worker, concurrency, CPU/memori, dan durasi.
+   346→- **Evaluation Registry:** kriteria kualitas yang sesuai untuk kode, riset, konten, quant, dan pekerjaan administratif.
+   347→- **Backup & Disaster Recovery:** pemulihan state, data, konfigurasi, dan workspace.
+   348→- **Integration Lifecycle:** discovery, onboarding, health check, versioning, deprecation, dan pencabutan akses.
+   349→- **Knowledge/RAG Service:** sumber yang dipilih pemilik, ingest/parse, chunk/index, pemeriksaan ACL saat retrieval dan sebelum konteks mencapai model, sitasi, serta propagasi revoke/delete; backend dan metode indeks tetap OPEN.
+   350→- **Tool Registry / Execution Guard:** **[Usulan dari pola eksternal yang ditinjau—belum dipilih]** pembungkus tool file/shell/code dengan scope/path sandbox, rate limit, dan circuit breaker; daftar tool, isolasi proses, serta kebijakan izin tetap OPEN.
+   351→- **Runtime Health & Recovery:** **[Usulan dari pola eksternal yang ditinjau—belum dipilih]** heartbeat/health, watchdog, dan state degraded/experimental yang eksplisit; auto-recovery hanya dalam batas policy dan tidak boleh membuat fake success. Mekanisme/ambang tetap OPEN.
+   352→
+   353→### Observability lintas task (usulan)
+   354→
+   355→**[Usulan — belum dipilih]** Rencanakan korelasi bukti dari task ke attempt, runtime, tool, artefak, dan evaluasi. Trace/span ID serta resource context dapat membantu menghubungkan log dan trace; rahasia harus disaring sebelum telemetry dikirim. Jika W3C Trace Context dipilih, propagasikan `traceparent`/`tracestate` sesuai spesifikasi; pertahankan event/audit log persisten sebagai bukti terpisah dari telemetry. OpenTelemetry adalah framework/toolkit vendor-netral, bukan backend; backend maupun adopsinya belum dipilih ([ringkasan OpenTelemetry](https://opentelemetry.io/docs/what-is-opentelemetry/), [logs dan korelasi trace/span/resource](https://opentelemetry.io/docs/specs/otel/logs/), [W3C Trace Context](https://www.w3.org/TR/trace-context/), [propagasi context OpenTelemetry](https://opentelemetry.io/docs/specs/otel/overview/)). Semantik GenAI yang berstatus development tetap opsional dan berversi jika kelak dipertimbangkan.
+   356→
+   357→### Bentuk implementasi awal yang diusulkan
+   358→
+   359→**[Materi draft — P22]** Draft mengusulkan modular monolith berbasis Rust untuk core, sementara proses runtime agent berjalan terpisah. Kandidat fondasi lain: SQLite untuk state awal; Git/filesystem untuk repository, workspace, dan artefak; adapter process/API; CLI sebagai antarmuka awal; event log dan audit log; konfigurasi tervalidasi untuk role, capability, organisasi, dan workflow.
+   360→
+   361→**[OPEN]** Belum ditetapkan: framework async, crate MCP, library database final, platform/framework UI, model deployment, detail cloud, provider/API/path/version dan capability yang didukung, secret storage, endpoint/egress policy, otoritas ACL per sumber, backend RAG (lokal/remote), lexical/vector/embedding, parser/chunking, batas ukuran/biaya, retensi/purge SLA, serta mekanisme sinkronisasi knowledge. Permintaan provider, RAG, dan UI masuk cakupan rancangan; rincian tersebut tidak diputuskan di sini.
+   362→
+   363→### Workspace konseptual
+   364→
+   365→**[Materi draft — P22]** Berikut sketsa batas tanggung jawab, bukan struktur direktori yang sudah ada atau instruksi membuat semua crate sekaligus:
+   366→
+   367→```text
+   368→platform/
+   369→├── Cargo.toml
+   370→├── apps/
+   371→│   └── control-center-cli/
+   372→├── crates/
+   373→│   ├── domain-model/
+   374→│   ├── application-core/
+   375→│   ├── task-runtime/
+   376→│   ├── orchestration/
+   377→│   ├── runtime-federation/
+   378→│   ├── capability-registry/
+   379→│   ├── organization-engine/
+   380→│   ├── policy-engine/
+   381→│   ├── tool-gateway/
+   382→│   ├── mcp-center/
+   383→│   ├── credential-integration/
+   384→│   ├── repository-fabric/
+   385→│   ├── knowledge-fabric/
+   386→│   ├── event-engine/
+   387→│   ├── model-gateway/
+   388→│   ├── evaluation-engine/
+   389→│   ├── observability/
+   390→│   └── storage/
+   391→├── packs/
+   392→│   ├── engineering/  ├── labs/  ├── quant/
+   393→│   ├── business/     ├── media-content/
+   394→│   ├── personal-operations/  ├── knowledge/
+   395→│   ├── security/     └── community/
+   396→├── policies/  ├── schemas/  ├── migrations/
+   397→└── tests/
+   398→    ├── integration/  ├── recovery/
+   399→    ├── permissions/  └── evaluation/
+   400→```
+   401→
+   402→**[Usulan]** Saat implementasi, gabungkan modul yang belum membutuhkan batas crate tersendiri. Hindari struktur besar sebelum ada satu jalur fungsional.
+   403→
+   404→---
+   405→
+   406→## 9. Model data dan lifecycle
+   407→
+   408→### Entitas inti
+   409→
+   410→**[Materi draft — P22]** Entitas bersama yang disarankan:
+   411→
+   412→| Entitas | Fungsi rancangan |
+   413→|---|---|
+   414→| `Institution` | Perusahaan, Labs, komunitas, atau organisasi |
+   415→| `Division` | Unit kerja dalam institusi |
+   416→| `RoleDefinition` | Tanggung jawab, kompetensi, batas izin, dan kriteria sukses |
+   417→| `AgentInstance` | Executor yang sedang berjalan/dipanggil |
+   418→| `RuntimeAdapter` | Integrasi ke runtime eksternal |
+   419→| `Capability` | Kemampuan yang dapat digunakan atau dikomposisikan |
+   420→| `WorkflowDefinition` | Aturan proses yang dapat dijalankan |
+   421→| `Task` | Pekerjaan dengan state dan hasil |
+   422→| `TaskDependency` | Dependensi/urutan antarpekerjaan |
+   423→| `Project` | Tujuan dan konteks pekerjaan berkelanjutan |
+   424→| `Resource` | Repository, file, dataset, akun, workspace, atau layanan |
+   425→| `ToolDefinition` | Tool, skema, dan policy yang berlaku |
+   426→| `CredentialReference` | Rujukan aman ke credential, bukan nilai rahasia dalam teks |
+   427→| `KnowledgeRecord` | Catatan, sumber, ringkasan, dan metadata pengetahuan |
+   428→| `ProviderProfile` | Profil protokol/endpoint/model, referensi credential, dan capability yang diuji; skema final OPEN |
+   429→| `KnowledgeSource` / `SourceGrant` | Identitas sumber, scope proyek/resource, rujukan otoritas ACL, dan status izin/sinkronisasi |
+
+[showing lines 30-429 of 1083; use offset=430 with limit to continue reading]

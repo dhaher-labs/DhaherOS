@@ -14,16 +14,18 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "BLACKHORNET NEXUS — Unified Autonomous Command Center",
+  title: "DHAHER-OS CONTROL PLANE — Blackhornet Nexus Runtime",
   description:
-    "31 open-source agent frameworks fused into one browser-native multi-agent system. Adversarial council, live recon, evolution ledger. Zero backend — Vercel-ready.",
+    "DhaherOS control plane (Personal / Project / Institution OS) di atas runtime multi-agent Blackhornet Nexus. Role registry 595 roles / 27 divisi, mission pipeline dengan bukti, dan roadmap DhaherOS v1.5.",
   keywords: [
+    "DhaherOS",
+    "control plane",
+    "role registry",
     "multi-agent",
     "AI council",
-    "BlackHornet",
+    "BlackHornet Nexus",
     "autonomous agents",
     "Next.js",
-    "serverless",
   ],
   authors: [{ name: "Dhaher Labs" }],
   icons: {

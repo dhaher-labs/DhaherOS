@@ -53,14 +53,14 @@ export function Header({ onOpenFusion, onOpenUplink }: HeaderProps) {
     <header className="sticky top-0 z-40 border-b border-zinc-800/80 bg-zinc-950/85 backdrop-blur-md">
       <div className="mx-auto flex w-full max-w-[1680px] items-center gap-3 px-3 py-2.5 sm:px-6">
         <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-amber-400/30 bg-amber-400/10">
-          <Image src="/hornet.png" alt="BlackHornet Nexus emblem" width={30} height={30} className="rounded" priority />
+          <Image src="/hornet.png" alt="DhaherOS control plane emblem" width={30} height={30} className="rounded" priority />
         </div>
         <div className="min-w-0">
           <h1 className="truncate text-sm font-bold tracking-[0.22em] text-amber-400 sm:text-base">
-            BLACKHORNET NEXUS
+            DHAHER-OS CONTROL PLANE
           </h1>
           <p className="hidden truncate text-[10px] font-medium tracking-[0.18em] text-zinc-500 sm:block">
-            UNIFIED AUTONOMOUS COMMAND CENTER · 34 REPOS · ONE SYSTEM
+            BLACKHORNET NEXUS RUNTIME · PERSONAL / PROJECT / INSTITUTION OS
           </p>
         </div>
 
@@ -76,7 +76,7 @@ export function Header({ onOpenFusion, onOpenUplink }: HeaderProps) {
             </span>
             <span className="text-zinc-600">│</span>
             <span className="text-zinc-400">
-              AGENTS <span className="text-zinc-200">{AGENTS.length}</span>
+              SEATS <span className="text-zinc-200">{AGENTS.length}</span>
             </span>
             <span className="text-zinc-600">│</span>
             <span className="text-zinc-400">
@@ -102,6 +102,9 @@ export function Header({ onOpenFusion, onOpenUplink }: HeaderProps) {
           >
             <Network className="mr-1 h-3.5 w-3.5" /> FUSION MAP
           </Button>
+          <span className="hidden rounded border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 font-mono text-[9px] tracking-widest text-amber-300/90 lg:inline">
+            PIVOT v2
+          </span>
           <Button
             size="sm"
             onClick={onOpenUplink}

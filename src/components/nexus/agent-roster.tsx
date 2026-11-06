@@ -14,8 +14,8 @@ export function AgentRoster() {
   return (
     <section aria-label="Agent roster" className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
       <h2 className="mb-3 flex items-center gap-2 font-mono text-xs font-bold tracking-[0.2em] text-zinc-300">
-        <Users className="h-4 w-4 text-amber-400" /> AGENT ROSTER
-        <span className="ml-auto text-[10px] tracking-widest text-zinc-600">DARWINIAN LEDGER</span>
+        <Users className="h-4 w-4 text-amber-400" /> RUNTIME SEATS
+        <span className="ml-auto text-[10px] tracking-widest text-zinc-600">EXECUTION LAYER</span>
       </h2>
 
       <ul className="space-y-2">
@@ -70,8 +70,8 @@ export function AgentRoster() {
       </ul>
 
       <p className="mt-3 text-[10px] leading-relaxed text-zinc-600">
-        Weights drift ±0.02–0.06 per mission based on council consensus & after-action grade (ATLAS-GIC protocol). Range
-        0.50–2.50.
+        11 seat eksekusi DhaherOS — 595 role registry dipetakan ke seat ini (lihat ROLE REGISTRY). Weights drift ±0.02–0.06
+        per mission (ATLAS-GIC). Range 0.50–2.50.
       </p>
     </section>
   )

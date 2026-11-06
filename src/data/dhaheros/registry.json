@@ -1,0 +1,414 @@
+{
+  "generated": "2026-11-06T13:37:32.680Z",
+  "source": "upload/ROLES.txt (owner-curated catalog) → annotated per DhaherOS_Plan.md v1.5",
+  "counts": {
+    "roles": 595,
+    "divisions": 27,
+    "domains": 9,
+    "seats": 11
+  },
+  "divisions": [
+    {
+      "no": 1,
+      "name": "Executive / Governance",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Identity & Governance",
+      "scale": "institution",
+      "seat": "commander",
+      "count": 34
+    },
+    {
+      "no": 2,
+      "name": "Investment",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Domain Operations",
+      "scale": "institution",
+      "seat": "analyst",
+      "count": 35
+    },
+    {
+      "no": 3,
+      "name": "Strategy Desks",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Domain Operations",
+      "scale": "institution",
+      "seat": "strategist",
+      "count": 32
+    },
+    {
+      "no": 4,
+      "name": "Quant",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Domain Operations",
+      "scale": "institution",
+      "seat": "architect",
+      "count": 51
+    },
+    {
+      "no": 5,
+      "name": "AI / Machine Learning",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Intelligence & Planning",
+      "scale": "project",
+      "seat": "architect",
+      "count": 30
+    },
+    {
+      "no": 6,
+      "name": "Research Lab",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Intelligence & Planning",
+      "scale": "project",
+      "seat": "scout",
+      "count": 35
+    },
+    {
+      "no": 7,
+      "name": "Data",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Knowledge & Memory",
+      "scale": "project",
+      "seat": "analyst",
+      "count": 30
+    },
+    {
+      "no": 8,
+      "name": "Market Data",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Knowledge & Memory",
+      "scale": "project",
+      "seat": "scout",
+      "count": 16
+    },
+    {
+      "no": 9,
+      "name": "Trading & Execution",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Tools & Access",
+      "scale": "institution",
+      "seat": "architect",
+      "count": 17
+    },
+    {
+      "no": 10,
+      "name": "Portfolio Construction",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Domain Operations",
+      "scale": "institution",
+      "seat": "analyst",
+      "count": 11
+    },
+    {
+      "no": 11,
+      "name": "Risk Management",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Evaluation & Evolution",
+      "scale": "institution",
+      "seat": "skeptic",
+      "count": 34
+    },
+    {
+      "no": 12,
+      "name": "Technology",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Orchestration & Work Management",
+      "scale": "project",
+      "seat": "architect",
+      "count": 23
+    },
+    {
+      "no": 13,
+      "name": "Infrastructure / Cloud / Data Center",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Rust Core Infrastructure",
+      "scale": "project",
+      "seat": "architect",
+      "count": 28
+    },
+    {
+      "no": 14,
+      "name": "Cybersecurity",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Rust Core Infrastructure",
+      "scale": "project",
+      "seat": "skeptic",
+      "count": 24
+    },
+    {
+      "no": 15,
+      "name": "Model / Strategy Validation",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Evaluation & Evolution",
+      "scale": "institution",
+      "seat": "evolver",
+      "count": 18
+    },
+    {
+      "no": 16,
+      "name": "Financial Engineering",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Domain Operations",
+      "scale": "institution",
+      "seat": "architect",
+      "count": 12
+    },
+    {
+      "no": 17,
+      "name": "Operations",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Orchestration & Work Management",
+      "scale": "institution",
+      "seat": "synthesizer",
+      "count": 19
+    },
+    {
+      "no": 18,
+      "name": "Treasury",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Domain Operations",
+      "scale": "institution",
+      "seat": "cfo",
+      "count": 11
+    },
+    {
+      "no": 19,
+      "name": "Accounting / Finance",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Domain Operations",
+      "scale": "institution",
+      "seat": "cfo",
+      "count": 15
+    },
+    {
+      "no": 20,
+      "name": "Legal",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Identity & Governance",
+      "scale": "institution",
+      "seat": "moderator",
+      "count": 15
+    },
+    {
+      "no": 21,
+      "name": "Compliance",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Identity & Governance",
+      "scale": "institution",
+      "seat": "moderator",
+      "count": 15
+    },
+    {
+      "no": 22,
+      "name": "Internal Audit / Control",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Evaluation & Evolution",
+      "scale": "institution",
+      "seat": "evolver",
+      "count": 11
+    },
+    {
+      "no": 23,
+      "name": "Human Resources",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Human Control & Experience",
+      "scale": "institution",
+      "seat": "moderator",
+      "count": 14
+    },
+    {
+      "no": 24,
+      "name": "Investor Relations / Capital Raising",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Human Control & Experience",
+      "scale": "institution",
+      "seat": "synthesizer",
+      "count": 16
+    },
+    {
+      "no": 25,
+      "name": "Marketing / Communication",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Human Control & Experience",
+      "scale": "institution",
+      "seat": "synthesizer",
+      "count": 13
+    },
+    {
+      "no": 26,
+      "name": "Knowledge / Intelligence",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Knowledge & Memory",
+      "scale": "personal",
+      "seat": "scout",
+      "count": 17
+    },
+    {
+      "no": 27,
+      "name": "Experimental / Future Lab",
+      "blurb": "Nah, ini tempat Hermes bisa benar-benar berbeda.",
+      "domain": "Intelligence & Planning",
+      "scale": "personal",
+      "seat": "strategist",
+      "count": 19
+    }
+  ],
+  "domains": [
+    {
+      "name": "Domain Operations",
+      "count": 167
+    },
+    {
+      "name": "Intelligence & Planning",
+      "count": 84
+    },
+    {
+      "name": "Identity & Governance",
+      "count": 64
+    },
+    {
+      "name": "Knowledge & Memory",
+      "count": 63
+    },
+    {
+      "name": "Evaluation & Evolution",
+      "count": 63
+    },
+    {
+      "name": "Rust Core Infrastructure",
+      "count": 52
+    },
+    {
+      "name": "Human Control & Experience",
+      "count": 43
+    },
+    {
+      "name": "Orchestration & Work Management",
+      "count": 42
+    },
+    {
+      "name": "Tools & Access",
+      "count": 17
+    }
+  ],
+  "tiers": [
+    {
+      "tier": "executive",
+      "count": 71,
+      "permission": "Keputusan strategis di gerbang approval human-owner; tidak mengeksekusi efek eksternal sendiri."
+    },
+    {
+      "tier": "lead",
+      "count": 53,
+      "permission": "Eksekusi dalam policy divisinya; perubahan remote/berbayar wajib approval terikat payload."
+    },
+    {
+      "tier": "senior",
+      "count": 5,
+      "permission": "Eksekusi lokal terbatas pada workspace yang diotorisasi; output wajib lewat evaluasi."
+    },
+    {
+      "tier": "officer",
+      "count": 441,
+      "permission": "Mode usulan: produksi draft/analisis saja; tanpa efek eksternal tanpa persetujuan."
+    },
+    {
+      "tier": "agent",
+      "count": 25,
+      "permission": "Read + compute only di sandbox; kill-switch dan stop-cap dapat membatalkan kapan pun."
+    }
+  ],
+  "roadmap": [
+    {
+      "id": "P0",
+      "name": "Spesifikasi & Audit Aset",
+      "focus": "Audit repo, runtime, kebutuhan koneksi/data; prototype satu pekerjaan nyata sebelum MVP dikunci.",
+      "gate": "Bukti prototype ditinjau; kriteria continue/revise/stop disepakati.",
+      "status": "active",
+      "artifact": "DhaherOS_Plan.md v1.5 tersedia; Role Registry v1 dibangun (595 roles terstruktur)."
+    },
+    {
+      "id": "P1",
+      "name": "Control Plane",
+      "focus": "Model task, state machine, persistence, event/audit log, cancellation, timeout, retry, recovery.",
+      "gate": "Tes sukses/crash-restart/timeout/retry/denial lulus.",
+      "status": "queued"
+    },
+    {
+      "id": "P2",
+      "name": "Satu Executor Nyata",
+      "focus": "Satu executor terpilih → workspace uji; artefak, diff, laporan tertelusur.",
+      "gate": "Bukti build/test/diff/evaluator mendukung tiap klaim.",
+      "status": "queued"
+    },
+    {
+      "id": "P3",
+      "name": "Runtime Kedua",
+      "focus": "Integrasi runtime kedua; lifecycle, error, resume, pemilihan by-capability.",
+      "gate": "Kegagalan ditangani konsisten; adapter hanya iklankan fitur teruji.",
+      "status": "queued"
+    },
+    {
+      "id": "P4",
+      "name": "Knowledge & RAG Fabric",
+      "focus": "Sumber pilihan pemilik: ingest/index, provenance, ACL, sitasi, revoke/delete.",
+      "gate": "ACL otoritatif saat retrieval + pra-model; purge lifecycle lulus.",
+      "status": "queued"
+    },
+    {
+      "id": "P5",
+      "name": "Organization & Capability Engine",
+      "focus": "Organisasi/divisi/role/capability registry, komposisi tim, workflow, policy binding.",
+      "gate": "Konfigurasi tervalidasi tanpa runtime baru per role.",
+      "status": "queued",
+      "artifact": "Early artifact: Role Registry v1 (roles.json + /api/registry/roles) — config-driven."
+    },
+    {
+      "id": "P6",
+      "name": "Tools, Provider & Credential",
+      "focus": "Execution gateway, provider registry (OpenAI-compat + Anthropic native), approval outbound.",
+      "gate": "Credential terikat host; disclosure konteks remote & stop diuji.",
+      "status": "queued"
+    },
+    {
+      "id": "P7",
+      "name": "UI & Workflow Domain",
+      "focus": "Provider profile, RAG source manager, memory lifecycle, chat citations/context disclosure.",
+      "gate": "State denied/stale/no-result/error jujur; navigasi keyboard teruji.",
+      "status": "queued"
+    },
+    {
+      "id": "P8",
+      "name": "Operasi Otonom",
+      "focus": "Trigger, jadwal, goal tracking, inisiatif, evaluasi, capability terkontrol.",
+      "gate": "Alasan tindakan + budget/izin/stop/recovery terbukti vs baseline.",
+      "status": "queued"
+    }
+  ],
+  "direction": {
+    "statement": "PIVOT (instruksi pemilik 2026-11-06): Blackhornet bergeser dari \"hedge fund sim\" menjadi DhaherOS — control plane AI tiga skala (Personal/Project/Institution). 595 roles bukan persona statis: registry terstruktur (domain, tier, capability, permission, kriteria sukses) yang dipetakan ke 11 runtime seat eksekusi. Prinsip Plan §15: bangun capability engine dulu, bukan persona sprawl.",
+    "scales": [
+      {
+        "id": "personal",
+        "name": "Personal OS",
+        "desc": "Tujuan, tugas, jadwal, riset pribadi, catatan, keputusan, pengingat."
+      },
+      {
+        "id": "project",
+        "name": "Project OS",
+        "desc": "Repository, aplikasi, eksperimen, dokumentasi, pengujian, deployment."
+      },
+      {
+        "id": "institution",
+        "name": "Institution OS",
+        "desc": "Labs, perusahaan, quant desk, operasi media, komunitas — divisi & kebijakan sendiri."
+      }
+    ],
+    "openDecisions": [
+      "DL-09: produk internal atau komersial — pengguna pertama & model pendapatan",
+      "DL-10: provider/model & anggaran per task/hari/bulan",
+      "DL-13: matriks approval & stop-cap per tingkat risiko aksi",
+      "DL-12: retensi/penghapusan task, log, knowledge, artefak, cache",
+      "DL-01: nama produk final (DhaherOS = nama proyek, branding terbuka)"
+    ]
+  }
+}

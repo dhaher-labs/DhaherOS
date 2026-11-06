@@ -3,11 +3,13 @@
 import { useEffect, useState } from 'react'
 import { useSyncExternalStore } from 'react'
 import { Header } from '@/components/nexus/header'
+import { DirectionPanel } from '@/components/nexus/direction-panel'
 import { MissionControl } from '@/components/nexus/mission-control'
 import { PhaseStepper } from '@/components/nexus/phase-stepper'
 import { LiveFeed } from '@/components/nexus/live-feed'
 import { ArtifactPanel } from '@/components/nexus/artifact-panel'
 import { AgentRoster } from '@/components/nexus/agent-roster'
+import { RoleRegistryPanel } from '@/components/nexus/role-registry-panel'
 import { ChannelsPanel } from '@/components/nexus/channels-panel'
 import { SentinelPanel } from '@/components/nexus/sentinel-panel'
 import { VaultPanel } from '@/components/nexus/vault-panel'
@@ -53,8 +55,9 @@ export default function Home() {
           <SentinelPanel />
         </div>
 
-        {/* center column — mission pipeline */}
+        {/* center column — direction + mission pipeline */}
         <div className="order-1 flex min-w-0 flex-col gap-4 lg:order-2">
+          <DirectionPanel />
           <MissionControl />
           <PhaseStepper />
           <LiveFeed />
@@ -62,8 +65,9 @@ export default function Home() {
           <ArtifactPanel />
         </div>
 
-        {/* right column — vault + memory */}
+        {/* right column — role registry + vault + memory */}
         <div className="order-3 flex flex-col gap-4">
+          <RoleRegistryPanel />
           <VaultPanel />
           <MemoryPanel />
         </div>

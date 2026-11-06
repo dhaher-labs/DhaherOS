@@ -1,0 +1,232 @@
+     1→**[Materi draft — P22]** Metrik awal yang layak dicatat:
+     2→
+     3→- penyelesaian yang terverifikasi dan tingkat kegagalan;
+     4→- jumlah intervensi manusia;
+     5→- waktu penyelesaian;
+     6→- kualitas output menurut evaluator domain;
+     7→- biaya per hasil/workflow;
+     8→- jumlah regresi setelah perubahan;
+     9→- penggunaan resource, retry, dan pembatalan.
+    10→
+    11→**[Usulan]** Ukur baseline sebelum menetapkan target numerik. Biaya-per-workflow dapat menjadi metrik; batas biaya dan stop cap harus disetujui sebelum penggunaan model/layanan berbayar.
+    12→
+    13→**[OPEN]** Provider/model, kuota, tarif, biaya operasional, target kualitas, anggaran per task/hari/bulan, dan sumber pendanaan belum dipilih. Tidak ada angka target yang diasumsikan dalam dokumen ini.
+    14→
+    15→**[Usulan CFO — protokol evaluasi]** Version-kan eval case/fixture; pisahkan pemeriksaan deterministik dari penilaian subjektif; bandingkan hasil per kasus terhadap baseline. Jika LLM-as-judge dipilih, kalibrasikan pada sampel yang ditinjau manusia dan uji bias posisi. Benchmark eksternal tidak dianggap bukti MVP tanpa kesesuaian tugas/bahasa; hasil benchmark Python bukan bukti representatif untuk MVP Rust. Referensi yang diberikan untuk desain ini: [Inspect AI tutorial](https://inspect.aisi.org.uk/tutorial.html), [OpenAI evaluation best practices](https://developers.openai.com/api/docs/guides/evaluation-best-practices), dan [IJCNLP-AACL 2025 paper on position bias](https://aclanthology.org/2025.ijcnlp-long.18/). Framework, grader, benchmark, dan threshold tetap OPEN.
+    16→
+    17→---
+    18→
+    19→## 15. Risk register
+    20→
+    21→| Risiko | Tanda awal | Mitigasi yang diusulkan |
+    22→|---|---|---|
+    23→| Cakupan terlalu luas | Banyak domain/diagram, belum ada satu workflow berjalan | Pertahankan visi; implementasikan satu gate dan satu hasil pada satu waktu |
+    24→| Runtime terlalu banyak | Integrasi bertambah tanpa manfaat terukur | Tetapkan kontrak dan ukur nilai setiap runtime sebelum dipertahankan |
+    25→| Agent/persona sprawl | Banyak role tanpa tanggung jawab, permission, atau evaluasi | Bangun mesin capability/workflow terlebih dahulu, bukan daftar persona statis |
+    26→| Memory/data sprawl | Duplikasi antara notes, DB, runtime memory, dan project state | Tetapkan pemilik dan fungsi tiap kategori data; putuskan retensi |
+    27→| Otonomi tanpa kendali | Task berjalan di luar prioritas/izin/budget | Approval, least privilege, stop conditions, kill switch, audit |
+    28→| Keberhasilan palsu | Output agen dianggap benar tanpa tes/diff/evaluator | Kriteria selesai dan bukti evaluasi wajib; tes harus bisa gagal |
+    29→| Credential/data terekspos | Secret tersebar ke prompt/log/cache/output | Referensi secret, minimisasi akses, tes kebocoran, pencabutan |
+    30→| Efek samping berulang | Retry/restart menggandakan perubahan | Idempotensi/deduplication atau approval/manual recovery |
+    31→| Ketergantungan provider/lisensi | Pilihan dibuat sebelum terms dan biaya diperiksa | Audit lisensi dan terms; benchmark dengan batas biaya terbuka |
+    32→| Tidak cocok dengan kapasitas pemilik | Proyek mengganggu kuliah/kerja/prioritas finansial | Tetapkan MVP dan jadwal realistis setelah kapasitas diklarifikasi |
+    33→| Terus merancang tanpa implementasi | Dokumen bertambah tanpa kode/alur teruji | Gate fase harus menghasilkan program atau workflow yang dapat dijalankan |
+    34→
+    35→---
+    36→
+    37→## 16. Decision log dan pertanyaan terbuka
+    38→
+    39→### Catatan keputusan/status
+    40→
+    41→| ID | Topik | Status | Catatan |
+    42→|---|---|---|---|
+    43→| DL-01 | Nama proyek pada dokumen | Dipakai untuk konteks ini | DhaherOS digunakan sebagai nama proyek sesuai arahan saat ini; nama produk/branding final tetap OPEN. |
+    44→| DL-02 | Menata ulang DhaherOS dan integrasi AI/data | Pernyataan langsung pemilik — P20 | Arah langsung; cakupan sumber data, hak akses, dan urutan belum ditentukan. |
+    45→| DL-03 | Produk sebagai control plane untuk personal/project/institution | Arah dalam materi draft — P22 | Belum dianggap keputusan langsung final; konfirmasi bentuk produk diperlukan. |
+    46→| DL-04 | Rust-first dan pembangunan baru | Usulan/arah dalam materi draft — P22 | Perlu pemeriksaan aset dan keputusan reuse/rebuild. |
+    47→| DL-05 | OpenCode, Hermes, Obsidian | Kandidat yang dicatat P22 | Belum diperiksa kepemilikan, state, kemampuan, koneksi, atau kompatibilitasnya. |
+    48→| DL-06 | SQLite, modular monolith, CLI, Git/filesystem | Pilihan teknis kandidat P22 | Belum diputuskan sebagai implementasi final. |
+    49→| DL-07 | Dua belas domain arsitektur | Peta konseptual P22 | Bukan kewajiban membuat 12 service. |
+    50→| DL-08 | MVP satu workflow nyata dan verifiable | Target/usulan berdasarkan P22 | Runtime, data, kriteria task, dan lingkungan uji masih OPEN. |
+    51→| DL-09 | Produk untuk internal atau komersial | OPEN | Pengguna pertama, masalah yang dibayar, harga, revenue model, biaya, dan margin belum ditentukan. |
+    52→| DL-10 | Provider/model dan anggaran | OPEN | Provider, kuota, tarif, batas per task/hari/bulan belum dipilih. |
+    53→| DL-11 | Lisensi dan terms | OPEN | Model, runtime, dataset, dependency, dan sumber data harus diperiksa sebelum digunakan/distribusikan. |
+    54→| DL-12 | Retensi, penghapusan, pencabutan | OPEN | Durasi dan perilaku untuk task, logs, knowledge, artifacts, cache/index, turunan, konektor, dan backup belum ditentukan. |
+    55→| DL-13 | Otonomi dan tindakan yang perlu approval | OPEN | Matriks risiko, approval, stop cap, dan pemilik keputusan perlu ditetapkan. |
+    56→| DL-14 | Target waktu dan hubungan dengan sasaran pribadi | OPEN | Prioritas kuliah, pekerjaan, proyek, tabungan, belajar, dan S2 belum dijadwalkan. |
+    57→| DL-15 | Intake dan penggunaan sumber personal | OPEN | Persetujuan eksplisit, tujuan, kolom minimum, akses per proyek, provenance, redaksi, retensi, dan penghapusan data turunan belum ditetapkan/diterapkan. |
+    58→| DL-16 | Prioritas pribadi menurut sumber tambahan | OPEN | Workbook, kompilasi, dan mockup berbeda dalam urutan prioritas; perlu rekonsiliasi langsung, tanpa memakai nominal mentah. |
+    59→| DL-17 | Status pendidikan saat ini | OPEN | Deskripsi pada P16, S3, dan CV tidak cukup konsisten untuk menetapkan program atau status terkini. |
+    60→| DL-18 | Aset/proyek yang ditampilkan pada bahan profil/CV | Belum diverifikasi | Hanya klaim atau contoh sumber; hubungan ke DhaherOS, keberadaan, kepemilikan, kondisi, dan kelayakan reuse perlu audit terpisah. Nama legacy tidak diadopsi sebagai nama proyek DhaherOS. |
+    61→| DL-19 | Laporan pribadi berkala | Kandidat, bukan keputusan | Hanya opsi workflow Personal OS dari sumber yang dipilih pemilik; bukan MVP, monitoring otomatis, atau izin akses. |
+    62→| DL-20 | A2A / delegasi agent-ke-agent jarak jauh | OPEN | Evaluasi hanya jika ada kebutuhan independen; bukan MVP atau protokol yang dipilih. MCP tetap opsi berbeda untuk tools/resources. |
+    63→| DL-21 | Instrumentasi observability dan backend | OPEN | Korelasi trace/span/resource dapat diuji; OpenTelemetry hanya rujukan vendor-netral, bukan backend yang dipilih. Secret scrubbing wajib diuji bila telemetry dibuat. |
+    64→| DL-22 | Versi MCP/OAuth | OPEN/bersyarat | Belum diputuskan memakai MCP atau OAuth. Jika dipilih, versi protokol/transport serta batas consent dan token wajib dipatok dan diuji sesuai sumbernya. |
+    65→| DL-23 | Operasi pascadeployment | OPEN | Monitoring, umpan balik/override operator, perubahan terkendali, serta disable/decommission harus ditetapkan sebelum unattended operation; tanpa ambang yang dikarang. |
+    66→| DL-24 | Validasi problem sebelum MVP | Usulan CFO | Prototype untuk pekerjaan/workaround nyata dan kriteria continue/revise/stop sebelum MVP dikunci; belum dipilih, ambang OPEN. |
+    67→| DL-25 | Applicability hukum Indonesia | OPEN | Operator, deployment/use, akses publik, tujuan/jenis data, status terkini hukum, dan peran yang relevan belum ditelaah; tidak ada kewajiban yang disimpulkan. |
+    68→| DL-26 | Accessibility target | OPEN/bersyarat | Pertimbangkan WCAG 2.2 AA hanya bila UI dipilih; bukan target/claim yang disetujui saat ini. |
+    69→| DL-27 | Release/supply-chain gate | OPEN/bersyarat | Usulan inventaris dependency, SBOM, advisory check, provenance dan owner remediation; format/vendor/tenggat belum dipilih. |
+    70→| DL-28 | Event/retry/efek eksternal | OPEN | ID task/attempt/event, atomicity, dan rekonsiliasi uncertain side effects perlu dirancang; tidak ada klaim exactly-once. |
+    71→| DL-29 | Backup/restore dan shutdown | OPEN | Backend, metode/retensi backup, RPO/RTO, grace period, serta perilaku child termination belum dipilih/diuji. |
+    72→| DL-30 | Evaluasi dan residual-risk review | OPEN | Fixture/baseline, grader, pemilik risk acceptance, pemicu review, operator guide, dan human validation belum dipilih. |
+    73→| DL-31 | Antarmuka provider OpenAI-compatible dan Anthropic | Permintaan langsung P23 untuk cakupan rancangan; rincian OPEN | Usulan memisahkan endpoint custom OpenAI-compatible dari Anthropic native Messages (`POST /v1/messages`); tidak menyamakan compatibility layer Anthropic dengan native API. Provider/model list, API path/version selain kebutuhan native, field/tool support, auth/secret store, capability probe, retry/stream/cost, endpoint policy, dan budget belum dipilih. |
+    74→| DL-32 | RAG dokumen/data/memory | Permintaan langsung P23; implementasi dan pilihan teknis OPEN | “Semua” hanya sumber yang dipilih/diotorisasi pemilik per scope; ACL authority, lokasi/index, vector-vs-lexical, embeddings, parser/chunking, batas, retention/purge SLA dan backup masih OPEN. Authoritative ACL checks, provenance, citations, untrusted content, revoke-deny-immediately adalah usulan desain/tes; bukan implementasi. |
+    75→| DL-33 | Pembaruan design UI | Permintaan langsung P23 untuk design; keputusan implementasi OPEN | Usulan layar provider profile, RAG Source Manager, memory lifecycle, chat citations/context disclosure dan permission/error states. Framework/platform, visual language/tokens, responsive strategy, aksesibilitas target dan navigasi final tetap OPEN. |
+    76→| DL-34 | URL/origin, TLS dan egress provider | OPEN | Validasi origin/TLS dan bind credential ke host adalah usulan keselamatan; host allowlist, proxy, egress/network policy, redirect rules dan secret storage belum dipilih. |
+    77→| DL-35 | Approval data yang dikirim ke provider remote | OPEN | Usulan memerlukan preview provider dan konteks/sumber serta approval sebelum transfer; granularity, durasi dan kapan approval dapat digunakan ulang belum ditetapkan. Tidak ada otorisasi transfer pada pembaruan dokumen. |
+    78→| DL-36 | Pola fitur tambahan dari review eksternal | Usulan dari pola eksternal yang ditinjau—belum dipilih | Task-profile/cooldown/backoff/cache, bridge JSON Lines, layered memory, tool sandbox/rate-limit/circuit-breaker, watchdog/degraded state, dan satu dashboard/API surface adalah kandidat saja; tidak ada yang menjadi keputusan atau implementasi. Evaluasi satu per satu terhadap izin, security, biaya, kebutuhan, dan tes. |
+    79→
+    80→### Pertanyaan yang harus dijawab sebelum implementasi luas
+    81→
+    82→1. Repository mana yang benar-benar merupakan aset DhaherOS, apa keadaan dan lisensinya, dan apakah ada bagian yang layak dipakai ulang?
+    83→2. Apa satu pekerjaan MVP dengan manfaat langsung yang dapat diuji pada workspace aman?
+    84→3. Runtime mana yang diuji pertama, bagaimana cara memanggilnya, dan capability apa yang harus dibuktikan?
+    85→4. Sumber data mana yang dimaksud terlebih dahulu; data apa yang boleh dibaca/ditulis; bagaimana akses dicabut?
+    86→5. Apa peran Obsidian dibanding database operasional, memori runtime, state proyek, dan artifact store?
+    87→6. Apakah Rust, SQLite, modular monolith, Git/filesystem, dan CLI tetap sesuai setelah audit kebutuhan?
+    88→7. Tindakan apa yang wajib mendapat persetujuan manusia, termasuk perubahan remote, publikasi, komunikasi keluar, dan tindakan finansial?
+    89→8. Siapa pengguna/pelanggan pertama; produk internal atau komersial; apa nilai utama, harga, model pendapatan, margin, dan biaya operasi?
+    90→9. Model/provider apa yang dipakai, berapa kuota/tarif, dan apa batas biaya yang disetujui?
+    91→10. Apa kebijakan lisensi/terms untuk model, runtime, dependency, dataset, dan sumber data?
+    92→11. Bagaimana retensi dan penghapusan berlaku pada logs, knowledge, artefak, cache/index, data turunan, serta backup?
+    93→12. Target jadwal apa yang realistis sejalan dengan kuliah, pekerjaan, proyek, belajar, dan aspirasi S2/karier?
+    94→13. Nama produk/branding final apa, jika berbeda dari nama proyek DhaherOS?
+    95→14. Prioritas saat ini yang perlu didahulukan apa di antara keselamatan/stabilisasi, arus kas, trading, usaha, pendidikan, dan AI? Konflik sumber perlu dijawab pemilik.
+    96→15. Apa status/program pendidikan dan ketersediaan waktu studi saat ini? Konfirmasi sebelum merancang workflow pendidikan.
+    97→16. Sumber personal mana yang secara spesifik boleh dipakai untuk workflow tertentu; field apa yang minimum, untuk tujuan berapa lama, dan bagaimana redaksi/penghapusan sampai ke log, indeks, cache, backup, dan salinan turunan?
+    98→17. Apakah laporan status/audit berkala benar-benar diinginkan; sumber apa yang dipilih dan siapa yang boleh melihat hasilnya?
+    99→18. Apakah ada kebutuhan delegasi task ke agen remote independen yang cukup untuk mengevaluasi A2A, terpisah dari akses tool/resource melalui MCP?
+   100→19. Versi/transport MCP mana yang akan dipakai, bila dipilih, dan apakah dukungan OAuth atau konfigurasi server lokal one-click memang diperlukan?
+   101→20. Sebelum unattended operation, siapa operator yang dapat memberi feedback/override dan siapa yang berwenang men-disable atau decommission; bagaimana kondisi berhentinya dibuktikan?
+   102→21. Pekerjaan/workaround nyata mana yang harus diprototipekan pada Stage 0, dan siapa yang menetapkan kriteria continue/revise/stop sebelum MVP dikunci?
+   103→22. Untuk menilai hukum yang mungkin berlaku, apa operator dan model deployment/use, apakah layanan publik, serta tujuan dan jenis data yang diproses; kapan recheck legal terbaru dilakukan sebelum launch?
+   104→23. Apakah UI akan dipilih; bila ya, apakah WCAG 2.2 AA menjadi target, dan bagaimana ringkasan approval diuji?
+   105→24. Jika rilis/distribusi dipilih, format SBOM, metode verifikasi provenance, pemilik remediation/exception, dan tenggat apa yang disetujui?
+   106→25. Backend/backup apa yang dipilih, bagaimana pemulihan terisolasi diuji, dan RPO/RTO apa yang benar-benar dibutuhkan?
+   107→26. Fixture/baseline/grader evaluasi apa yang representatif untuk runtime/bahasa terpilih, serta siapa yang menerima residual risk dan memulai review ulang?
+   108→27. Provider/protokol/model mana yang akan didukung lebih dulu; API path/version, field/tool schemas, auth/custom header, credential storage, retry/stream/error/cost limits dan capability probe apa yang disetujui?
+   109→28. Untuk tiap konektor RAG, sistem mana yang menjadi otoritas ACL; bagaimana ACL diuji saat retrieval dan tepat sebelum request model, dan bagaimana cakupan revoke/delete sampai cache, memory, derived data, logs, dan backup?
+   110→29. Storage/index RAG lokal atau remote mana yang dipilih; apakah pencarian lexical/vector/hybrid, embedding/model, parser/chunking, ukuran/budget, retensi dan purge SLA sesuai kebutuhan?
+   111→30. Apa unit dan masa berlaku approval untuk sumber/konteks yang akan dikirim ke endpoint provider remote; bagaimana tampilan preview serta perubahan payload membatalkan approval?
+   112→31. Platform/framework UI, visual language, navigasi/responsiveness, target accessibility, dan prioritas implementasi provider/RAG screens mana yang dipilih?
+   113→32. Apa kebijakan egress/allowlist, proxy, TLS/origin validation, dan perilaku redirect yang akan diberlakukan pada endpoint custom?
+   114→33. Apakah runtime benar-benar perlu process bridge; jika iya, format/versi, health/heartbeat, restart, timeout/cancellation, dan shutdown apa yang akan didukung?
+   115→34. Apakah provider/task cache, cooldown/backoff, atau latency reporting diperlukan; bagaimana isolasi ACL, invalidation, biaya, dan TTL dibuktikan?
+   116→35. Apakah layered memory, content-hash dedupe, confidence merge, importance ranking, atau TTL pruning memberi manfaat tanpa melanggar pilihan sumber, provenance, dan penghapusan?
+   117→36. Tool mana yang perlu path sandbox/rate limit/circuit breaker, dan bagaimana watchdog/degraded states mencegah fake success atau retry berbahaya?
+   118→
+   119→---
+   120→
+   121→## 17. Changelog
+   122→
+   123→### 1.5 — 5 November 2026
+   124→
+   125→- Menambahkan checklist berurutan untuk tahap 0–8 dengan item keluaran, bukti acceptance, gate review, dependensi, dan blocker.
+   126→- Memisahkan checklist dokumen/perencanaan dari checklist implementasi; checklist implementasi seluruhnya tetap `[ ]` dan berstatus Belum mulai karena tidak ada milestone yang dieksekusi atau bukti implementasi yang dilampirkan.
+   127→- Tidak menetapkan tanggal/owner/threshold baru atau mengubah keputusan OPEN; tidak membuat repository dan tidak mengubah remote.
+   128→
+   129→### 1.4 — 5 November 2026
+   130→
+   131→- Menambahkan provenance anonim untuk review dokumentasi eksternal: `README.md` dan `docs/ARCHITECTURE.md` pada commit `c32331548ea0d56da97b73afd150c992a4013760`; hanya deskripsi dokumentasi yang dibaca, tanpa code/runtime validation. Nama dan URL sengaja tidak dicantumkan sesuai batasan scope; pola tetap usulan.
+   132→
+   133→### 1.3 — 5 November 2026
+   134→
+   135→- Mencatat permintaan langsung untuk rancangan endpoint custom OpenAI-compatible, Anthropic-compatible, RAG atas dokumen/data/memory yang dipilih, serta design UI yang diperbarui; tidak menyatakan implementasi.
+   136→- Memisahkan endpoint custom OpenAI-compatible dari adapter Anthropic native Messages API dan mencatat batas kompatibilitas/capability yang perlu diuji.
+   137→- Menambahkan alur RAG terpilih dengan ACL otoritatif, provenance, sitasi, konten tak tepercaya, pemisahan authored/approved memory dari memory turunan, dan revoke-deny-immediately dengan purge status.
+   138→- Memperbarui konsep UI menjadi Provider Profiles, RAG Source Manager, Memory panel, dan Chat context/citations/disclosure, termasuk state permission-denied, stale, provider error, no-result, dan purge-pending.
+   139→- Menambahkan acceptance tests, pertanyaan terbuka, risiko origin/credential/data-transfer, serta sumber primer OpenAI, Anthropic, OWASP, Microsoft, W3C, dan NIST yang dibuka pada 2026-11-05.
+   140→- Mencatat pola fitur tambahan secara anonim sebagai usulan belum dipilih (provider/task profiles, runtime bridge, memory options, tool guard, health/degraded state, dan live status UI); tidak menyalin identitas atau lokasi sumber ke dokumen.
+   141→- Tidak memilih provider/model/vendor, endpoint allowlist, secret store, storage/index/embedding, chunking, retensi/SLA, otoritas ACL konektor, framework UI, atau aturan transfer yang belum diputuskan; tidak membuat akun/provider/mirror atau menyentuh repository.
+   142→
+   143→### 1.2 — 5 November 2026
+   144→
+   145→- Meninjau enam sumber tambahan dan memetakan tiap sumber dengan jenis bukti, bagian rencana terkait, batas privasi, dan status yang belum terverifikasi.
+   146→- Memisahkan catatan orang pertama, wishlist, contoh UI, kompilasi profil, klaim CV, dan spesifikasi generik resume; tidak mengubahnya menjadi keputusan DhaherOS.
+   147→- Menambahkan konflik prioritas dan status pendidikan sebagai OPEN, serta safeguards intake personal, akses minimum, provenance, redaksi, retensi, dan penghapusan.
+   148→- Menyaring nama proyek legacy dan identifier/nilai pribadi yang tidak diperlukan; tidak menambahkan klaim implementasi.
+   149→- Menambahkan rekomendasi threat-model dan acceptance tests berbasis sumber primer OWASP/NIST, dengan caveat sukarela/versi dan tanpa klaim compliance.
+   150→- Menambahkan observability correlation sebagai opsi, tes MCP yang sadar-versi, serta A2A sebagai pertanyaan terbuka saja.
+   151→- Menambahkan prototipe Stage 0 dan continue/revise/stop sebagai usulan CFO; memperjelas ID attempt/event, efek eksternal uncertain, restore backup, shutdown, budget concurrency, dan evaluasi per kasus.
+   152→- Menambahkan ruang lingkup telaah hukum Indonesia, aksesibilitas UI, release/supply-chain, dan governance operations sebagai usulan/conditional gates; tidak mengasumsikan kewajiban, pilihan, atau implementasi.
+   153→- Memperbarui prompt coding agent dengan pencatatan status sumber, batas riset, konteks legal, rekonsiliasi efek samping, konfirmasi penghentian, restore, aksesibilitas, dan supply-chain evidence.
+   154→
+   155→### 1.1 — 4 November 2026
+   156→
+   157→- Menata dokumen sebagai satu sumber terpadu dengan bagian README, blueprint/charter, PRD, design, architecture, goals, MVP, roadmap, changelog, threat model, dan lampiran keputusan.
+   158→- Memisahkan pernyataan langsung pemilik (P16/P18/P20), materi draft konsolidasi (P22), usulan, status belum diverifikasi, dan pertanyaan terbuka.
+   159→- Menambahkan acceptance tests yang memiliki kondisi lulus/gagal, threat model, batas akses, pengelolaan efek samping, stop conditions, recovery, serta pertanyaan lisensi/retensi/biaya.
+   160→- Menegaskan bahwa nama-nama runtime, lokasi knowledge, stack, struktur workspace, dan milestone adalah kandidat/rancangan dari draft, bukan klaim implementasi.
+   161→- Tidak membuat file terpisah; semua bagian berada dalam dokumen ini.
+   162→
+   163→### Baseline yang dikutip — P22
+   164→
+   165→Teks konsolidasi P22 menyebut “Baseline per 28 Oktober 2026”, “v1.0-draft”, dan “belum diaudit terhadap repository atau mesin lokal”. Isi P22 dipertahankan sebagai bahan rancangan, bukan audit atau bukti status teknis.
+   166→
+   167→---
+   168→
+   169→## 18. Glosarium
+   170→
+   171→- **Adapter:** lapisan yang menerjemahkan kontrak task/status antara control plane dan runtime eksternal.
+   172→- **Artifact:** hasil kerja yang disimpan dan dapat dihubungkan dengan task serta bukti evaluasi.
+   173→- **Capability:** kemampuan yang dapat disusun/diberikan ke workflow atau executor dengan batas izin.
+   174→- **Control plane:** bagian yang mengelola task, policy, status, orkestrasi, dan bukti; berbeda dari proses runtime yang melakukan pekerjaan.
+   175→- **Credential reference:** rujukan aman ke rahasia; bukan nilai rahasia yang ditulis ke konteks/log.
+   176→- **Domain pack:** kumpulan konfigurasi, workflow, capability, dan kriteria evaluasi untuk satu bidang kerja.
+   177→- **Event log:** catatan perubahan/peristiwa yang membantu rekonstruksi state dan audit.
+   178→- **Institution:** entitas organisasi seperti perusahaan, Labs, atau komunitas.
+   179→- **MCP:** mekanisme integrasi tool/konektor yang perlu policy, permission, dan lifecycle.
+   180→- **Provenance:** asal-usul data/output dan hubungan sumbernya.
+   181→- **RAG:** pola mengambil sumber yang diizinkan, memilih konteks relevan, lalu menyertakannya pada permintaan model; tidak dengan sendirinya menetapkan ACL atau storage.
+   182→- **Capability probe:** uji terkontrol (dalam rancangan ini memakai data sintetis) untuk mencatat fitur provider yang benar-benar diuji.
+   183→- **Locator:** lokasi spesifik dalam sumber (misalnya halaman, bagian, baris, atau offset) yang memungkinkan sitasi diperiksa.
+   184→- **Runtime:** executor/agent eksternal yang menjalankan sebagian pekerjaan.
+   185→- **Task:** pekerjaan terdefinisi dengan state, tujuan, resource, izin, hasil, dan kriteria selesai.
+   186→- **Workspace:** lingkungan/resource tempat executor boleh bekerja.
+   187→
+   188→---
+   189→
+   190→## 19. Sumber, batas bukti, dan status
+   191→
+   192→### Sumber
+   193→
+   194→- **P16, P18, P20 — pernyataan langsung pemilik di percakapan:** konteks kuliah/kerja serta aspirasi AI engineering, S2, ke luar negeri, dan kondisi finansial yang lebih baik; permintaan menata ulang DhaherOS dan gagasan integrasi AI dengan data.
+   195→- **P22 — teks konsolidasi yang ditempelkan dalam percakapan:** rancangan Autonomous AI Platform berlabel baseline 28 Oktober 2026, versi draft, dan belum diaudit. Detail arsitektur, stack, runtime, katalog domain, roadmap, dan acceptance criteria di dokumen ini berasal dari bahan tersebut kecuali diberi label usulan.
+   196→- **P23 — permintaan langsung pemilik pada 2026-11-05:** masukkan rancangan custom OpenAI-compatible, Anthropic-compatible, RAG sederhana atas sumber dokumen/data/memory yang dipilih, dan pembaruan design UI; detail teknis serta implementasi tidak diputuskan oleh permintaan tersebut.
+   197→- **Instruksi pembaruan dokumen saat ini:** seluruh materi logis harus berada di satu file, status sumber harus dibedakan, dan klaim implementasi tidak boleh dilebihkan.
+   198→
+   199→### Rujukan eksternal dan status sumber
+   200→
+   201→Tanggal akses **5 November 2026** dicantumkan untuk halaman yang dibuka/ditinjau pada pembaruan ini atau riset terdahulu. Baris yang hanya diberi keterangan “URL diberikan, tidak dibuka” tetap belum diverifikasi langsung; tanggal versi/publikasi yang tidak tercatat tidak ditebak. “Normatif” berlaku dalam cakupan spesifikasi/standar sumber dan tidak otomatis menjadi kewajiban hukum; “sukarela” bukan bukti compliance.
+   202→
+   203→| Sumber | Publikasi/versi | Status dan applicability | Akses/provenance |
+   204→|---|---|---|---|
+   205→| Review dokumentasi repo publik (identitas disamarkan) | `README.md` dan `docs/ARCHITECTURE.md`; commit `c32331548ea0d56da97b73afd150c992a4013760`, bertanggal 2026-11-03T19:32:55Z | Hanya klaim yang dideskripsikan di dokumentasi tentang pola memory berlapis/dedupe/TTL, provider profiles/backoff, bridge berkontrak, task/API terpusat, dan tool guard; pola generik yang dipertimbangkan sebagai usulan, bukan fitur DhaherOS atau validasi implementasi. | Dibaca read-only 2026-11-05; nama/URL repo sengaja tidak dicantumkan. Tidak membuka kode, tes, credential, atau file environment; tidak menjalankan kode. |
+   206→| [OpenAI API reference overview](https://developers.openai.com/api/reference/overview/) | Dokumentasi API resmi; versi REST dan model berkembang | Rujukan resmi untuk API surfaces, Bearer auth, error/rate limit/request IDs; tidak menetapkan parity endpoint custom. | Dibuka 2026-11-05. |
+   207→| [OpenAI Python SDK](https://github.com/openai/openai-python) | Repository resmi; branch `main` berubah | SDK resmi menerima konfigurasi `base_url`; kemampuan tersebut bukan jaminan kompatibilitas semua server/fitur. | Dibuka 2026-11-05. |
+   208→| [Anthropic API overview](https://platform.claude.com/docs/en/api/overview) | Dokumentasi API resmi; versi API per header | Messages API menggunakan `POST /v1/messages`; membahas `anthropic-version`, auth, workspace header bersyarat, error/rate limits; nilai versi/fitur untuk proyek tetap OPEN. | Dibuka 2026-11-05. |
+   209→| [Anthropic OpenAI SDK compatibility](https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk) | Dokumentasi resmi Anthropic; status dokumentasi menyebut compatibility feature stabil | Anthropic menyebut lapisan ini terutama untuk test/compare dan bukan solusi jangka panjang/produksi untuk kebanyakan use case; sejumlah field diabaikan dan ada batas skema/fitur. Bukan pengganti native Messages. | Dibuka 2026-11-05. |
+   210→| [OpenAI Retrieval guide](https://developers.openai.com/api/docs/guides/retrieval) dan [File Search](https://developers.openai.com/api/docs/guides/tools-file-search) | Dokumentasi resmi OpenAI; fitur provider tertentu | Menjelaskan vector store, chunking, filter metadata, result origin/citations dan batas hasil; contoh vendor-specific, bukan otoritas ACL atau pilihan storage DhaherOS. Metadata filter saja tidak memberi otorisasi. | Dibuka 2026-11-05. |
+   211→| [OWASP RAG Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/RAG_Security_Cheat_Sheet.html) | Cheat sheet keamanan sukarela; revisi/tanggal halaman tidak dicatat di sini | Rekomendasi untuk ACL per chunk/retrieval-time, isolation, untrusted context, provenance, cache/deletion propagation; bukan standar hukum, compliance, atau jaminan aman. | Dibuka 2026-11-05. |
+   212→| [Microsoft document security trimming for chat](https://learn.microsoft.com/en-us/azure/developer/python/get-started-app-chat-document-security-trim) | Contoh panduan Azure/Python | Implementasi contoh menggunakan index fields/filters untuk membatasi hasil; domain/stack-specific, bukan norma universal atau pengganti otoritas ACL sumber. | Dibuka 2026-11-05. |
+   213→| [W3C PROV-O](https://www.w3.org/TR/prov-o/) | W3C Recommendation 2013-04-30 | Vocabulary/ontology untuk merepresentasikan provenance dan derivasi; opsional sebagai rujukan model, belum diadopsi. | Dibuka 2026-11-05. |
+   214→| [OWASP LLM01:2025 — Prompt Injection](https://genai.owasp.org/llmrisk/llm01-prompt-injection/) | Edisi 2025 | Panduan risiko sukarela; rekomendasi, bukan kewajiban hukum/jaminan mitigasi. | Ditinjau 2026-11-05. |
+   215→| [OWASP LLM06:2025 — Excessive Agency](https://genai.owasp.org/llmrisk/llm062025-excessive-agency/) | Edisi 2025 | Panduan risiko sukarela; dipakai sebagai dasar usulan least privilege/downstream authorization. | Ditinjau 2026-11-05. |
+   216→| [OWASP Top 10 for Agentic Applications](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/) | Edisi 2026; halaman menyebut rilis 2025-12-09 | Taksonomi threat review; bukan audit atau compliance. | Ditinjau 2026-11-05. |
+   217→| [NIST AI 600-1 — Generative AI Profile](https://www.nist.gov/publications/artificial-intelligence-risk-management-framework-generative-artificial-intelligence) | Terbit 2024-07-26 | Panduan/profil sukarela; bukan sertifikasi. | Ditinjau 2026-11-05. |
+   218→| [NIST Privacy Framework 1.0 final](https://csrc.nist.gov/pubs/cswp/10/nist-privacy-framework-version-10/final) | Final; 2020-01-16 | Alat sukarela, bukan kewajiban hukum. | Ditinjau 2026-11-05. |
+   219→| [NIST Privacy Framework 1.1 IPD](https://csrc.nist.gov/pubs/cswp/40/nist-privacy-framework-11/ipd) dan [status proyek](https://www.nist.gov/privacy-framework/new-projects/privacy-framework-version-11) | IPD terbit 2025-04-14; halaman status yang ditinjau diperbarui 2026-04-01 | Status yang tertangkap adalah draft/“Coming soon”; bukan versi final. Periksa ulang sebelum keputusan. | Ditinjau 2026-11-05; status dibatasi pada halaman yang dirujuk. |
+   220→| [NIST SP 800-207 — Zero Trust Architecture](https://csrc.nist.gov/pubs/sp/800/207/final) | Final; 2020-08-11 | Panduan arsitektur; bukan bukti kepatuhan. | Ditinjau 2026-11-05. |
+   221→| [MCP versioning/compatibility](https://modelcontextprotocol.io/specification/2026-07-28/basic/lifecycle) | Spesifikasi 2026-07-28 | Normatif hanya dalam versi/role yang dicakup; modern request metadata berbeda dari initialize handshake versi lama. | Ditinjau 2026-11-05. |
+   222→| [MCP Authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) dan [Security Best Practices](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices) | Dokumentasi/spec 2026-07-28 | Otorisasi opsional; aturan HTTP OAuth/proxy berlaku hanya pada kondisi tersebut. | Ditinjau 2026-11-05. |
+   223→| [MCP SEP-1024 local-server setup](https://modelcontextprotocol.io/seps/1024-mcp-client-security-requirements-for-local-server-) | Status Final pada rekaman SEP; tanggal versi tidak dicatat di sini | Bersyarat pada klien yang menawarkan konfigurasi server lokal one-click; bukan konfirmasi tiap tool call. | Ditinjau 2026-11-05; status spesifikasi terbaru tetap mengendalikan. |
+   224→| [RFC 9700 — OAuth 2.0 Security BCP](https://www.rfc-editor.org/rfc/rfc9700.html) | BCP 240; terbit 2025-01 | Praktik terbaik OAuth umum; bukan aturan khusus MCP. | Ditinjau 2026-11-05. |
+   225→| [OpenTelemetry overview](https://opentelemetry.io/docs/what-is-opentelemetry/) dan [Logs specification](https://opentelemetry.io/docs/specs/otel/logs/) | Versi/tanggal publikasi tidak dicatat di sini | Framework/spec vendor-netral; adopsi/backend belum dipilih. | Ditinjau 2026-11-05. |
+   226→| [A2A v1.0 specification](https://a2a-protocol.org/v1.0.0/specification/) dan [A2A vs MCP](https://a2a-protocol.org/v1.0.0/topics/a2a-and-mcp/) | A2A v1.0.0 | Protokol pilihan masa depan, bukan kebutuhan DhaherOS/MVP. | Ditinjau 2026-11-05. |
+   227→| [RFC 9110 §9.2.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) | RFC 9110; versi publikasi 2022-06 | Rekomendasi normatif HTTP tentang retry non-idempotent; bukan exactly-once tool guarantee. | URL diberikan dalam delta; tidak dibuka ulang pada pembaruan ini. |
+   228→| [CloudEvents specification](https://github.com/cloudevents/spec/blob/main/cloudevents/spec.md) | Tautan `main`; revisi/tanggal tidak dicatat di delta | Kontrak event hanya jika diadopsi; identitas source+id bukan jaminan exactly-once. | URL diberikan dalam delta; tidak dibuka ulang pada pembaruan ini. |
+   229→| [PostgreSQL 18 `pg_verifybackup`](https://www.postgresql.org/docs/18/app-pgverifybackup.html) | Dokumentasi versi 18 | Bersyarat jika PostgreSQL dipilih; verifikasi backup tidak menggantikan uji restore aplikasi. | URL diberikan dalam delta; tidak dibuka ulang pada pembaruan ini. |
+   230→| [SQLite WAL](https://www.sqlite.org/wal.html) dan [Online Backup API](https://www.sqlite.org/backup.html) | Versi/tanggal tidak dicatat di delta | Bersyarat jika SQLite/WAL dipilih; jangan mengasumsikan backend. | URL diberikan dalam delta; tidak dibuka ulang pada pembaruan ini. |
+
+[showing lines 1-230 of 258; use offset=231 with limit to continue reading]
