@@ -2331,3 +2331,6 @@ hasil: ANTI-ABUSE per keluhan user (akun di-flagged): Job 476769 (221 run hourly
 ---
 Task ID: 13-b | Agent: cron-gl-ship-throttled | 2026-11-06 01:04 UTC (08:04 WIB)
 hasil: GET 84098045 = HTTP 200 (repo lama masih ada, marked_for_deletion_at 2026-10-27, path kini blackhornet-deletion_scheduled-84098045) -> BELUM TERHAPUS, sesuai protokol 3a tanpa aksi push/tanpa pembuatan repo; 1 panggilan API, 0 retry; push main+tag v7.0.0 menunggu 404 (run 6-jam berikutnya).
+---
+Task ID: 13-b | Agent: cron-gl-ship-throttled | 2026-11-06 07:04 UTC (14:04 WIB)
+hasil: GET 84098045 = HTTP 403 (retry 1x sleep 10 -> tetap 403; batas 2 panggilan/run tercapai). BUKAN 404 -> repo lama belum terhapus/belum bisa dipastikan (403 = token tak berhak melihat proyek deletion-scheduled) -> tanpa aksi push/tanpa pembuatan repo; push main+tag v7.0.0 menunggu run berikutnya.
