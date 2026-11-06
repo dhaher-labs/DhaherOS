@@ -5,6 +5,7 @@ import { useSyncExternalStore } from 'react'
 import { Header } from '@/components/nexus/header'
 import { DirectionPanel } from '@/components/nexus/direction-panel'
 import { MissionControl } from '@/components/nexus/mission-control'
+import { ControlPlanePanel } from '@/components/nexus/control-plane-panel'
 import { PhaseStepper } from '@/components/nexus/phase-stepper'
 import { LiveFeed } from '@/components/nexus/live-feed'
 import { ArtifactPanel } from '@/components/nexus/artifact-panel'
@@ -59,6 +60,7 @@ export default function Home() {
         <div className="order-1 flex min-w-0 flex-col gap-4 lg:order-2">
           <DirectionPanel />
           <MissionControl />
+          <ControlPlanePanel />
           <PhaseStepper />
           <LiveFeed />
           <TerminalPane />

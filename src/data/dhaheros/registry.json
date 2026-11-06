@@ -323,15 +323,16 @@
       "name": "Spesifikasi & Audit Aset",
       "focus": "Audit repo, runtime, kebutuhan koneksi/data; prototype satu pekerjaan nyata sebelum MVP dikunci.",
       "gate": "Bukti prototype ditinjau; kriteria continue/revise/stop disepakati.",
-      "status": "active",
-      "artifact": "DhaherOS_Plan.md v1.5 tersedia; Role Registry v1 dibangun (595 roles terstruktur)."
+      "status": "queued",
+      "artifact": "DhaherOS_Plan.md v1.5 + Role Registry v1 (595 roles); prototype ditinjau — keputusan CONTINUE (DL-38, mandat pemilik 2026-11-06)."
     },
     {
       "id": "P1",
       "name": "Control Plane",
       "focus": "Model task, state machine, persistence, event/audit log, cancellation, timeout, retry, recovery.",
       "gate": "Tes sukses/crash-restart/timeout/retry/denial lulus.",
-      "status": "queued"
+      "status": "active",
+      "artifact": "Control Plane v1 (DL-38): model ControlTask+TaskEvent (SQLite/Prisma), state machine 8 status, seat/tier/approval enforcement (DL-13 default), lease timeout + retry + denial, API /api/control/*, UI ControlPlanePanel."
     },
     {
       "id": "P2",

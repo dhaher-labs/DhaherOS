@@ -40,3 +40,42 @@ DL-12 retensi/penghapusan · DL-01 nama produk final.
 Tanpa push di luar window 12-jam · tanpa cron baru · tanpa echo token ·
 perubahan ini lokal sandbox saja (belum ship ke repo manapun; ship mengikuti
 window push autonomous-12j bila diminta).
+
+---
+
+# DL-38 — P0 gate: CONTINUE, P1 Control Plane v1 dieksekusi
+
+**Tanggal:** 2026-11-06 malam
+**Mandat:** Pemilik: "terserah" (chat 2026-11-06) → keputusan continue/revise/stop
+P0 diambil dalam batas konservatif Plan §13.
+
+## Keputusan
+
+1. **P0 → LULUS (CONTINUE).** Bukti prototype (Role Registry v1, 595 roles,
+   /api/registry/roles, UI browser) memenuhi gate P0.
+2. **P1 → AKTIF & dieksekusi.** "Model task, state machine, persistence,
+   event/audit log, cancellation, timeout, retry, recovery" (Plan §13 P1).
+
+## Yang dibangun (bukti P1)
+
+| Artefak | Bukti |
+|---|---|
+| Persistence | `prisma/schema.prisma`: ControlTask + TaskEvent (SQLite, db/custom.db) — task selamat antar-restart proses |
+| State machine | `src/lib/control-plane-core.ts` — 8 status (QUEUED, WAITING_APPROVAL, RUNNING, DONE, FAILED, TIMEOUT, CANCELLED, DENIED), matriks transisi + `allowedTargets`, transisi liar → 409 |
+| Policy binding (P5 parsial) | tier → risk (agent/officer=read_only, senior=local, lead/executive=gated); read_only + externalEffect → 422 TIER_VIOLATION; seat binding — actor lain → 403 ACCESS_DENIED tercatat di audit |
+| API | POST/GET `/api/control/tasks`, GET `/api/control/tasks/:id` (jurnal), POST `/api/control/tasks/:id/actions` (run/approve/deny/complete/fail/cancel/retry) |
+| Timeout/crash-recovery | lease `leaseUntil` per run; sweep lazy pada setiap read/api (NOL cron) → RUNNING expired → TIMEOUT berjurnal; FAILED/TIMEOUT → retry → QUEUED dengan batas attempts (1+maxRetries) |
+| UI | `src/components/nexus/control-plane-panel.tsx` — buat task dari registry (role picker 595), chip status+filter, aksi per status, jurnal audit per task; integrasi kolom tengah page.tsx |
+
+## Keputusan OPEN yang diisi sementara (reversible)
+
+- **DL-13 (matriks approval)** — default konservatif: gated tier &/or
+  externalEffect wajib approval `human-owner`; approve/deny hak eksklusif
+  human-owner; semua penolakan teraudit. Menunggu keputusan pemilik final.
+- DL-09 / DL-10 / DL-12 / DL-01 tetap OPEN.
+
+## Batas keselamatan (tidak berubah)
+
+Tanpa push · tanpa cron baru (sweep = lazy, tanpa scheduler) · tanpa echo
+token · semua lokal sandbox; ship mengikuti window autonomous-12j bila
+diminta.

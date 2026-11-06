@@ -30,3 +30,55 @@ model Post {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
+
+// ── DHAHER-OS P1 CONTROL PLANE (DL-38) ────────────────────────────────────
+// Persistent task engine: model task + state machine + persistence +
+// event/audit log + cancellation + timeout (lease) + retry + recovery.
+// Plan §13 P1 — gate: success/crash-restart/timeout/retry/denial terbukti.
+
+model ControlTask {
+  id               String    @id @default(cuid())
+  title            String
+  objective        String    @default("")
+  roleKey          Int
+  roleName         String
+  division         String
+  domain           String
+  scale            String
+  tier             String
+  seat             String
+  status           String    @default("QUEUED")
+  risk             String
+  externalEffect   Boolean   @default(false)
+  requiresApproval Boolean   @default(false)
+  attempts         Int       @default(0)
+  maxRetries       Int       @default(1)
+  timeoutSec       Int       @default(300)
+  leaseUntil       DateTime?
+  payload          String    @default("{}")
+  result           String?
+  failureReason    String?
+  approvedBy       String?
+  createdBy        String    @default("human-owner")
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  events           TaskEvent[]
+
+  @@index([status, updatedAt])
+  @@index([roleKey])
+}
+
+model TaskEvent {
+  id         String      @id @default(cuid())
+  taskId     String
+  task       ControlTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  type       String
+  actor      String
+  fromStatus String?
+  toStatus   String?
+  message    String      @default("")
+  data       String      @default("{}")
+  createdAt  DateTime    @default(now())
+
+  @@index([taskId, createdAt])
+}
