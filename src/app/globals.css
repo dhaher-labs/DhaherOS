@@ -131,6 +131,14 @@ html,
 body {
   overflow-x: clip;
 }
+/* contain: stops scroll-chaining from inner scrollers into a root bounce AND
+   accidental pull-to-refresh reloads — both read as "page keeps shifting" on
+   touch. text-size-adjust stops font inflation after orientation change. */
+html {
+  overscroll-behavior-y: contain;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 
 @media (max-width: 639.98px) {
   input,

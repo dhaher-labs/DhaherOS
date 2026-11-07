@@ -22,7 +22,7 @@ export function PhaseStepper() {
 
   return (
     <nav aria-label="Mission phases" className="nexus-scroll overflow-x-auto overscroll-x-contain rounded-xl border border-zinc-800 bg-zinc-900/50 px-3 py-2.5">
-      <ol className="flex min-w-max items-center gap-1">
+      <ol className="flex flex-wrap items-center gap-1 sm:flex-nowrap sm:min-w-max">
         {phases.map((p, i) => {
           const def = PHASES[p]
           const st = stateOf(p, i)

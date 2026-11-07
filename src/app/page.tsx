@@ -37,7 +37,7 @@ export default function Home() {
 
   if (!mounted) {
     return (
-      <div className="nexus-bg flex min-h-screen flex-col items-center justify-center bg-zinc-950">
+      <div className="nexus-bg flex min-h-dvh flex-col items-center justify-center bg-zinc-950">
         <p className="font-mono text-xs tracking-[0.3em] text-amber-400/70">◆ BLACKHORNET NEXUS</p>
         <p className="mt-2 animate-pulse font-mono text-[10px] tracking-[0.3em] text-zinc-600">BOOTING CORE…</p>
       </div>
@@ -45,7 +45,7 @@ export default function Home() {
   }
 
   return (
-    <div className="nexus-bg flex min-h-screen flex-col bg-zinc-950 text-zinc-100">
+    <div className="nexus-bg flex min-h-dvh flex-col bg-zinc-950 text-zinc-100">
       <Header onOpenFusion={() => setFusionOpen(true)} onOpenUplink={() => setUplinkOpen(true)} />
 
       <main className="mx-auto grid w-full max-w-[1680px] flex-1 grid-cols-1 gap-4 px-3 py-4 sm:px-6 lg:grid-cols-[300px_minmax(0,1fr)_340px]">

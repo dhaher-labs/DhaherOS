@@ -50,7 +50,7 @@ export function Header({ onOpenFusion, onOpenUplink }: HeaderProps) {
   }, [])
 
   return (
-    <header className="sticky top-0 z-40 border-b border-zinc-800/80 bg-zinc-950/85 backdrop-blur-md">
+    <header className="sticky top-0 z-40 border-b border-zinc-800/80 bg-zinc-950 pt-[env(safe-area-inset-top)] sm:bg-zinc-950/85 sm:pt-0 sm:backdrop-blur-md">
       <div className="mx-auto flex w-full max-w-[1680px] items-center gap-3 px-3 py-2.5 sm:px-6">
         <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-amber-400/30 bg-amber-400/10">
           <Image src="/hornet.png" alt="DhaherOS control plane emblem" width={30} height={30} className="rounded" priority />
