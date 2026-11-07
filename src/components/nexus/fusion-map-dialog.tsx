@@ -18,12 +18,12 @@ function repoUrl(repo: string): string {
 export function FusionMapDialog({ open, onOpenChange }: FusionMapDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85vh] max-w-3xl flex-col overflow-hidden border-zinc-800 bg-zinc-950 p-4 text-zinc-100 sm:p-5">
+      <DialogContent className="dialog-safe flex flex-col border-zinc-800 bg-zinc-950 p-4 text-zinc-100 sm:max-w-3xl sm:p-5">
         <DialogHeader>
-          <DialogTitle className="font-mono text-sm font-bold tracking-[0.2em] text-amber-400">
+          <DialogTitle className="pr-8 font-mono text-sm font-bold tracking-[0.2em] text-amber-400">
             FUSION MAP — 34 REPOS → ONE SYSTEM
           </DialogTitle>
-          <DialogDescription className="text-[11.5px] text-zinc-500">
+          <DialogDescription className="pr-6 text-[11.5px] text-zinc-500">
             Setiap repo dari direktif dipetakan ke modul aktif di sistem ini. Klik untuk verifikasi sumber.
           </DialogDescription>
         </DialogHeader>
@@ -52,7 +52,7 @@ export function FusionMapDialog({ open, onOpenChange }: FusionMapDialogProps) {
           </div>
         </div>
 
-        <div className="nexus-scroll -mx-1 flex-1 overflow-y-auto px-1">
+        <div className="nexus-scroll -mx-1 min-h-0 flex-1 overflow-y-auto px-1">
           {FUSION_GROUPS.map((g) => {
             const entries = FUSION.filter((f) => f.group === g)
             return (

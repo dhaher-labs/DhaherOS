@@ -56,7 +56,7 @@ export function Header({ onOpenFusion, onOpenUplink }: HeaderProps) {
           <Image src="/hornet.png" alt="DhaherOS control plane emblem" width={30} height={30} className="rounded" priority />
         </div>
         <div className="min-w-0">
-          <h1 className="truncate text-sm font-bold tracking-[0.22em] text-amber-400 sm:text-base">
+          <h1 className="truncate text-[11px] font-bold tracking-[0.14em] text-amber-400 sm:text-base sm:tracking-[0.22em]">
             DHAHER-OS CONTROL PLANE
           </h1>
           <p className="hidden truncate text-[10px] font-medium tracking-[0.18em] text-zinc-500 sm:block">

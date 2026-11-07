@@ -233,7 +233,7 @@ export function MemoryPanel() {
                     onChange={(e) => setOrganIn((m) => ({ ...m, [o.id]: e.target.value }))}
                     placeholder="input: string or JSON…"
                     aria-label={`Organ input for ${o.name}`}
-                    className="h-6 flex-1 border-zinc-800/80 bg-zinc-950/80 px-2 font-mono text-[10px] text-zinc-300 placeholder:text-zinc-700"
+                    className="h-8 flex-1 border-zinc-800/80 bg-zinc-950/80 px-2 font-mono text-[10px] text-zinc-300 placeholder:text-zinc-700"
                   />
                 </div>
                 {organOut[o.id] && (

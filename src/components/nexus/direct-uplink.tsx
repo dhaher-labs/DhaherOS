@@ -103,12 +103,12 @@ export function DirectUplink({ open, onOpenChange }: DirectUplinkProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl border-zinc-800 bg-zinc-950 p-4 text-zinc-100 sm:p-5">
+      <DialogContent className="dialog-safe gap-3 border-zinc-800 bg-zinc-950 p-4 text-zinc-100 sm:max-w-xl sm:p-5">
         <DialogHeader>
-          <DialogTitle className="font-mono text-sm font-bold tracking-[0.2em] text-amber-400">
+          <DialogTitle className="pr-8 font-mono text-sm font-bold tracking-[0.2em] text-amber-400">
             DIRECT UPLINK
           </DialogTitle>
-          <DialogDescription className="text-[11.5px] text-zinc-500">
+          <DialogDescription className="pr-6 text-[11.5px] text-zinc-500">
             Bicara langsung dengan satu agen. Persona, weight, dan lessons diinjeksikan server-side — stateless.
           </DialogDescription>
         </DialogHeader>
@@ -142,7 +142,7 @@ export function DirectUplink({ open, onOpenChange }: DirectUplinkProps) {
 
         <div
           ref={boxRef}
-          className="nexus-scroll h-64 space-y-3 overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-900/40 p-3 font-mono text-[12px]"
+          className="nexus-scroll h-56 space-y-3 overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-900/40 p-3 font-mono text-[12px] sm:h-64"
           aria-live="polite"
         >
           {msgs.length === 0 && (

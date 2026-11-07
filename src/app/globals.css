@@ -121,6 +121,39 @@
   }
 }
 
+/* ── mobile stability ────────────────────────────────────────────────────
+   1) Kill accidental horizontal pan (page "geser-geser") — clip, not hidden,
+      so sticky positioning keeps working.
+   2) iOS Safari auto-zooms the viewport when an input's font-size is < 16px.
+      That zoom makes the whole page slide around and is hard to undo.
+      Force 16px on touch-size screens so focus never triggers the zoom.   */
+html,
+body {
+  overflow-x: clip;
+}
+
+@media (max-width: 639.98px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+    line-height: 1.35 !important;
+  }
+}
+
+/* centered dialogs: cap height with dvh fallback so they never overflow
+   under the mobile URL bar and scroll internally instead */
+.dialog-safe {
+  max-height: 88vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+@supports (height: 1dvh) {
+  .dialog-safe {
+    max-height: 88dvh;
+  }
+}
+
 /* ── BLACKHORNET NEXUS — command-center chrome ─────────────────────────── */
 
 .nexus-bg {
