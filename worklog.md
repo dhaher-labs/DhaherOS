@@ -2357,3 +2357,9 @@ Waktu: 2026-11-07T07:04:48Z
 Hasil: repo lama 84098045 masih HTTP 200 (state menunggu finalisasi deletion, marked_for_deletion_at 2026-10-27) — belum terhapus, tidak ada aksi (sesuai 3a). Push tidak dilakukan.
 | 2026-11-08T02:06:30Z | Task ID: 22 guardian-daily | BH: 4 remote OK identik (main=fbce17d, v7.0.0->93f745e), GL DRIFT-lama (main=82fb90f tanpa tag; repo lama pra-deletion, ship wewenang Job 476769), GH2 GAGAL-CHECK (403 suspended, diketahui); lokal /home/z/blackhornet MISSING (sandbox recycle) -> TANPA EXPECT/push (dilarang modifikasi). KUTA: 4/4 reachable identik (main=7ee9e1a maju dari baseline 740681c; v20.0.0=ea11e08, v20.0.1-final=001bc7a = baseline), GH2 GAGAL-CHECK (suspended); tanpa auto-fix. Total OK=8 DRIFT=1 GAGAL-CHECK=2 FIXED=0 push=0 | done | ec |
 Task ID: 29 sub-run 20261108-0930 | post+3story | live-gagal(timeout)->queue 4 konten dry-run | community
+
+---
+Task ID: 13-b
+Agent: cron-gl-ship-throttled
+Waktu: 2026-11-08T13:05:43Z
+Hasil: repo lama 84098045 masih HTTP 200 (retry setelah 403; path kini blackhornet-deletion_scheduled-84098045, marked_for_deletion_at 2026-10-27) — belum terhapus final. Sesuai 3a: JANGAN lakukan apa pun — tanpa clone/push/create project. Ship ditunggu hingga repo lama 404.
