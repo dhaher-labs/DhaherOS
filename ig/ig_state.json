@@ -23,6 +23,30 @@
    "kind": "story",
    "file": "../out/2026-11-05/story1_mirror.png",
    "caption": ""
+  },
+  {
+   "ts": "2026-11-08T02:47:33",
+   "kind": "photo",
+   "file": "../out/2026-11-08/post_community.png",
+   "caption": "468 test hijau, kolom issue terbuka — sekarang bagianmu. BlackHornet v7.0.0 (paper-trading only) terbuka untuk kontribusi, dari bug report sampai PR fitur. Untuk yang sudah ikut menjalankan test & melaporkan: terima kasih 🙏 Kirim PR — lampirkan hasil pytest-mu. Clone: codeberg.org/mulkymalikuldhr/blackhornet — jadi yang pertama membuka issue. #opensource #aiagents #quant #rustlang #python #buildinpublic #dhaherlabs #blackhornet"
+  },
+  {
+   "ts": "2026-11-08T02:47:33",
+   "kind": "story",
+   "file": "../out/2026-11-08/story1_stat.png",
+   "caption": ""
+  },
+  {
+   "ts": "2026-11-08T02:47:33",
+   "kind": "story",
+   "file": "../out/2026-11-08/story2_howto.png",
+   "caption": ""
+  },
+  {
+   "ts": "2026-11-08T02:47:33",
+   "kind": "story",
+   "file": "../out/2026-11-08/story3_cta.png",
+   "caption": ""
   }
  ],
  "session": "error",

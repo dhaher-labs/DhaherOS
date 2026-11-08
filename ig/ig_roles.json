@@ -2,7 +2,7 @@
   "version": 1,
   "created": "2026-11-05",
   "source": "direktif USER 2026-11-05: kelola akun IG dhaherlabs, delegasi semua role ke sub-agent",
-  "rotation_index": 0,
+  "rotation_index": 1,
   "note": "Setiap cron IG memilih role berikutnya (round-robin) utk review kualitas SEBELUM publish: sub-agent review ONLY (temuan + skor), eksekusi tetap oleh agent utama. Anti-slop check dari BRAND.md wajib di setiap review.",
   "roles": [
     {"seq": 0, "title": "Content Strategist", "scope": "pilih topic sesuai CONTENT_CALENDAR.json + validasi fakta ke ig_state.json; tolak topik tanpa bukti"},
