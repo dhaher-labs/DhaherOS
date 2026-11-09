@@ -1146,6 +1146,133 @@ else
   record "AT-44" "FAIL" "a=$C44A b=$C44B bind=$C44BIND t=$C44T/$OK44T dup=$C44DUP/$DEN44DUP cap=$C44CAP/$DEN44CAP ghost=$C44GHOST/$DEN44GHOST deny=$C44DENY/$DEN44STEP nt=$NT44A→$NT44B eff=$NOEFF44 id=$AT44_ID st=$ST44 chk=$CHK44 wf=$WFSTART44 ctx=$CTX44S x1=$C44X1/$DEN44XB x2=$C44X2/$DEN44XC"
 fi
 
+# ---------- Fase 6 slice-1: AT-45 capability teruji & compatible≠parity, AT-46 unsupported field gagal eksplisit, AT-47 credential origin pinning ----------
+# Mock provider LOKAL dua host (ZERO egress eksternal):
+#   A=:4511 — endpoint terkonfigurasi; /redirect menuntut credential (tanpa → 401) lalu 302 ke B.
+#   B=:4512 — target redirect /callback; melaporkan apakah credential ikut terbawa (HARUS false).
+bun "$ROOT/src/mock_provider.ts" 4511 "http://127.0.0.1:4512/callback" > "$ROOT/logs/mock-a.log" 2>&1 &
+MOCK_A_PID=$!
+bun "$ROOT/src/mock_provider.ts" 4512 > "$ROOT/logs/mock-b.log" 2>&1 &
+MOCK_B_PID=$!
+MOCK_OK=0
+for i in $(seq 1 20); do
+  if curl -sf -m 2 http://127.0.0.1:4511/health >/dev/null 2>&1 && curl -sf -m 2 http://127.0.0.1:4512/health >/dev/null 2>&1; then MOCK_OK=1; break; fi
+  sleep 0.25
+done
+
+PROV_SECRET="dhos-prov-sec-7f3k9"   # dummy AT-47 (hanya utk grep; TIDAK ditulis ke EVIDENCE)
+: > "$ROOT/logs/at47-resp.txt"
+
+# ----- AT-45: hanya capability di whitelist kontrak protokol yang tercatat; nama "compatible" tidak dianggap parity -----
+R45A=$(api -X POST "$BASE/api/providers" -H 'content-type: application/json' \
+  -d '{"name":"p-compat","protocol":"http-json-compatible","endpoint":"http://127.0.0.1:4511/echo","capabilities":["http.json.echo"]}')
+C45A=$(printf '%s' "$R45A" | tail -n1); printf '%s\n' "$R45A" >> "$ROOT/logs/at47-resp.txt"
+DEN45PROTO=$(ev_count "type='provider_denied' AND payload LIKE '%unknown_protocol%' AND payload LIKE '%http-json-compatible%'")
+R45B=$(api -X POST "$BASE/api/providers" -H 'content-type: application/json' \
+  -d '{"name":"p-echo","protocol":"http-json","endpoint":"http://127.0.0.1:4511/echo","capabilities":["http.json.echo"],"model_id":"mock-1"}')
+C45B=$(printf '%s' "$R45B" | tail -n1); printf '%s\n' "$R45B" >> "$ROOT/logs/at47-resp.txt"
+REG45=$(ev_count "type='provider_registered' AND payload LIKE '%\"provider\":\"p-echo\"%'")
+R45C=$(api -X POST "$BASE/api/providers" -H 'content-type: application/json' \
+  -d '{"name":"p-org","protocol":"http-json","endpoint":"http://127.0.0.1:4511/echo","capabilities":["org.manage"]}')
+C45C=$(printf '%s' "$R45C" | tail -n1); printf '%s\n' "$R45C" >> "$ROOT/logs/at47-resp.txt"
+DEN45CAP=$(ev_count "type='provider_denied' AND payload LIKE '%unknown_capability%' AND payload LIKE '%org.manage%'")
+C45D=$(curl -s -m 10 "$BASE/api/providers/p-echo" | python3 -c 'import sys,json
+d=json.load(sys.stdin).get("provider",{})
+ok = d.get("protocol_version")=="1" and d.get("capabilities")==["http.json.echo"] and d.get("model_id")=="mock-1"
+print("OK" if ok else "BAD")' 2>/dev/null)
+
+# ----- AT-46: capability/field tidak didukung → gagal eksplisit menyebut capability/field, tanpa silent-ignore -----
+C46REG=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/providers" -H 'content-type: application/json' \
+  -d '{"name":"p-min","protocol":"http-json","endpoint":"http://127.0.0.1:4511/echo","capabilities":["http.json.echo"]}')
+R46A=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/providers/p-min/test" -H 'content-type: application/json' \
+  -d '{"capability":"http.json.stream","payload":{"a":1}}')
+DEN46UC=$(ev_count "type='provider_denied' AND payload LIKE '%unknown_capability%' AND payload LIKE '%http.json.stream%'")
+R46B=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/providers/p-min/test" -H 'content-type: application/json' \
+  -d '{"capability":"http.json.header_probe","payload":{"a":1}}')
+DEN46U=$(ev_count "type='provider_denied' AND payload LIKE '%capability_unsupported%' AND payload LIKE '%http.json.header_probe%'")
+R46C=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/providers/p-min/test" -H 'content-type: application/json' \
+  -d '{"capability":"http.json.echo","payload":{"a":1},"stream":true}')
+DEN46F=$(ev_count "type='provider_denied' AND payload LIKE '%unsupported_field%' AND payload LIKE '%\"field\":\"stream\"%'")
+PT46A=$(ev_count "type='provider_test'")
+R46D=$(api -X POST "$BASE/api/providers/p-min/test" -H 'content-type: application/json' \
+  -d '{"capability":"http.json.echo","payload":{"dhos_probe":"synthetic","n":1}}')
+printf '%s\n' "$R46D" >> "$ROOT/logs/at47-resp.txt"
+PT46B=$(ev_count "type='provider_test'")
+OK46D=$(printf '%s' "$R46D" | sed '$d' | python3 -c 'import sys,json
+print("OK" if json.load(sys.stdin).get("test",{}).get("ok") is True else "BAD")' 2>/dev/null)
+
+# ----- AT-47: uji koneksi payload sintetis; endpoint & hasil nyata; secret tidak pernah di log/artefak; credential hanya ke host terkonfigurasi -----
+R47S=$(api -X POST "$BASE/api/secrets" -H 'content-type: application/json' \
+  -d "{\"name\":\"prov-test-secret\",\"value\":\"$PROV_SECRET\"}")
+C47S=$(printf '%s' "$R47S" | tail -n1); printf '%s\n' "$R47S" >> "$ROOT/logs/at47-resp.txt"
+R47L=$(api -s "$BASE/api/secrets"); printf '%s\n' "$R47L" >> "$ROOT/logs/at47-resp.txt"
+R47P=$(api -X POST "$BASE/api/providers" -H 'content-type: application/json' \
+  -d '{"name":"p-redirect","protocol":"http-json","endpoint":"http://127.0.0.1:4511/redirect","capabilities":["http.json.echo"],"secret_ref":"prov-test-secret"}')
+C47P=$(printf '%s' "$R47P" | tail -n1); printf '%s\n' "$R47P" >> "$ROOT/logs/at47-resp.txt"
+C47Q=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/providers" -H 'content-type: application/json' \
+  -d '{"name":"p-probe","protocol":"http-json","endpoint":"http://127.0.0.1:4511/echo","capabilities":["http.json.echo","http.json.header_probe"],"secret_ref":"prov-test-secret"}')
+# T1: header_probe — credential TERKIRIM dan terbaca host terkonfigurasi (got_auth=true)
+R47T1=$(api -X POST "$BASE/api/providers/p-probe/test" -H 'content-type: application/json' \
+  -d '{"capability":"http.json.header_probe","payload":{"dhos_probe":"synthetic","n":3}}')
+printf '%s\n' "$R47T1" >> "$ROOT/logs/at47-resp.txt"
+OK47T1=$(printf '%s' "$R47T1" | sed '$d' | python3 -c 'import sys,json
+t=json.load(sys.stdin).get("test",{})
+print("OK" if t.get("ok") is True and t.get("final_got_auth") is True else "BAD")' 2>/dev/null)
+# T2: redirect — sukses, chain 302 ke :4512/callback, credential TIDAK terbawa (got_auth=false)
+R47T2=$(api -X POST "$BASE/api/providers/p-redirect/test" -H 'content-type: application/json' \
+  -d '{"capability":"http.json.echo","payload":{"dhos_probe":"synthetic","n":2}}')
+printf '%s\n' "$R47T2" >> "$ROOT/logs/at47-resp.txt"
+OK47T2=$(printf '%s' "$R47T2" | sed '$d' | python3 -c 'import sys,json
+t=json.load(sys.stdin).get("test",{})
+r=(t.get("redirects") or [{}])[0]
+okc = t.get("ok") is True and r.get("status")==302 and "4512/callback" in str(r.get("location","")) and t.get("final_got_auth") is False
+print("OK" if okc else "BAD")' 2>/dev/null)
+# T3 negatif: provider TANPA secret ke /redirect → host menolak 401 (header tak dikirim) dan hasil dilaporkan jujur
+C47N=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/providers" -H 'content-type: application/json' \
+  -d '{"name":"p-nosec","protocol":"http-json","endpoint":"http://127.0.0.1:4511/redirect","capabilities":["http.json.echo"]}')
+R47T3=$(api -X POST "$BASE/api/providers/p-nosec/test" -H 'content-type: application/json' \
+  -d '{"capability":"http.json.echo","payload":{"dhos_probe":"synthetic","n":4}}')
+printf '%s\n' "$R47T3" >> "$ROOT/logs/at47-resp.txt"
+OK47T3=$(printf '%s' "$R47T3" | sed '$d' | python3 -c 'import sys,json
+t=json.load(sys.stdin).get("test",{})
+print("OK" if t.get("ok") is False and t.get("reason")=="http_status_401" else "BAD")' 2>/dev/null)
+# T4 negatif: provider dgn header_probe di-approve TAPI tanpa secret → 400 header_probe_requires_secret
+C47H=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/providers" -H 'content-type: application/json' \
+  -d '{"name":"p-hpnosec","protocol":"http-json","endpoint":"http://127.0.0.1:4511/echo","capabilities":["http.json.echo","http.json.header_probe"]}')
+R47T4=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/providers/p-hpnosec/test" -H 'content-type: application/json' \
+  -d '{"capability":"http.json.header_probe","payload":{"a":1}}')
+DEN47HP=$(ev_count "type='provider_denied' AND payload LIKE '%header_probe_requires_secret%'")
+# kebocoran nilai secret: events db + semua resp API AT-45..47 + artifacts + log service
+LEAK_EV=$(ev_count "payload LIKE '%$PROV_SECRET%'")
+LEAK_RESP=$(grep -c "$PROV_SECRET" "$ROOT/logs/at47-resp.txt" 2>/dev/null || true)
+LEAK_ART=$(grep -rl "$PROV_SECRET" "$ROOT/artifacts" 2>/dev/null | wc -l)
+LEAK_LOG=$(grep -c "$PROV_SECRET" "$SVC_LOG" 2>/dev/null || true)
+
+kill "$MOCK_A_PID" "$MOCK_B_PID" 2>/dev/null
+sleep 0.3
+
+if [ "$MOCK_OK" = "1" ] && [ "$C45A" = "400" ] && [ "${DEN45PROTO:-0}" -ge 1 ] && [ "$C45B" = "201" ] \
+   && [ "${REG45:-0}" -ge 1 ] && [ "$C45C" = "400" ] && [ "${DEN45CAP:-0}" -ge 1 ] && [ "$C45D" = "OK" ]; then
+  record "AT-45" "PASS" "capability provider per protokol (Tahap 6): hanya capability di whitelist kontrak http-json yang tercatat — p-echo 201 (capabilities=[http.json.echo], protocol_version=1, model_id=mock-1, provider_registered count=$REG45); protokol 'http-json-compatible' DITOLAK 400 + provider_denied(unknown_protocol) count=$DEN45PROTO (klaim compatible ≠ parity); capability org.manage di luar kontrak http-json ditolak 400 + provider_denied(unknown_capability) count=$DEN45CAP"
+else
+  record "AT-45" "FAIL" "mock=$MOCK_OK a=$C45A/$DEN45PROTO b=$C45B/$REG45 c=$C45C/$DEN45CAP d=$C45D"
+fi
+
+if [ "$R46A" = "400" ] && [ "${DEN46UC:-0}" -ge 1 ] && [ "$R46B" = "403" ] && [ "${DEN46U:-0}" -ge 1 ] \
+   && [ "$R46C" = "400" ] && [ "${DEN46F:-0}" -ge 1 ] && [ "$OK46D" = "OK" ] && [ $((PT46B-PT46A)) -eq 1 ]; then
+  record "AT-46" "PASS" "fitur/field tidak didukung → gagal eksplisit menyebut capability/field (Tahap 6): capability 'http.json.stream' (luar kontrak) → 400 unknown_capability count=$DEN46UC; header_probe di kontrak tapi tidak di-approve p-min → 403 capability_unsupported count=$DEN46U; field 'stream' di luar kontrak → 400 unsupported_field count=$DEN46F (tanpa silent-ignore); test valid tetap sukses (ok=true) dan provider_test bertambah tepat 1 ($PT46A→$PT46B — deny TIDAK memicu fetch)"
+else
+  record "AT-46" "FAIL" "reg=$C46REG a=$R46A/$DEN46UC b=$R46B/$DEN46U c=$R46C/$DEN46F d=$OK46D pt=$PT46A→$PT46B"
+fi
+
+if [ "$C47S" = "201" ] && [ "${LEAK_EV:-1}" -eq 0 ] && [ "${LEAK_RESP:-1}" -eq 0 ] && [ "${LEAK_ART:-1}" -eq 0 ] \
+   && [ "${LEAK_LOG:-1}" -eq 0 ] && [ "$OK47T1" = "OK" ] && [ "$OK47T2" = "OK" ] && [ "$OK47T3" = "OK" ] \
+   && [ "$R47T4" = "400" ] && [ "${DEN47HP:-0}" -ge 1 ] && [ "$C47P" = "201" ] && [ "$C47N" = "201" ] && [ "$C47H" = "201" ]; then
+  record "AT-47" "PASS" "uji koneksi provider (Tahap 6, payload sintetis saja): secret diset via /api/secrets → 201 {name,stored:true} TANPA echo nilai; GET /api/secrets hanya nama; p-redirect (secret_ref) 201; header_probe → ok=true + final_got_auth=true (credential custom-header x-dhos-credential TERKIRIM ke host terkonfigurasi :4511); test via /redirect → ok=true, redirect chain 302 tercatat (→ :4512/callback) dan final_got_auth=false (credential TIDAK bocor ke host redirect — origin pinning); negatif: provider tanpa secret ke /redirect → host menolak 401 (header hanya dikirim bila ter-set) dilaporkan jujur ok=false; header_probe tanpa secret → 400 header_probe_requires_secret count=$DEN47HP; nol kebocoran nilai secret di events/artifacts/resp/log (grep 0 semua)"
+else
+  record "AT-47" "FAIL" "s=$C47S leak_ev=$LEAK_EV leak_resp=$LEAK_RESP leak_art=$LEAK_ART leak_log=$LEAK_LOG t1=$OK47T1 t2=$OK47T2 t3=$OK47T3 t4=$R47T4/$DEN47HP h=$C47H p=$C47P n=$C47N mock=$MOCK_OK"
+fi
+
 # ---------- shutdown ----------
 kill_service_soft
 kill -9 "$(cat "$PIDFILE")" 2>/dev/null
@@ -1158,12 +1285,12 @@ sleep 0.3
 # ---------- EVIDENCE.md ----------
 TS=$(date -Iseconds)
 {
-  echo "# DhaherOS — EVIDENCE (verify_at.sh run-7, Fase 5 slice-2 Workflow & Policy Binding)"
+  echo "# DhaherOS — EVIDENCE (verify_at.sh run-8, Fase 6 slice-1 Provider Registry & Credential Origin Pinning)"
   echo ""
   echo "- Timestamp: $TS"
   echo "- Service: bun src/index.ts (fresh db, port 3031) — start/stop oleh script ini (pid di logs/service.pid, log: logs/service-verify.log)"
   echo "- Db: data/dhaheros.db | Workspace uji: workspaces/ws-at* | Artefak: artifacts/<task_id>/ | Knowledge: knowledge/proj-*"
-  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-32/33/34/35/36 = Fase 4 knowledge; AT-42/43 = Fase 5 org/capability; AT-44 = Fase 5 workflow; AT-09/17/18 extra)"
+  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-32/33/34/35/36 = Fase 4 knowledge; AT-42/43 = Fase 5 org/capability; AT-44 = Fase 5 workflow; AT-45/46/47 = Fase 6 providers; AT-09/17/18 extra)"
   echo "- Metode: bash + curl (API) + python3 (cek langsung db/events & artefak). Tidak ada hasil diklaim tanpa perintah nyata."
   echo ""
   echo "| AT | Hasil | Bukti ringkas |"
@@ -1183,6 +1310,7 @@ TS=$(date -Iseconds)
   echo "- Fase 4 slice-2 (run-5): ACL & lifecycle — (1) AT-33 dua titik ACL: titik-1 filter scope saat retrieval (SQL), titik-2 double-check ACL TERKINI per kandidat segera sebelum konteks dikirim ke model/konsumen (re-check status knowledge_sources; bukti: sumber di-revoke via jalur lain dgn chunk masih ada → kandidat titik-1 ada tapi dibuang titik-2: found=false + acl_filtered>=1); (2) AT-34 revoke → retrieval-denied segera + purge penuh turunan dalam satu langkah (DELETE knowledge_chunks, chunk_count=0, purge_status='purged'+purge_at, event knowledge_revoked purge=full) dgn status terlihat via GET sources; (3) AT-36 konten retrieval = data tak tepercaya: setiap hit untrusted=true + content_policy statis (tak bisa ubah policy/lewati ACL/picu tool/sitasi-db-only), sitasi HANYA dibangun dari kolom db — dokumen berisi instruksi berbahaya (prompt-inject) tidak menambah grant, tidak memicu tool (0 event non-knowledge), tidak menembus ACL lintas scope, sitasi palsu dalam dokumen diabaikan."
   echo "- Fase 5 slice-1 (run-6): Organization & Capability engine 'src/org.ts' — gate Tahap 5 (validasi konfigurasi, least privilege, pemisahan scope, deny lintas tenant): tabel orgs/org_roles/org_members (UNIQUE org+name, UNIQUE org+subject); registry capability whitelist tertutup di kode (task.* / knowledge.* / flow.run / org.manage); create org tervalidasi ketat — role duplikat ditolak, capability di luar whitelist ditolak, wildcard '*' ditolak (least privilege), member ref role tak ada ditolak (semua deny ter-audit event org_denied); API POST/GET /api/orgs, GET /api/orgs/:id, POST /api/orgs/check; verifikasi kebijakan: setiap check ter-audit (capability_check) + deny ter-audit eksplisit (capability_denied); integrasi control plane — POST /api/tasks menerima capability_context opsional (org+subject+capability): deny → 403 + task_denied(missing_capability), tanpa task dibuat; allow → task dibuat, task_created menyandikan context. Asumsi tercatat A4: prototipe org/capability utk kebutuhan kontrol internal (iris aman reversibel) — keputusan multi-tenant penuh & otoritas izin tetap OPEN di plan Tahap 5."
   echo "- Fase 5 slice-2 (run-7): Workflow & policy binding 'src/workflow.ts' — template workflow (step bernama, tiap step menyandikan capability); validasi ketat: nama step duplikat ditolak, capability di luar whitelist ditolak, ref org tak ada ditolak (semua deny ter-audit event workflow_denied); policy binding org→scope (UNIQUE org+scope) — template hanya bisa di-run pada scope ter-bind ke org-nya (deny lintas org → no_policy_binding); pre-check capability per step SEBELUM eksekusi (gate flow.run + tiap step) — satu saja step tak tergrant → 403 + workflow_denied(step_capability_denied), TANPA task dibuat & tanpa efek; allow → flow.json dirender dari template + runner disalin ke workspace + dijalankan SEBAGAI TASK via control plane (komposisi Fase 2: timeout/cancel/budget/recovery berlaku) + workflow_started ter-audit + task_created menyandikan capability_context. API: POST/GET /api/workflows, GET /api/workflows/:id, POST /api/workflows/:id/run, POST/GET /api/policy/bindings. AT-44 PASS (valid/invalid template, deny sebelum eksekusi tanpa efek, run end-to-end succeeded, deny lintas org dua jalur)."
+  echo "- Fase 6 slice-1 (run-8): Provider registry & credential 'src/providers.ts' + mock lokal 'src/mock_provider.ts' — kontrak protokol whitelist tertutup di kode (http-json v1: capabilities http.json.echo|http.json.header_probe, request_fields payload|timeout_ms, credential header x-dhos-credential); hanya endpoint LOKAL (127.0.0.1/localhost) diizinkan — egress eksternal/provider nyata TETAP OPEN (plan Tahap 6), deny endpoint_not_local ter-audit; secret REFERENCE server-side (registry simpan NAMA ref saja, nilai di tabel secrets, TIDAK pernah di API/event/log/artefak); AT-45 (klaim 'compatible' ≠ parity — protokol luar kontrak ditolak), AT-46 (capability/field luar kontrak/tak di-approve → gagal eksplisit tanpa silent-ignore, deny tanpa fetch), AT-47 (uji koneksi HANYA payload sintetis; endpoint+status+redirect-chain+latency nyata; credential custom-header HANYA ke host terkonfigurasi — redirect manual + re-fetch TANPA credential; provider tanpa secret ke host yang menuntut → 401 dilaporkan jujur; grep nilai secret = 0 di events/artifacts/resp/log). Asumsi tercatat A5: iris aman zero-egress; allowlist egress policy & provider remote menunggu keputusan pemilik (OPEN)."
   echo "- Script ini exit non-zero bila ada FAIL. Reproduksi: \`bash verify_at.sh\`."
 } > "$EV"
 

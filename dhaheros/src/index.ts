@@ -38,6 +38,7 @@ import {
   listBindings,
   startWorkflowRun,
 } from "./workflow";
+import { createProvider, getProvider, listProviders, testProvider, setSecret, listSecrets } from "./providers";
 
 const now = () => new Date().toISOString();
 
@@ -467,6 +468,60 @@ async function handle(req: Request): Promise<Response> {
   if (p === "/api/policy/bindings" && method === "GET") {
     const bs = listBindings();
     return json({ count: bs.length, bindings: bs });
+  }
+
+  // ---- Fase 6 slice-1: providers & secrets (Tahap 6, AT-28..AT-31) ----
+  if (p === "/api/providers" && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "body JSON tidak valid" }, 400);
+    }
+    const r = createProvider(body);
+    if ("status" in r) return json({ error: r.reason, ...(r.detail ?? {}) }, r.status);
+    return json({ provider: r }, 201);
+  }
+
+  if (p === "/api/providers" && method === "GET") {
+    const ps = listProviders();
+    return json({ count: ps.length, providers: ps });
+  }
+
+  const mProvTest = p.match(/^\/api\/providers\/([^/]+)\/test$/);
+  if (mProvTest && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "body JSON tidak valid" }, 400);
+    }
+    const r = await testProvider(decodeURIComponent(mProvTest[1]), body);
+    return json(r.body, r.status);
+  }
+
+  const mProv = p.match(/^\/api\/providers\/([^/]+)$/);
+  if (mProv && method === "GET") {
+    const pv = getProvider(decodeURIComponent(mProv[1]));
+    if (!pv) return json({ error: "provider_not_found" }, 404);
+    return json({ provider: pv });
+  }
+
+  if (p === "/api/secrets" && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "body JSON tidak valid" }, 400);
+    }
+    const r = setSecret(body);
+    if ("status" in r) return json({ error: r.reason }, r.status);
+    return json(r, 201); // { name, stored: true } — nilai TIDAK di-echo balik
+  }
+
+  if (p === "/api/secrets" && method === "GET") {
+    const ss = listSecrets(); // hanya nama + has_value — nilai tidak keluar
+    return json({ count: ss.length, secrets: ss });
   }
 
   // ---- Fase 4 slice-1: knowledge/RAG minimal (AT-32/AT-35) ----
