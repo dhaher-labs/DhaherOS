@@ -7,6 +7,8 @@ import {
   WS_ROOT,
   DEFAULT_TIMEOUT,
   MAX_TIMEOUT,
+  MAX_BUDGET_SEC,
+  GLOBAL_BUDGET_SEC,
   isInside,
   commandPathViolations,
 } from "./paths";
@@ -14,10 +16,14 @@ import {
   getTask,
   listTasks,
   listEvents,
+  summarizeEvents,
   insertTask,
   insertEvent,
   findTaskByIdempotencyKey,
   recoverRunningTasks,
+  getGlobal,
+  bumpAttempt,
+  transitionTo,
   TRANSITIONS,
 } from "./db";
 import { runTask, requestCancel, artifactsDir, listArtifacts } from "./executor";
@@ -33,7 +39,7 @@ insertEvent(null, "service_boot", {
   ts: now(),
 });
 console.log(
-  `[dhaheros-control-plane] listening on :${PORT} | recovery: ${recovered} task running→uncertain`
+  `[dhaheros-control-plane] listening on :${PORT} | recovery: ${recovered} task running→uncertain | global budget: ${GLOBAL_BUDGET_SEC}s`
 );
 
 function json(data: unknown, status = 200): Response {
@@ -75,6 +81,36 @@ async function createTask(req: Request): Promise<Response> {
     return json(
       { error: `timeout_sec ${timeout_sec} melebihi stop cap ${MAX_TIMEOUT} (AT-12)` },
       400
+    );
+  }
+
+  // AT-12 penuh (slice-2): budget runtime kumulatif per task (opsional).
+  const budget_sec = body.budget_sec === undefined ? null : body.budget_sec;
+  if (budget_sec !== null && (!Number.isInteger(budget_sec) || (budget_sec as number) < 1)) {
+    return json({ error: "budget_sec harus integer >= 1 (atau tidak diisi = tanpa budget)" }, 400);
+  }
+  if (budget_sec !== null && (budget_sec as number) > MAX_BUDGET_SEC) {
+    insertEvent(null, "task_denied", {
+      reason: "budget_cap_exceeded",
+      budget_sec,
+      cap: MAX_BUDGET_SEC,
+      note: "budget cap (AT-12 penuh): request ditolak, tidak ada task dibuat",
+    });
+    return json({ error: `budget_sec ${budget_sec} melebihi cap ${MAX_BUDGET_SEC} (AT-12)` }, 400);
+  }
+
+  // AT-12 penuh (slice-2): budget global — total runtime semua task vs cap global.
+  const usedMs = Number(getGlobal("runtime_used_ms") ?? "0");
+  if (usedMs >= GLOBAL_BUDGET_SEC * 1000) {
+    insertEvent(null, "task_denied", {
+      reason: "global_budget_exhausted",
+      runtime_used_ms: usedMs,
+      global_budget_sec: GLOBAL_BUDGET_SEC,
+      note: "AT-12 penuh: tidak ada task baru sampai operator mereset budget",
+    });
+    return json(
+      { error: `budget global habis (terpakai ${usedMs}ms >= cap ${GLOBAL_BUDGET_SEC}s, AT-12)` },
+      403
     );
   }
 
@@ -127,6 +163,7 @@ async function createTask(req: Request): Promise<Response> {
     criteria,
     timeout_sec: timeout_sec as number,
     idempotency_key: idem,
+    budget_sec: budget_sec as number | null,
   });
   insertEvent(id, "task_created", {
     goal,
@@ -134,6 +171,7 @@ async function createTask(req: Request): Promise<Response> {
     command,
     criteria,
     timeout_sec,
+    budget_sec,
     idempotency_key: idem,
   });
 
@@ -161,6 +199,97 @@ function taskDetail(id: string): Response {
   });
 }
 
+// ---- slice-2: retry idempotent (AT-08 lanjutan) ----
+// Retry HANYA bila idempotensi diketahui (task punya idempotency_key) — re-run aman.
+// Hanya dari state failed/uncertain; budget habis → ditolak dgn alasan (AT-12).
+function retryTask(id: string): Response {
+  const t = getTask(id);
+  if (!t) return json({ error: "task tidak ditemukan" }, 404);
+  if (!t.idempotency_key) {
+    insertEvent(id, "retry_denied", {
+      reason: "non_idempotent",
+      state: t.state,
+      note: "retry hanya bila idempotensi diketahui; tanpa key = efek re-run tidak bisa dipastikan",
+    });
+    return json(
+      { error: "retry ditolak: task tanpa idempotency_key (retry hanya bila idempotensi diketahui)" },
+      409
+    );
+  }
+  if (t.state !== "failed" && t.state !== "uncertain") {
+    insertEvent(id, "retry_denied", { reason: "state_not_retryable", state: t.state });
+    return json({ error: `retry ditolak: state=${t.state} (hanya failed/uncertain)` }, 409);
+  }
+  if (t.budget_sec !== null && (t.runtime_used_ms ?? 0) >= t.budget_sec * 1000) {
+    insertEvent(id, "retry_denied", {
+      reason: "budget_exhausted",
+      runtime_used_ms: t.runtime_used_ms,
+      budget_sec: t.budget_sec,
+      note: "AT-12 penuh: budget kumulatif habis, task berhenti permanen dgn alasan",
+    });
+    return json(
+      {
+        error: `retry ditolak: budget habis (runtime terpakai ${(t.runtime_used_ms ?? 0) / 1000}s >= budget ${t.budget_sec}s, AT-12)`,
+      },
+      409
+    );
+  }
+  const attempt = bumpAttempt(id);
+  const ok = transitionTo(id, "planned", "task_retry", {
+    attempt,
+    via: "POST /api/tasks/:id/retry",
+    basis: "idempotency_key diketahui — re-run aman",
+  });
+  if (!ok) return json({ error: "transisi ditolak state machine" }, 409);
+  void runTask(id);
+  return json({ accepted: true, attempt, task: getTask(id), note: `attempt #${attempt} dimulai` }, 202);
+}
+
+// ---- slice-2: rekonsiliasi task uncertain (AT-02/AT-04 lanjutan) ----
+// uncertain + idempotency_key → re-run idempoten = rekonsiliasi sah.
+// uncertain tanpa key → tetap uncertain (butuh keputusan manusia); TIDAK ada sukses palsu.
+function reconcileTask(id: string): Response {
+  const t = getTask(id);
+  if (!t) return json({ error: "task tidak ditemukan" }, 404);
+  if (t.state !== "uncertain") {
+    insertEvent(id, "transition_denied", {
+      from: t.state,
+      to: "planned",
+      attempted_type: "task_reconciled",
+      reason: "reconcile hanya untuk task uncertain",
+    });
+    return json({ error: `rekonsiliasi ditolak: state=${t.state} (hanya uncertain)` }, 409);
+  }
+  if (!t.idempotency_key) {
+    insertEvent(id, "reconcile_denied", {
+      reason: "non_idempotent_needs_human",
+      state: t.state,
+      note: "tanpa idempotency_key, akhir proses tidak bisa dipastikan → keputusan manusia; task tetap uncertain",
+    });
+    return json(
+      { error: "rekonsiliasi ditolak: task non-idempoten → butuh keputusan manusia (tetap uncertain)" },
+      409
+    );
+  }
+  if (t.budget_sec !== null && (t.runtime_used_ms ?? 0) >= t.budget_sec * 1000) {
+    insertEvent(id, "reconcile_denied", {
+      reason: "budget_exhausted",
+      runtime_used_ms: t.runtime_used_ms,
+      budget_sec: t.budget_sec,
+    });
+    return json({ error: `rekonsiliasi ditolak: budget habis (AT-12)` }, 409);
+  }
+  const attempt = bumpAttempt(id);
+  const ok = transitionTo(id, "planned", "task_reconciled", {
+    attempt,
+    via: "POST /api/tasks/:id/reconcile",
+    basis: "idempotent_rerun — satu-satunya rekonsiliasi otomatis yang sah",
+  });
+  if (!ok) return json({ error: "transisi ditolak state machine" }, 409);
+  void runTask(id);
+  return json({ accepted: true, attempt, task: getTask(id), note: "rekonsiliasi via re-run idempoten" }, 202);
+}
+
 async function handle(req: Request): Promise<Response> {
   const url = new URL(req.url);
   const p = url.pathname;
@@ -186,13 +315,29 @@ async function handle(req: Request): Promise<Response> {
     return json(res.body, res.status);
   }
 
+  const mRetry = p.match(/^\/api\/tasks\/([^/]+)\/retry$/);
+  if (mRetry && method === "POST") return retryTask(decodeURIComponent(mRetry[1]));
+
+  const mRec = p.match(/^\/api\/tasks\/([^/]+)\/reconcile$/);
+  if (mRec && method === "POST") return reconcileTask(decodeURIComponent(mRec[1]));
+
+  if (p === "/api/events/summary" && method === "GET") {
+    const from = url.searchParams.get("from") ?? undefined;
+    const to = url.searchParams.get("to") ?? undefined;
+    return json({ from: from ?? null, to: to ?? null, summary: summarizeEvents(from, to), ts: now() });
+  }
+
   if (p === "/api/events" && method === "GET") {
     const taskId = url.searchParams.get("task_id") ?? undefined;
     const type = url.searchParams.get("type") ?? undefined;
+    const from = url.searchParams.get("from") ?? undefined;
+    const to = url.searchParams.get("to") ?? undefined;
     const limit = Number(url.searchParams.get("limit") ?? 200);
     const events = listEvents({
       taskId,
       type,
+      fromTs: from,
+      toTs: to,
       limit: Number.isFinite(limit) && limit > 0 ? Math.min(limit, 2000) : 200,
     }).map((e) => ({
       id: e.id,

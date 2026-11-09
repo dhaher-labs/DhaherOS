@@ -1,4 +1,4 @@
-// DhaherOS control plane — path policy & konstanta (slice-1)
+// DhaherOS control plane — path policy & konstanta (slice-2)
 // Deny-by-default: command yang menunjuk path di luar workspace task ditolak (AT-05/AT-06).
 import path from "node:path";
 
@@ -9,7 +9,12 @@ export const DATA_DIR = `${ROOT}/data`;
 export const PORT = 3031; // hardcoded sesuai mandat slice-1
 
 export const DEFAULT_TIMEOUT = 60;
-export const MAX_TIMEOUT = 600; // stop cap AT-12
+export const MAX_TIMEOUT = 600; // stop cap AT-12 (per attempt)
+export const MAX_BUDGET_SEC = 86400; // cap budget runtime kumulatif per task (AT-12 penuh)
+// Budget global (AT-12 penuh): total wall-clock semua task sejak db dibuat. Override via env
+// DHOS_GLOBAL_BUDGET_SEC (dipakai verify utk kasus terukur); default 7200s.
+const envG = Number(process.env.DHOS_GLOBAL_BUDGET_SEC);
+export const GLOBAL_BUDGET_SEC = Number.isFinite(envG) && envG > 0 ? envG : 7200;
 
 export function isInside(child: string, parent: string): boolean {
   const rel = path.relative(path.resolve(parent), path.resolve(child));

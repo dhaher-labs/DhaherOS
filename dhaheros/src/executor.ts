@@ -1,11 +1,13 @@
 // DhaherOS control plane — executor (Bun.spawn, cwd=workspace, artifacts, timeout, cancel)
 // AT-03: timeout → kill + failed (bukan sukses). AT-04: cancel → cancelled/uncertain.
 // AT-09: child env BERSIH (PATH/HOME saja) — secret di env parent tidak diwarisi proses task.
+// Slice-2 (AT-12 penuh): budget runtime kumulatif per task — timer budget menghentikan proses
+// dgn alasan budget_exhausted; runtime tiap attempt diakumulasi (task + global).
 import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { ARTIFACTS_ROOT } from "./paths";
-import { getTask, insertEvent, transitionTo, TaskRow } from "./db";
+import { getTask, insertEvent, transitionTo, addRuntime, TaskRow } from "./db";
 
 interface RunHandle {
   proc: ReturnType<typeof Bun.spawn>;
@@ -88,9 +90,31 @@ export async function runTask(id: string): Promise<void> {
     killProc(handle, "SIGKILL");
   }, t.timeout_sec * 1000);
 
+  // Budget per task (AT-12 penuh): sisa budget = budget_sec*1000 - runtime attempt sebelumnya.
+  // Habis di tengah jalan → kill + failed (bukan sukses), alasan budget_exhausted.
+  let budgetStopped = false;
+  let budgetTimer: ReturnType<typeof setTimeout> | null = null;
+  const budgetMs = (t.budget_sec ?? 0) * 1000;
+  const usedBefore = t.runtime_used_ms ?? 0;
+  if (budgetMs > 0) {
+    const remainingMs = budgetMs - usedBefore;
+    if (remainingMs <= 0) {
+      // Guard: endpoint retry/reconcile seharusnya sudah menolak; jika lolos, hentikan segera.
+      budgetStopped = true;
+      killProc(handle, "SIGKILL");
+    } else {
+      budgetTimer = setTimeout(() => {
+        budgetStopped = true;
+        killProc(handle, "SIGKILL");
+      }, remainingMs);
+    }
+  }
+
   const exitCode = await proc.exited;
   clearTimeout(timer);
+  if (budgetTimer) clearTimeout(budgetTimer);
   runs.delete(id);
+  addRuntime(id, Date.now() - startedAt); // akumulasi budget per task + global (append)
 
   const stdout = existsSync(path.join(dir, "stdout.txt"))
     ? readFileSync(path.join(dir, "stdout.txt"), "utf8")
@@ -108,6 +132,10 @@ export async function runTask(id: string): Promise<void> {
     nextState = "failed";
     evType = "task_failed";
     reason = `timeout_exceeded (>${t.timeout_sec}s) → proses di-kill`;
+  } else if (budgetStopped) {
+    nextState = "failed";
+    evType = "task_failed";
+    reason = `budget_exhausted: runtime kumulatif ${(usedBefore + durationMs) / 1000}s >= budget ${t.budget_sec}s (AT-12) → proses di-kill`;
   } else if (handle.cancelRequested) {
     nextState = "cancelled";
     evType = "task_cancelled";
@@ -143,6 +171,7 @@ export async function runTask(id: string): Promise<void> {
     reason,
     exit_code: exitCode,
     timed_out: handle.timedOut,
+    budget_stopped: budgetStopped,
     duration_ms: durationMs,
   });
   insertEvent(id, "artifacts_written", {
@@ -204,6 +233,14 @@ export function requestCancel(id: string): { status: number; body: Record<string
     };
   }
 
+  // State terminal/uncertain: cancel = transisi invalid → 409 + event transition_denied
+  // (bukti audit bahwa percobaan transisi via API ditolak state machine).
+  insertEvent(id, "transition_denied", {
+    from: t.state,
+    to: "cancelled",
+    attempted_type: "task_cancelled",
+    reason: `cancel ditolak: state=${t.state} tidak boleh dibatalkan (state machine)`,
+  });
   return {
     status: 409,
     body: { error: `cancel ditolak: state=${t.state} tidak boleh dibatalkan (state machine)` },
