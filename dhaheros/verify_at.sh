@@ -80,7 +80,7 @@ fi
 rm -f "$DB" "$DB-wal" "$DB-shm"
 rm -rf "$ROOT/artifacts" "$ROOT/workspaces"
 mkdir -p "$ROOT/artifacts" "$ROOT/workspaces"
-for i in $(seq -w 1 18); do
+for i in $(seq -w 1 21); do
   mkdir -p "$ROOT/workspaces/ws-at$i"
 done
 : > "$SVC_LOG"
@@ -496,6 +496,103 @@ else
   record "AT-18(extra)" "FAIL" "code=$C18 denied=$DEN18 rows=$NT18 body=$(printf '%s' "$RESP_BODY" | head -c 120)"
 fi
 
+# restart service dgn env normal (hapus cap global 1s milik AT-18) utk test berikutnya
+kill_service_hard
+start_service
+
+# ---------- AT-19 (Fase 2): flow happy-path — step bernama, artefak per step, diff, laporan ----------
+cat > "$ROOT/workspaces/ws-at19/flow.json" <<'EOF'
+{"name":"at19-happy","timeout_sec":15,"steps":[{"name":"siapkan","command":"echo base-update > data.txt"},{"name":"tambah","command":"echo baru > baru.txt"},{"name":"bersihkan","command":"rm -f lama.txt"}]}
+EOF
+echo versi-lama > "$ROOT/workspaces/ws-at19/data.txt"
+echo hapus-aku > "$ROOT/workspaces/ws-at19/lama.txt"
+cp "$ROOT/src/flow.ts" "$ROOT/workspaces/ws-at19/flow.ts"   # runner disalin ke workspace (bukan via command — path luar workspace akan ditolak AT-05/06)
+R19=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+  -d '{"goal":"AT-19 flow happy","workspace":"'"$ROOT"'/workspaces/ws-at19","command":"bun flow.ts flow.json . out","timeout_sec":60}')
+RESP="$R19"; split_resp
+AT19_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+try: print(json.load(sys.stdin)["task"]["id"])
+except Exception: print("")' 2>/dev/null)
+R19_OK=0; ST19=""; CHK19="none"
+if [ -n "$AT19_ID" ] && wait_state "$AT19_ID" "succeeded|failed" 40; then
+  ST19=$(state_of "$AT19_ID")
+  RPT19="$ROOT/workspaces/ws-at19/out/report.json"
+  if [ "$ST19" = "succeeded" ] && [ -f "$RPT19" ]; then
+    CHK19=$(python3 - "$RPT19" <<'PY'
+import json, sys, os
+r = json.load(open(sys.argv[1]))
+ws = os.path.dirname(os.path.dirname(sys.argv[1]))
+steps_ok = [s["status"] for s in r["steps"]] == ["succeeded"]*3 and r["final_status"] == "succeeded"
+diff_ok = r["diff"]["added"] == ["baru.txt"] and r["diff"]["modified"] == ["data.txt"] and r["diff"]["deleted"] == ["lama.txt"]
+art_ok = os.path.isfile(os.path.join(ws, "out/steps/00-siapkan/stdout.txt")) and os.path.isfile(os.path.join(ws, "out/steps/02-bersihkan/stdout.txt"))
+file_ok = open(os.path.join(ws, "baru.txt")).read().strip() == "baru" and not os.path.exists(os.path.join(ws, "lama.txt"))
+print("OK" if steps_ok and diff_ok and art_ok and file_ok else f"steps={steps_ok} diff={diff_ok} art={art_ok} file={file_ok}")
+PY
+)
+    [ "$CHK19" = "OK" ] && R19_OK=1
+  fi
+fi
+if [ "$R19_OK" = "1" ]; then
+  record "AT-19" "PASS" "flow 3 step via task (control plane pengorbit): task state=succeeded; report.json final=succeeded + 3/3 step succeeded; diff akurat (+baru.txt ~data.txt -lama.txt); artefak per step (out/steps/*/stdout.txt) ada"
+else
+  record "AT-19" "FAIL" "task=$ST19 chk=$CHK19 resp=$(printf '%s' "$RESP_BODY" | head -c 100)"
+fi
+
+# ---------- AT-20 (Fase 2): step gagal menghentikan alur — sisa step skipped, tanpa efek ----------
+cat > "$ROOT/workspaces/ws-at20/flow.json" <<'EOF'
+{"name":"at20-failstop","timeout_sec":15,"steps":[{"name":"ok","command":"echo x > x.txt"},{"name":"gagal","command":"exit 5"},{"name":"tidak-jalan","command":"echo never > n.txt"}]}
+EOF
+cp "$ROOT/src/flow.ts" "$ROOT/workspaces/ws-at20/flow.ts"
+R20=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+  -d '{"goal":"AT-20 flow failstop","workspace":"'"$ROOT"'/workspaces/ws-at20","command":"bun flow.ts flow.json . out","timeout_sec":60}')
+RESP="$R20"; split_resp
+AT20_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+try: print(json.load(sys.stdin)["task"]["id"])
+except Exception: print("")' 2>/dev/null)
+R20_OK=0; ST20=""; CHK20="none"
+if [ -n "$AT20_ID" ] && wait_state "$AT20_ID" "succeeded|failed" 40; then
+  RPT20="$ROOT/workspaces/ws-at20/out/report.json"
+  if [ -f "$RPT20" ]; then
+    CHK20=$(python3 - "$RPT20" <<'PY'
+import json, sys, os
+r = json.load(open(sys.argv[1]))
+ws = os.path.dirname(os.path.dirname(sys.argv[1]))
+st = [(s["name"], s["status"]) for s in r["steps"]]
+stop_ok = r["final_status"] == "failed" and st == [("ok","succeeded"),("gagal","failed"),("tidak-jalan","skipped")] and "exit_code=5" in r["reason"]
+no_effect = not os.path.exists(os.path.join(ws, "n.txt")) and os.path.exists(os.path.join(ws, "x.txt"))
+print("OK" if stop_ok and no_effect else f"stop={stop_ok} effect={no_effect} st={st}")
+PY
+)
+    [ "$CHK20" = "OK" ] && R20_OK=1
+  fi
+fi
+if [ "$R20_OK" = "1" ]; then
+  record "AT-20" "PASS" "step 'gagal' exit 5 → alur berhenti: report final=failed + alasan jelas; 'tidak-jalan' status=skipped & n.txt TIDAK tercipta; x.txt (step sukses) tetap ada; bukti per-step lengkap"
+else
+  record "AT-20" "FAIL" "task=$ST20 chk=$CHK20"
+fi
+
+# ---------- AT-21 (extra, Fase 2): laporan = bukti tertelusur via API detail task ----------
+DET21=$(curl -s -m 10 "$BASE/api/tasks/$AT19_ID")
+R21_OK=0
+CHK21=$(printf '%s' "$DET21" | python3 -c 'import json, sys, os
+try:
+    d = json.loads(sys.stdin.read())
+    t = d["task"]
+    types = [e["type"] for e in d["events"]]
+    ok_state = t["state"] == "succeeded"
+    ok_events = all(x in types for x in ("task_created","task_running","task_succeeded","artifacts_written"))
+    ok_art = any(a in ("stdout.txt","meta.json") for a in d["artifacts"])
+    print("OK" if ok_state and ok_events and ok_art else "state=%s events=%s art=%s" % (ok_state, ok_events, d["artifacts"]))
+except Exception as e:
+    print(f"ERR {e}")')
+[ "$CHK21" = "OK" ] && R21_OK=1
+if [ "$R21_OK" = "1" ]; then
+  record "AT-21(extra)" "PASS" "GET /api/tasks/$AT19_ID → state=succeeded + events lengkap (task_created→…→artifacts_written) + artifacts stdout/meta; laporan flow tertelusur lewat API kontrol"
+else
+  record "AT-21(extra)" "FAIL" "chk=$CHK21"
+fi
+
 # ---------- shutdown ----------
 kill_service_soft
 kill -9 "$(cat "$PIDFILE")" 2>/dev/null
@@ -508,12 +605,12 @@ sleep 0.3
 # ---------- EVIDENCE.md ----------
 TS=$(date -Iseconds)
 {
-  echo "# DhaherOS — EVIDENCE (verify_at.sh run-1, slice-2)"
+  echo "# DhaherOS — EVIDENCE (verify_at.sh run-2, Fase 2 flow executor)"
   echo ""
   echo "- Timestamp: $TS"
   echo "- Service: bun src/index.ts (fresh db, port 3031) — start/stop oleh script ini (pid di logs/service.pid, log: logs/service-verify.log)"
   echo "- Db: data/dhaheros.db | Workspace uji: workspaces/ws-at* | Artefak: artifacts/<task_id>/"
-  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13, AT-13b, AT-14, AT-15, AT-16 = slice-2 retry/reconcile/budget/transisi; AT-09, AT-17, AT-18 extra)"
+  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20 = Fase 2 flow; AT-09/17/18/21 extra)"
   echo "- Metode: bash + curl (API) + python3 (cek langsung db/events & artefak). Tidak ada hasil diklaim tanpa perintah nyata."
   echo ""
   echo "| AT | Hasil | Bukti ringkas |"
@@ -527,6 +624,7 @@ TS=$(date -Iseconds)
   echo "- Executor membungkus command dgn 'exec >stdout.txt 2>stderr.txt' ke artifacts dir (script tersimpan sbg task_command.sh) — workaround bug pipe Bun 1.3.14 saat kill(); bukti stdout/exit tetap lengkap."
   echo "- AT-09: service dijalankan dengan env dummy FAKE_SECRET; child executor sengaja env bersih (PATH/HOME) — nilai dummy diverifikasi TIDAK ada di artifacts/events/db (nilai tidak dicantumkan di file ini)."
   echo "- Slice-2 (run-1): (1) retry idempotent — hanya bila task punya idempotency_key, state failed/uncertain, dan budget tersisa (AT-13/13b); (2) rekonsiliasi uncertain — re-run idempoten satu-satunya jalur otomatis yang sah, tanpa key tetap uncertain (AT-16); (3) budget AT-12 penuh — per-task (timer mid-run kill + failed budget_exhausted, retry ditolak) dan global (cap total runtime, task baru ditolak; override env DHOS_GLOBAL_BUDGET_SEC utk uji) (AT-14/18); (4) transisi invalid via API → 409 + event transition_denied ter-audit (AT-15); (5) audit query API — GET /api/events?from&to + GET /api/events/summary (AT-17). Validasi criteria tetap catatan manusia (tidak ada auto-eval)."
+  echo "- Fase 2 (run-2): alur executor nyata 'src/flow.ts' — step bernama berurutan di workspace, artefak per step (out/steps/<nn>-<name>/), diff snapshot sha256 sebelum/sesudah (outdir di-exclude dari snapshot), laporan report.json (status per step + diff + alasan); komposisi: flow dijalankan SEBAGAI TASK lewat control plane :3031 (timeout/cancel/budget/recovery berlaku juga utk flow). AT-19 happy-path+diff, AT-20 fail-stop (sisa step skipped, tanpa efek), AT-21 traceability via API."
   echo "- Script ini exit non-zero bila ada FAIL. Reproduksi: \`bash verify_at.sh\`."
 } > "$EV"
 
