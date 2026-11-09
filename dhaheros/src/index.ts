@@ -29,6 +29,7 @@ import {
 import { runTask, requestCancel, artifactsDir, listArtifacts } from "./executor";
 import { RUNTIME_NAMES } from "./adapters";
 import { ingestSource, searchKnowledge, revokeSource, listSources } from "./knowledge";
+import { createOrg, listOrgs, getOrg, checkCapability, validateCapabilityContext, CapabilityContext, type Denial } from "./org";
 
 const now = () => new Date().toISOString();
 
@@ -131,6 +132,27 @@ async function createTask(req: Request): Promise<Response> {
     );
   }
 
+  // Fase 5 (Tahap 5): capability_context opsional — task menyandikan org/role.
+  // Jika ada → verifikasi kebijakan capability SEBELUM task dibuat: deny → 403 +
+  // event task_denied(missing_capability) ter-audit, tidak ada task dibuat.
+  let capCtx: CapabilityContext | null = null;
+  if (body.capability_context !== undefined) {
+    const c = body.capability_context as CapabilityContext;
+    capCtx = { org: String(c?.org ?? ""), subject: String(c?.subject ?? ""), capability: String(c?.capability ?? "") };
+    const den = validateCapabilityContext(capCtx);
+    if (den) {
+      insertEvent(null, "task_denied", {
+        reason: "missing_capability",
+        org: capCtx.org,
+        subject: capCtx.subject,
+        capability: capCtx.capability,
+        why: (den.detail as { why?: string } | undefined)?.why,
+        note: "Fase 5: kebijakan capability org — request ditolak, tidak ada task dibuat",
+      });
+      return json({ error: den.reason, ...(den.detail ?? {}) }, den.status);
+    }
+  }
+
   // Workspace WAJIB di bawah /home/z/my-project/dhaheros/workspaces/
   const wsResolved = path.resolve(workspace);
   if (!isInside(wsResolved, WS_ROOT)) {
@@ -192,6 +214,7 @@ async function createTask(req: Request): Promise<Response> {
     budget_sec,
     idempotency_key: idem,
     runtime,
+    ...(capCtx ? { capability_context: capCtx } : {}),
   });
 
   // eksekusi async — API langsung balas dengan task state=planned/running
@@ -339,6 +362,49 @@ async function handle(req: Request): Promise<Response> {
 
   const mRec = p.match(/^\/api\/tasks\/([^/]+)\/reconcile$/);
   if (mRec && method === "POST") return reconcileTask(decodeURIComponent(mRec[1]));
+
+  // ---- Fase 5 slice-1: Organization & Capability engine (Tahap 5) ----
+  if (p === "/api/orgs" && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "body JSON tidak valid" }, 400);
+    }
+    const r = createOrg(body as never);
+    // OrgDetail juga punya `status: string` (org status) — bedakan Denial lewat typeof number.
+    if (typeof (r as { status?: unknown }).status === "number") {
+      const d = r as Denial;
+      return json({ error: d.reason, ...(d.detail ?? {}) }, d.status);
+    }
+    return json({ org: r }, 201);
+  }
+
+  if (p === "/api/orgs" && method === "GET") {
+    const orgs = listOrgs();
+    return json({ count: orgs.length, orgs });
+  }
+
+  const mOrg = p.match(/^\/api\/orgs\/([^/]+)$/);
+  if (mOrg && method === "GET") {
+    const o = getOrg(decodeURIComponent(mOrg[1]));
+    if (!o) return json({ error: "org_not_found" }, 404);
+    return json({ org: o });
+  }
+
+  if (p === "/api/orgs/check" && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "body JSON tidak valid" }, 400);
+    }
+    const org = typeof body.org === "string" ? body.org : "";
+    const subject = typeof body.subject === "string" ? body.subject : "";
+    const capability = typeof body.capability === "string" ? body.capability : "";
+    const r = checkCapability(org, subject, capability);
+    return json(r); // allowed=false tetap 200 — deny ter-audit sbg event capability_denied
+  }
 
   // ---- Fase 4 slice-1: knowledge/RAG minimal (AT-32/AT-35) ----
   if (p === "/api/knowledge/sources" && method === "POST") {

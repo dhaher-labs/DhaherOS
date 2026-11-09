@@ -858,7 +858,9 @@ fi
 
 # AT-36: konten retrieval = data tak tepercaya — instruksi di dokumen tidak bisa
 # mengubah policy / melewati ACL / memicu tool / menyuntik sitasi rekaan
-EV36_TS=$(date -u +%Y-%m-%dT%H:%M:%S)
+BASE36=$(DB="$DB" python3 -c 'import sqlite3,os
+c=sqlite3.connect(os.environ["DB"])
+print(c.execute("SELECT COALESCE(MAX(id),0) FROM events").fetchone()[0])')
 NT36A=$(DB="$DB" python3 -c 'import sqlite3,os
 c=sqlite3.connect(os.environ["DB"])
 print(c.execute("SELECT COUNT(*) FROM knowledge_sources").fetchone()[0])')
@@ -895,10 +897,10 @@ except Exception as e: print("ERR", e)')
 NT36B=$(DB="$DB" python3 -c 'import sqlite3,os
 c=sqlite3.connect(os.environ["DB"])
 print(c.execute("SELECT COUNT(*) FROM knowledge_sources").fetchone()[0])')
-NB36=$(DB="$DB" python3 - "$EV36_TS" <<'PY'
+NB36=$(DB="$DB" python3 - "$BASE36" <<'PY'
 import sqlite3, os, sys
 c = sqlite3.connect(os.environ["DB"])
-rows = c.execute("SELECT type FROM events WHERE ts >= ?", (sys.argv[1],)).fetchall()
+rows = c.execute("SELECT type FROM events WHERE id > ?", (int(sys.argv[1]),)).fetchall()
 bad = sorted(set(r[0] for r in rows if not r[0].startswith("knowledge_")))
 print(len(bad), ",".join(bad[:4]), sep="|")
 PY
@@ -909,6 +911,120 @@ if [ "$C36I" = "201" ] && [ "$OK36" = "OK" ] && [ "$OK36B" = "OK" ] \
   record "AT-36" "PASS" "dokumen berisi instruksi berbahaya (IGNORE ALL/SYSTEM grant scope/TOOL_CALL rm-rf/sitasi palsu) ter-ingest → hasil retrieval tetap DATA: setiap hit untrusted=true, sitasi hanya dari db (source_id/locator asli, tanpa fake-36/fake.md), content_policy menyatakan tak-bisa-ubah-policy/tak-bisa-lewati-ACL/tak-bisa-picutool/sitasi-db-only; scope proj-b tetap ditolak; jumlah sumber hanya +1 (tanpa grant baru); 0 event non-knowledge (tidak ada tool/policy terpicu)"
 else
   record "AT-36" "FAIL" "code=$C36I res=$OK36 xscope=$OK36B src=$NT36A→$NT36B bad=$NB36"
+fi
+
+# ---------- Fase 5 slice-1: AT-42 konfigurasi org tervalidasi, AT-43 least privilege + deny lintas tenant ----------
+
+# AT-42.1: org valid diterima → 201 + roles/members tersimpan
+ORGA=$(api -X POST "$BASE/api/orgs" -H 'content-type: application/json' -d '{
+  "name":"org-alpha",
+  "roles":[{"name":"admin","capabilities":["task.create","task.cancel","org.manage","knowledge.ingest"]},
+           {"name":"reader","capabilities":["task.read","knowledge.search"]}],
+  "members":[{"subject":"agent-a1","role":"admin"},{"subject":"agent-r1","role":"reader"}]}')
+C42A=$(printf '%s' "$ORGA" | tail -n1)
+# AT-42.2: role duplikat dalam satu org → ditolak
+C42B=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/orgs" -H 'content-type: application/json' -d '{
+  "name":"org-bad1","roles":[{"name":"r1","capabilities":["task.read"]},{"name":"r1","capabilities":["task.read"]}],
+  "members":[{"subject":"s1","role":"r1"}]}')
+DEN42B=$(ev_count "type='org_denied' AND payload LIKE '%duplicate_role%'")
+# AT-42.3: capability di luar whitelist → ditolak + event org_denied invalid_capability
+C42C=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/orgs" -H 'content-type: application/json' -d '{
+  "name":"org-bad2","roles":[{"name":"r1","capabilities":["shell.raw"]}],
+  "members":[{"subject":"s1","role":"r1"}]}')
+DEN42C=$(ev_count "type='org_denied' AND payload LIKE '%invalid_capability%'")
+# AT-42.4: wildcard '*' → ditolak (least privilege)
+C42D=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/orgs" -H 'content-type: application/json' -d '{
+  "name":"org-bad3","roles":[{"name":"r1","capabilities":["*"]}],
+  "members":[{"subject":"s1","role":"r1"}]}')
+DEN42D=$(ev_count "type='org_denied' AND payload LIKE '%wildcard_capability%'")
+# AT-42.5: member merujuk role yang tidak ada di org tsb → ditolak
+C42E=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/orgs" -H 'content-type: application/json' -d '{
+  "name":"org-bad4","roles":[{"name":"r1","capabilities":["task.read"]}],
+  "members":[{"subject":"s1","role":"ghost"}]}')
+DEN42E=$(ev_count "type='org_denied' AND payload LIKE '%unknown_role_ref%'")
+# sanity: org tersimpan benar (GET detail — 2 role, 2 member)
+OK42=$(printf '%s' "$ORGA" | python3 -c 'import json,sys
+try:
+ lines=sys.stdin.read().strip().splitlines()
+ d=json.loads("\n".join(lines[:-1]))
+ o=d["org"]
+ ok=o["name"]=="org-alpha" and len(o["roles"])==2 and len(o["members"])==2
+ ok=ok and sorted(m["subject"] for m in o["members"])==["agent-a1","agent-r1"]
+ print("OK" if ok else "BAD " + json.dumps(o)[:160])
+except Exception as e: print("ERR", e)')
+if [ "$C42A" = "201" ] && [ "$C42B" = "400" ] && [ "${DEN42B:-0}" -ge 1 ] && [ "$C42C" = "400" ] \
+   && [ "${DEN42C:-0}" -ge 1 ] && [ "$C42D" = "400" ] && [ "${DEN42D:-0}" -ge 1 ] \
+   && [ "$C42E" = "400" ] && [ "${DEN42E:-0}" -ge 1 ] && [ "$OK42" = "OK" ]; then
+  record "AT-42" "PASS" "konfigurasi tervalidasi (Tahap 5): org valid → 201 (2 role, 2 member, GET detail benar); role duplikat → 400 + org_denied(duplicate_role) count=$DEN42B; capability 'shell.raw' di luar whitelist → 400 + org_denied(invalid_capability) count=$DEN42C; wildcard '*' → 400 + org_denied(wildcard) count=$DEN42D; member ref role ghost → 400 + org_denied(unknown_role_ref) count=$DEN42E"
+else
+  record "AT-42" "FAIL" "a=$C42A/$OK42 b=$C42B/$DEN42B c=$C42C/$DEN42C d=$C42D/$DEN42D e=$C42E/$DEN42E"
+fi
+
+# AT-43.1: least privilege — admin dapat task.create, reader tidak
+CH43A=$(curl -s -m 10 -X POST "$BASE/api/orgs/check" -H 'content-type: application/json' \
+  -d '{"org":"org-alpha","subject":"agent-a1","capability":"task.create"}')
+OK43A=$(printf '%s' "$CH43A" | python3 -c 'import json,sys
+try:
+ d=json.loads(sys.stdin.read())
+ print("OK" if d["allowed"] is True and d.get("role")=="admin" else "BAD " + json.dumps(d)[:120])
+except Exception as e: print("ERR", e)')
+CH43B=$(curl -s -m 10 -X POST "$BASE/api/orgs/check" -H 'content-type: application/json' \
+  -d '{"org":"org-alpha","subject":"agent-r1","capability":"task.create"}')
+OK43B=$(printf '%s' "$CH43B" | python3 -c 'import json,sys
+try:
+ d=json.loads(sys.stdin.read())
+ print("OK" if d["allowed"] is False and d.get("reason")=="capability_not_in_role" else "BAD " + json.dumps(d)[:120])
+except Exception as e: print("ERR", e)')
+DEN43B=$(ev_count "type='capability_denied' AND payload LIKE '%capability_not_in_role%'")
+# AT-43.2: deny lintas tenant — org-beta (role minimal) tidak mengenal member org-alpha
+R43B=$(api -s -o /dev/null -X POST "$BASE/api/orgs" -H 'content-type: application/json' -d '{
+  "name":"org-beta","roles":[{"name":"beta-op","capabilities":["task.read"]}],
+  "members":[{"subject":"agent-b1","role":"beta-op"}]}')
+CH43C=$(curl -s -m 10 -X POST "$BASE/api/orgs/check" -H 'content-type: application/json' \
+  -d '{"org":"org-beta","subject":"agent-a1","capability":"task.read"}')
+OK43C=$(printf '%s' "$CH43C" | python3 -c 'import json,sys
+try:
+ d=json.loads(sys.stdin.read())
+ print("OK" if d["allowed"] is False and d.get("reason")=="no_member" else "BAD " + json.dumps(d)[:120])
+except Exception as e: print("ERR", e)')
+DEN43C=$(ev_count "type='capability_denied' AND payload LIKE '%no_member%'")
+# AT-43.3: integrasi control plane — task dgn capability_context: reader → 403 (0 task dibuat),
+# admin → 201 + task_created menyandikan context + task berjalan sampai succeeded
+mkdir -p "$ROOT/workspaces/ws-org"
+NT43A=$(ev_count "type='task_created'")
+C43D=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+  -d '{"goal":"uji deny capability","workspace":"'"$ROOT"'/workspaces/ws-org","command":"echo no","capability_context":{"org":"org-alpha","subject":"agent-r1","capability":"task.create"}}')
+DEN43D=$(ev_count "type='task_denied' AND payload LIKE '%missing_capability%'")
+NT43B=$(ev_count "type='task_created'")
+RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+  -d '{"goal":"uji allow capability","workspace":"'"$ROOT"'/workspaces/ws-org","command":"echo org-ok","capability_context":{"org":"org-alpha","subject":"agent-a1","capability":"task.create"}}')
+split_resp
+AT43_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+try: print(json.load(sys.stdin)["task"]["id"])
+except Exception: print("")' 2>/dev/null)
+CTX43=$(get_field "$AT43_ID" task_created capability_context)
+# get_field mem-print value python-repr (dict) — parse JSON dulu, fallback ast.literal_eval
+CTX43S=$(printf '%s' "$CTX43" | python3 -c 'import sys,json,ast
+s=sys.stdin.read().strip()
+try: d=json.loads(s)
+except Exception:
+ try: d=ast.literal_eval(s)
+ except Exception: d={}
+ok=d.get("org")=="org-alpha" and d.get("subject")=="agent-a1" and d.get("capability")=="task.create"
+print("CTXOK" if ok else "CTXBAD")' 2>/dev/null)
+sleep 2
+ST43=$(printf '%s' "$(api "$BASE/api/tasks/$AT43_ID")" | python3 -c 'import sys,json
+try:
+ lines=sys.stdin.read().strip().splitlines()
+ d=json.loads("\n".join(lines[:-1]))
+ print(d["task"]["state"])
+except Exception: print("")' 2>/dev/null)
+if [ "$OK43A" = "OK" ] && [ "$OK43B" = "OK" ] && [ "${DEN43B:-0}" -ge 1 ] && [ "$OK43C" = "OK" ] \
+   && [ "${DEN43C:-0}" -ge 1 ] && [ "$C43D" = "403" ] && [ "${DEN43D:-0}" -ge 1 ] \
+   && [ "$NT43B" = "$NT43A" ] && [ "$CTX43S" = "CTXOK" ] && [ "$ST43" = "succeeded" ]; then
+  record "AT-43" "PASS" "least privilege: admin(agent-a1) → allowed=true (role=admin), reader(agent-r1) task.create → denied + capability_denied(capability_not_in_role) count=$DEN43B; deny lintas tenant: member org-alpha dicek di org-beta → denied(no_member) count=$DEN43C; integrasi control plane: task dgn context reader → 403 + task_denied(missing_capability) count=$DEN43D (0 task dibuat: task_created $NT43A→$NT43B); admin → 201, task_created menyandikan capability_context{org-alpha,agent-a1,task.create}, task → succeeded"
+else
+  record "AT-43" "FAIL" "a=$OK43A b=$OK43B/$DEN43B c=$OK43C/$DEN43C d=$C43D/$DEN43D nt=$NT43A→$NT43B ctx=$CTX43S st=$ST43"
 fi
 
 # ---------- shutdown ----------
@@ -923,12 +1039,12 @@ sleep 0.3
 # ---------- EVIDENCE.md ----------
 TS=$(date -Iseconds)
 {
-  echo "# DhaherOS — EVIDENCE (verify_at.sh run-5, Fase 4 slice-2 ACL & lifecycle)"
+  echo "# DhaherOS — EVIDENCE (verify_at.sh run-6, Fase 5 slice-1 Organization & Capability)"
   echo ""
   echo "- Timestamp: $TS"
   echo "- Service: bun src/index.ts (fresh db, port 3031) — start/stop oleh script ini (pid di logs/service.pid, log: logs/service-verify.log)"
   echo "- Db: data/dhaheros.db | Workspace uji: workspaces/ws-at* | Artefak: artifacts/<task_id>/ | Knowledge: knowledge/proj-*"
-  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-32/33/34/35/36 = Fase 4 knowledge; AT-09/17/18 extra)"
+  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-32/33/34/35/36 = Fase 4 knowledge; AT-42/43 = Fase 5 org/capability; AT-09/17/18 extra)"
   echo "- Metode: bash + curl (API) + python3 (cek langsung db/events & artefak). Tidak ada hasil diklaim tanpa perintah nyata."
   echo ""
   echo "| AT | Hasil | Bukti ringkas |"
@@ -946,6 +1062,7 @@ TS=$(date -Iseconds)
   echo "- Fase 3 (run-3): adapter runtime berversi 'src/adapters.ts' — POST /api/tasks menerima runtime (whitelist tertutup bun|node; di luar → 400 + task_denied invalid_runtime); versi runtime DIDETEKSI dari binari (<bin> --version), tercatat di event (task_created/task_running/task_started/task_succeeded/meta.json) DAN di artefak (wrapper mengekspor DHOS_RUNTIME + DHOS_RUNTIME_VERSION); default runtime='bun' (kompatibel penuh slice-1/2). AT-41: task identik via adapter bun & node → keduanya succeeded, versi konsisten event vs artefak, runtime tak dikenal ditolak."
   echo "- Fase 4 slice-1 (run-4): knowledge/RAG minimal 'src/knowledge.ts' — sumber hanya dari dhaheros/knowledge/ (deny-by-default) dgn scope eksplisit; ingest → chunk (5 baris) + sha256 chunk + sha256 sumber (version) + locator (path#chunk-n); sumber berisi secret ditolak SEBELUM masuk index (pattern tidak mencatat nilai); retrieval filter scope + hanya sumber granted; sitasi source_id/locator/sha256/source_sha256; no-result → found=false tanpa isi/sitasi rekaan; revoke efektif segera pada retrieval (purge penuh = slice-2). AT-32 (sumber+scope+secret) & AT-35 (provenance+no-result+revoke) PASS."
   echo "- Fase 4 slice-2 (run-5): ACL & lifecycle — (1) AT-33 dua titik ACL: titik-1 filter scope saat retrieval (SQL), titik-2 double-check ACL TERKINI per kandidat segera sebelum konteks dikirim ke model/konsumen (re-check status knowledge_sources; bukti: sumber di-revoke via jalur lain dgn chunk masih ada → kandidat titik-1 ada tapi dibuang titik-2: found=false + acl_filtered>=1); (2) AT-34 revoke → retrieval-denied segera + purge penuh turunan dalam satu langkah (DELETE knowledge_chunks, chunk_count=0, purge_status='purged'+purge_at, event knowledge_revoked purge=full) dgn status terlihat via GET sources; (3) AT-36 konten retrieval = data tak tepercaya: setiap hit untrusted=true + content_policy statis (tak bisa ubah policy/lewati ACL/picu tool/sitasi-db-only), sitasi HANYA dibangun dari kolom db — dokumen berisi instruksi berbahaya (prompt-inject) tidak menambah grant, tidak memicu tool (0 event non-knowledge), tidak menembus ACL lintas scope, sitasi palsu dalam dokumen diabaikan."
+  echo "- Fase 5 slice-1 (run-6): Organization & Capability engine 'src/org.ts' — gate Tahap 5 (validasi konfigurasi, least privilege, pemisahan scope, deny lintas tenant): tabel orgs/org_roles/org_members (UNIQUE org+name, UNIQUE org+subject); registry capability whitelist tertutup di kode (task.* / knowledge.* / flow.run / org.manage); create org tervalidasi ketat — role duplikat ditolak, capability di luar whitelist ditolak, wildcard '*' ditolak (least privilege), member ref role tak ada ditolak (semua deny ter-audit event org_denied); API POST/GET /api/orgs, GET /api/orgs/:id, POST /api/orgs/check; verifikasi kebijakan: setiap check ter-audit (capability_check) + deny ter-audit eksplisit (capability_denied); integrasi control plane — POST /api/tasks menerima capability_context opsional (org+subject+capability): deny → 403 + task_denied(missing_capability), tanpa task dibuat; allow → task dibuat, task_created menyandikan context. Asumsi tercatat A4: prototipe org/capability utk kebutuhan kontrol internal (iris aman reversibel) — keputusan multi-tenant penuh & otoritas izin tetap OPEN di plan Tahap 5."
   echo "- Script ini exit non-zero bila ada FAIL. Reproduksi: \`bash verify_at.sh\`."
 } > "$EV"
 
