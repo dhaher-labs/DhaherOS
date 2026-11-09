@@ -2369,3 +2369,4 @@ Task ID: 13-b
 Agent: cron-gl-ship-throttled
 Waktu: 2026-11-09T01:04:57Z
 Hasil: repo lama 84098045 masih HTTP 200 (1 panggilan, tanpa retry; path blackhornet-deletion_scheduled-84098045, marked_for_deletion_at 2026-10-27) — belum terhapus final. Sesuai 3a: tanpa aksi (no clone/push/create). Ship ditunggu hingga repo lama 404.
+Task ID: 31 sub-run 20261109-1002 | pages | OK | v=v7.0.0 sync=0/4 (state DRIFT terakhir; tanpa hardcode)
