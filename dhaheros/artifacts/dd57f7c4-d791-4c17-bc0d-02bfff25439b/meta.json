@@ -1,0 +1,12 @@
+{
+  "task_id": "dd57f7c4-d791-4c17-bc0d-02bfff25439b",
+  "command": "echo smoke-ok > s.txt",
+  "workspace": "/home/z/my-project/dhaheros/workspaces/ws-smoke",
+  "exit_code": 0,
+  "timed_out": false,
+  "cancel_requested": false,
+  "duration_ms": 5,
+  "state": "succeeded",
+  "reason": "exit_code=0",
+  "finished_at": "2026-11-09T09:36:03.080Z"
+}

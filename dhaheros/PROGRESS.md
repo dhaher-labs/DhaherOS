@@ -45,4 +45,4 @@
 
 ## Eval log (append-only oleh Task ID 51)
 
-- (belum ada entri)
+- 2026-11-09 16:35 WIB | build:berjalan | dev:200 | temuan:(1) Fase 0 selesai — ASSET_AUDIT.md run-0 terisi (bun 1.3.14, node 24.22.2, python 3.12.16, git 2.47.3; rustc/cargo tidak ada; catatan audit "/home/z/blackhornet TIDAK ADA" ditulis 09:21, kini sudah di-restore restore_bh.sh 10:02 WIB HEAD=fbce17d); slice-1 control plane (src/db.ts, executor.ts, index.ts, paths.ts) ada & lolos `bun build` 0 error (tsc --noEmit tidak dipakai: tidak ada tsconfig di dhaheros, tanpa itu tsc mem-pickup proyek nexus — catat utk slice berikutnya); (2) docs/EVIDENCE.md BELUM ADA → AT-01..AT-08/AT-11/AT-12 belum terbukti; tidak ada error runtime berulang di dev.log; supervisor PID 1482 ALIVE | next utk Task 52: jalankan `bash verify_at.sh` hingga semua AT PASS, tulis bukti ke docs/EVIDENCE.md, commit, lalu update status Fase 1 di PROGRESS.md.
