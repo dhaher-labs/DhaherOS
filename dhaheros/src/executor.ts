@@ -1,7 +1,7 @@
 // DhaherOS control plane — executor (Bun.spawn, cwd=workspace, artifacts, timeout, cancel)
 // AT-03: timeout → kill + failed (bukan sukses). AT-04: cancel → cancelled/uncertain.
 // AT-09: child env BERSIH (PATH/HOME saja) — secret di env parent tidak diwarisi proses task.
-import { mkdirSync, writeFileSync, readdirSync, existsSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { ARTIFACTS_ROOT } from "./paths";
 import { getTask, insertEvent, transitionTo, TaskRow } from "./db";
@@ -43,11 +43,20 @@ export async function runTask(id: string): Promise<void> {
 
   let proc: ReturnType<typeof Bun.spawn>;
   try {
-    proc = Bun.spawn(["/bin/sh", "-c", t.command], {
+    // CATATAN runtime (Bun 1.3.14): membaca stdout/stderr "pipe" + kill() membuat proc.exited
+    // menggantung (bug pipe Bun). Solusi: tangkap output via redirect shell ke file artefak
+    // (exec >stdout.txt 2>stderr.txt) — bukti tetap lengkap, tanpa deadlock, tanpa sukses palsu.
+    const scriptPath = path.join(dir, "task_command.sh");
+    writeFileSync(
+      scriptPath,
+      `exec >'${dir}/stdout.txt' 2>'${dir}/stderr.txt'\n${t.command}\n`,
+      { mode: 0o600 }
+    );
+    proc = Bun.spawn(["/bin/sh", scriptPath], {
       cwd: t.workspace,
       env: childEnv(t.workspace),
-      stdout: "pipe",
-      stderr: "pipe",
+      stdout: "ignore",
+      stderr: "ignore",
       stdin: "ignore",
     });
   } catch (e) {
@@ -57,7 +66,7 @@ export async function runTask(id: string): Promise<void> {
 
   const handle: RunHandle = { proc, cancelRequested: false, timedOut: false };
   runs.set(id, handle);
-  insertEvent(id, "task_started", { pid: proc.pid, timeout_sec: t.timeout_sec });
+  insertEvent(id, "task_started", { pid: proc.pid, timeout_sec: t.timeout_sec, wrapper: "exec-redirect-to-artifacts" });
 
   const timer = setTimeout(() => {
     handle.timedOut = true;
@@ -68,18 +77,17 @@ export async function runTask(id: string): Promise<void> {
     }
   }, t.timeout_sec * 1000);
 
-  const outP = new Response(proc.stdout as ReadableStream).text();
-  const errP = new Response(proc.stderr as ReadableStream).text();
   const exitCode = await proc.exited;
   clearTimeout(timer);
   runs.delete(id);
 
-  const stdout = await outP;
-  const stderr = await errP;
+  const stdout = existsSync(path.join(dir, "stdout.txt"))
+    ? readFileSync(path.join(dir, "stdout.txt"), "utf8")
+    : "";
+  const stderr = existsSync(path.join(dir, "stderr.txt"))
+    ? readFileSync(path.join(dir, "stderr.txt"), "utf8")
+    : "";
   const durationMs = Date.now() - startedAt;
-
-  writeFileSync(path.join(dir, "stdout.txt"), stdout);
-  writeFileSync(path.join(dir, "stderr.txt"), stderr);
 
   // Keputusan state: klaim selalu konsisten dengan bukti (AT-03/AT-07).
   let nextState: string;
@@ -115,7 +123,10 @@ export async function runTask(id: string): Promise<void> {
     reason,
     finished_at: new Date().toISOString(),
   };
-  writeFileSync(path.join(dir, "meta.json"), JSON.stringify(meta, null, 2));
+  writeFileSync(
+    path.join(dir, "meta.json"),
+    JSON.stringify({ ...meta, stdout_bytes: stdout.length, stderr_bytes: stderr.length }, null, 2)
+  );
 
   const ok = transitionTo(id, nextState, evType, {
     reason,
@@ -125,7 +136,7 @@ export async function runTask(id: string): Promise<void> {
   });
   insertEvent(id, "artifacts_written", {
     dir,
-    files: ["stdout.txt", "stderr.txt", "meta.json"],
+    files: ["task_command.sh", "stdout.txt", "stderr.txt", "meta.json"],
     state_after: nextState,
   });
   if (!ok) {

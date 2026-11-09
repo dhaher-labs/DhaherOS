@@ -1,0 +1,4 @@
+AT-01|FAIL|id=400e199e-cdff-4d11-922c-de1c813e1b6b state=succeeded (resp_code=201)
+AT-02|PASS|setelah kill -9 + restart: state=uncertain (bukan succeeded); event recovery=1; boot log recovered=1
+AT-03|FAIL|task cac14929-5ff5-4bd2-9bfc-dd40a349cc05 tidak mencapai state terminal
+AT-04|PASS|cancel http=202 → state=cancelled (terbedakan dari succeeded; proses dihentikan)

@@ -287,8 +287,9 @@ APIEV_DIR=$(printf '%s' "$APIEV" | sed -n 2p)
 APIEV_ART=$(printf '%s' "$APIEV" | sed -n 3p)
 DBEV_T=$(printf '%s' "$T11" | python3 -c 'import sys,json;print(",".join(json.load(sys.stdin)["db_events"]))' 2>/dev/null)
 if [ "$APIEV_T" = "$DBEV_T" ] && printf '%s' "$APIEV_T" | grep -q "task_created,task_running,task_succeeded,artifacts_written" \
-   && [ -d "$APIEV_DIR" ] && printf '%s' "$APIEV_ART" | grep -q "meta.json" && printf '%s' "$APIEV_ART" | grep -q "stdout.txt"; then
-  record "AT-11" "PASS" "GET /api/tasks/$AT01_ID → events API=events DB ($APIEV_T); artifacts_dir via API eksis di disk dgn meta.json+stdout.txt (task→events→artifacts tertelusur)"
+   && [ -d "$APIEV_DIR" ] && printf '%s' "$APIEV_ART" | grep -q "meta.json" && printf '%s' "$APIEV_ART" | grep -q "stdout.txt" \
+   && printf '%s' "$APIEV_ART" | grep -q "task_command.sh"; then
+  record "AT-11" "PASS" "GET /api/tasks/$AT01_ID → events API == events DB ($APIEV_T); artifacts_dir via API eksis di disk dgn task_command.sh+stdout.txt+meta.json (task→events→artifacts tertelusur)"
 else
   record "AT-11" "FAIL" "api_events=$APIEV_T db_events=$DBEV_T dir=$APIEV_DIR artifacts=$APIEV_ART"
 fi
@@ -330,6 +331,7 @@ TS=$(date -Iseconds)
   echo ""
   echo "## Catatan"
   echo "- AT-02: restart = SIGKILL ke service lalu start ulang dgn db yang sama; recovery menandai running→uncertain + event recovery (tanpa sukses palsu)."
+  echo "- Executor membungkus command dgn 'exec >stdout.txt 2>stderr.txt' ke artifacts dir (script tersimpan sbg task_command.sh) — workaround bug pipe Bun 1.3.14 saat kill(); bukti stdout/exit tetap lengkap."
   echo "- AT-09: service dijalankan dengan env dummy FAKE_SECRET; child executor sengaja env bersih (PATH/HOME) — nilai dummy diverifikasi TIDAK ada di artifacts/events/db (nilai tidak dicantumkan di file ini)."
   echo "- Script ini exit non-zero bila ada FAIL. Reproduksi: \`bash verify_at.sh\`."
 } > "$EV"
