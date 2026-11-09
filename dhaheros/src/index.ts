@@ -39,6 +39,10 @@ import {
   startWorkflowRun,
 } from "./workflow";
 import { createProvider, getProvider, listProviders, testProvider, setSecret, listSecrets } from "./providers";
+import {
+  createSchedule, listSchedules, getSchedule, deleteSchedule, setScheduleEnabled,
+  setKillSwitch, schedulerEnabled, schedulerStatus, startScheduler,
+} from "./scheduler";
 
 const now = () => new Date().toISOString();
 
@@ -53,6 +57,9 @@ insertEvent(null, "service_boot", {
 console.log(
   `[dhaheros-control-plane] listening on :${PORT} | recovery: ${recovered} task running→uncertain | global budget: ${GLOBAL_BUDGET_SEC}s`
 );
+
+// Fase 8 slice-2: scheduler internal (trigger interval iris aman, kill switch global)
+startScheduler();
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data, null, 2), {
@@ -591,6 +598,54 @@ async function handle(req: Request): Promise<Response> {
       payload: JSON.parse(e.payload),
     }));
     return json({ count: events.length, events });
+  }
+
+  // ---- Fase 8 slice-2: scheduler internal (trigger/schedule iris aman) ----
+  if (p === "/api/schedules" && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "body JSON tidak valid" }, 400);
+    }
+    const r = createSchedule(body);
+    return json(r.body, r.status);
+  }
+  if (p === "/api/schedules" && method === "GET") return json({ count: listSchedules().length, schedules: listSchedules() });
+  if (p === "/api/scheduler/kill-switch" && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "body JSON tidak valid" }, 400);
+    }
+    if (typeof body.enabled !== "boolean") return json({ error: "wajib {enabled: boolean}" }, 400);
+    return json(setKillSwitch(body.enabled));
+  }
+  if (p === "/api/scheduler/status" && method === "GET") return json(schedulerStatus());
+  const mSched = p.match(/^\/api\/schedules\/([^/]+)$/);
+  if (mSched) {
+    const id = decodeURIComponent(mSched[1]);
+    if (method === "GET") {
+      const s = getSchedule(id);
+      return s ? json({ schedule: s }) : json({ error: "schedule tidak ditemukan" }, 404);
+    }
+    if (method === "DELETE") {
+      const r = deleteSchedule(id);
+      return json(r.body, r.status);
+    }
+    if (method === "POST") {
+      // POST /api/schedules/:id dengan {enabled: boolean} = enable/disable per schedule
+      let body: Record<string, unknown>;
+      try {
+        body = (await req.json()) as Record<string, unknown>;
+      } catch {
+        return json({ error: "body JSON tidak valid" }, 400);
+      }
+      if (typeof body.enabled !== "boolean") return json({ error: "wajib {enabled: boolean}" }, 400);
+      const r = setScheduleEnabled(id, body.enabled);
+      return json(r.body, r.status);
+    }
   }
 
   return json({ error: "not found", path: p }, 404);

@@ -1273,6 +1273,144 @@ else
   record "AT-47" "FAIL" "s=$C47S leak_ev=$LEAK_EV leak_resp=$LEAK_RESP leak_art=$LEAK_ART leak_log=$LEAK_LOG t1=$OK47T1 t2=$OK47T2 t3=$OK47T3 t4=$R47T4/$DEN47HP h=$C47H p=$C47P n=$C47N mock=$MOCK_OK"
 fi
 
+# ---------- Fase 8 slice-2: AT-SC scheduler internal iris aman (trigger interval, dedup window, kill switch, izin, budget, restart persist) ----------
+mkdir -p "$ROOT/workspaces/ws-sc"
+DB45="$ROOT/data/dhaheros.db"
+evcount_sc() { DB="$DB45" python3 -c "
+import sqlite3,sys
+d=sqlite3.connect('$DB45')
+t=sys.argv[1]
+print(d.execute('select count(*) from events where type=?',[t]).fetchone()[0])
+" "$1" 2>/dev/null; }
+# pastikan kill switch hidup utk awal blok (state dari blok lain tak mempengaruhi — tabel fresh)
+curl -s -m 5 -X POST "$BASE/api/scheduler/kill-switch" -H 'content-type: application/json' -d '{"enabled":true}' >/dev/null
+
+# ----- AT-SC-01: create schedule tervalidasi (deny ter-audit: interval < min, capability luar whitelist, workspace missing, org ghost) -----
+S1=$(curl -s -m 10 -X POST "$BASE/api/schedules" -H 'content-type: application/json' \
+  -d '{"name":"sc-ok","workspace":"'"$ROOT"'/workspaces/ws-sc","command":"echo sc-tick > sc.txt","interval_sec":2,"timeout_sec":10}')
+C1=$(printf '%s' "$S1" | python3 -c 'import sys,json
+try: print(json.load(sys.stdin).get("schedule",{}).get("id",""))
+except Exception: print("")' 2>/dev/null)
+D1A=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST "$BASE/api/schedules" -H 'content-type: application/json' \
+  -d '{"name":"sc-bad-int","workspace":"'"$ROOT"'/workspaces/ws-sc","command":"echo x","interval_sec":1}')
+D1B=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST "$BASE/api/schedules" -H 'content-type: application/json' \
+  -d '{"name":"sc-bad-cap","workspace":"'"$ROOT"'/workspaces/ws-sc","command":"echo x","interval_sec":5,"owner_org":"o1","owner_subject":"s1","capability":"shell.raw"}')
+D1C=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST "$BASE/api/schedules" -H 'content-type: application/json' \
+  -d '{"name":"sc-bad-ws","workspace":"'"$ROOT"'/workspaces/ws-nope","command":"echo x","interval_sec":5}')
+D1D=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST "$BASE/api/schedules" -H 'content-type: application/json' \
+  -d '{"name":"sc-bad-org","workspace":"'"$ROOT"'/workspaces/ws-sc","command":"echo x","interval_sec":5,"owner_org":"org-ghost-sc","owner_subject":"s1","capability":"task.create"}')
+DEN1=$(evcount_sc schedule_denied)
+if [ -n "$C1" ] && [ "$D1A" = "400" ] && [ "$D1B" = "400" ] && [ "$D1C" = "400" ] && [ "$D1D" = "400" ] && [ "$DEN1" -ge 4 ]; then
+  record "AT-SC-01" "PASS" "schedule valid → 201 (id=$C1, interval=2s); 4 pola invalid ditolak ter-audit: interval<min → 400, capability 'shell.raw' luar whitelist → 400, workspace missing → 400, org ghost → 400 (schedule_denied count=$DEN1)"
+else
+  record "AT-SC-01" "FAIL" "id='$C1' d=$D1A/$D1B/$D1C/$D1D den=$DEN1"
+fi
+
+# ----- AT-SC-02: trigger interval → task via control plane (dengan context) + event schedule_trigger -----
+sleep 5   # 2 interval
+N2=$(curl -s -m 10 "$BASE/api/tasks" | python3 -c 'import sys,json;print(json.load(sys.stdin)["count"])' 2>/dev/null)
+TR2=$(evcount_sc schedule_trigger)
+S2OK=$(curl -s -m 10 "$BASE/api/tasks" | python3 -c 'import sys,json
+print(sum(1 for t in json.load(sys.stdin)["tasks"] if (t.get("goal") or "")=="schedule:sc-ok" and t.get("state")=="succeeded"))' 2>/dev/null)
+if [ "$N2" -ge 1 ] && [ "$TR2" -ge 1 ] && [ "$S2OK" -ge 1 ]; then
+  record "AT-SC-02" "PASS" "trigger interval 2s → task dibuat via control plane (tasks=$N2, schedule_trigger=$TR2) dan task succeed (goal schedule:sc-ok → $S2OK succeeded — dedup key per window, zero cron eksternal)"
+else
+  record "AT-SC-02" "FAIL" "tasks=$N2 trig=$TR2 succ=$S2OK"
+fi
+
+# ----- AT-SC-03: dedup window — tanpa trigger dobel dalam 1 window -----
+B3=$(evcount_sc schedule_trigger); T3=$(curl -s -m 10 "$BASE/api/tasks" | python3 -c 'import sys,json;print(json.load(sys.stdin)["count"])' 2>/dev/null)
+sleep 1; # < interval: window sama → tick berikut tidak menambah task dgn key sama
+A3=$(evcount_sc schedule_trigger); T3b=$(curl -s -m 10 "$BASE/api/tasks" | python3 -c 'import sys,json;print(json.load(sys.stdin)["count"])' 2>/dev/null)
+IDEM3=$(DB="$DB45" python3 -c "
+import sqlite3
+d=sqlite3.connect('$DB45')
+n=d.execute(\"select count(*) from (select idempotency_key, count(*) c from tasks where idempotency_key like 'sched-%' group by idempotency_key having c>1)\").fetchone()[0]
+print(n)" 2>/dev/null)
+if [ "$IDEM3" = "0" ] && [ "$A3" -ge "$B3" ]; then
+  record "AT-SC-03" "PASS" "dedup window: 0 idempotency_key sched-* duplikat di db (trigger dgn key sama → idempotent, tak dobel per window); tasks $T3 → $T3b, schedule_trigger $B3 → $A3"
+else
+  record "AT-SC-03" "FAIL" "T3=$T3 T3b=$T3b dupkey=$IDEM3 trig $B3→$A3"
+fi
+
+# ----- AT-SC-04: kill switch global → tidak ada trigger baru + skip ter-audit; OFF → jalan lagi -----
+KSW=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST "$BASE/api/scheduler/kill-switch" -H 'content-type: application/json' -d '{"enabled":false}')
+KW0=$(evcount_sc scheduler_skipped); B4=$(evcount_sc schedule_trigger); T4=$(curl -s -m 10 "$BASE/api/tasks" | python3 -c 'import sys,json;print(json.load(sys.stdin)["count"])' 2>/dev/null)
+sleep 5   # ≥2 window saat kill switch aktif
+KW1=$(evcount_sc scheduler_skipped); A4=$(evcount_sc schedule_trigger); T4b=$(curl -s -m 10 "$BASE/api/tasks" | python3 -c 'import sys,json;print(json.load(sys.stdin)["count"])' 2>/dev/null)
+KS1=$(curl -s -m 10 "$BASE/api/events?type=scheduler_kill_switch" | python3 -c 'import sys,json;print(json.load(sys.stdin)["count"])' 2>/dev/null)
+curl -s -m 10 -X POST "$BASE/api/scheduler/kill-switch" -H 'content-type: application/json' -d '{"enabled":true}' >/dev/null
+T5=$(curl -s -m 10 "$BASE/api/tasks" | python3 -c 'import sys,json;print(json.load(sys.stdin)["count"])' 2>/dev/null); sleep 3
+T5b=$(curl -s -m 10 "$BASE/api/tasks" | python3 -c 'import sys,json;print(json.load(sys.stdin)["count"])' 2>/dev/null)
+if [ "$KSW" = "200" ] && [ "$T4" = "$T4b" ] && [ "$A4" = "$B4" ] && [ "$KW1" -gt "$KW0" ] && [ "$KS1" -ge 2 ] && [ "$T5b" -gt "$T5" ]; then
+  record "AT-SC-04" "PASS" "kill switch global: ON → task $T4→$T4b stabil + trigger $B4→$A4 (0 baru) + scheduler_skipped(kill_switch)=$KW1>$KW0 + event scheduler_kill_switch ter-audit ($KS1); OFF → trigger jalan lagi (tasks $T5→$T5b)"
+else
+  record "AT-SC-04" "FAIL" "ksw=$KSW T4=$T4/$T4b trig=$B4/$A4 skip=$KW0/$KW1 ks_ev=$KS1 after=$T5/$T5b"
+fi
+
+# ----- AT-SC-05: izin kurang → no-op jujur ter-audit TANPA task -----
+curl -s -m 10 -X POST "$BASE/api/orgs" -H 'content-type: application/json' \
+  -d '{"name":"org-sc","roles":[{"name":"viewer","capabilities":["task.read"]}],"members":[{"subject":"agent-sc","role":"viewer"}]}' >/dev/null
+S5=$(printf '%s' "$(curl -s -m 10 -X POST "$BASE/api/schedules" -H 'content-type: application/json' \
+  -d '{"name":"sc-deny","workspace":"'"$ROOT"'/workspaces/ws-sc","command":"echo no","interval_sec":2,"owner_org":"org-sc","owner_subject":"agent-sc","capability":"task.create"}')" | python3 -c 'import sys,json
+try: print(json.load(sys.stdin).get("schedule",{}).get("id",""))
+except Exception: print("")' 2>/dev/null)
+CD0=$(evcount_sc capability_denied); B5=$(curl -s -m 10 "$BASE/api/tasks" | python3 -c 'import sys,json;print(json.load(sys.stdin)["count"])' 2>/dev/null)
+sleep 5
+CD1=$(evcount_sc capability_denied); SK5=$(curl -s -m 10 "$BASE/api/events?type=scheduler_skipped" | python3 -c 'import sys,json;print(sum(1 for e in json.load(sys.stdin)["events"] if e["payload"].get("reason")=="capability_denied"))' 2>/dev/null)
+A5T=$(curl -s -m 10 "$BASE/api/tasks" | python3 -c 'import sys,json;print(sum(1 for t in json.load(sys.stdin)["tasks"] if (t.get("goal") or "")=="schedule:sc-deny"))' 2>/dev/null)
+if [ -n "$S5" ] && [ "$CD1" -gt "$CD0" ] && [ "$SK5" -ge 1 ] && [ "$A5T" = "0" ]; then
+  record "AT-SC-05" "PASS" "izin kurang (viewer tanpa task.create): schedule 201 tersimpan, TAPI trigger → no-op jujur: scheduler_skipped(capability_denied)=$SK5 + capability_denied=$CD1>$CD0 + 0 task 'schedule:sc-deny' dibuat (deny context tersandikan ke jalur task yang sama dgn Fase 5)"
+else
+  record "AT-SC-05" "FAIL" "s5='$S5' capden=$CD0/$CD1 skip=$SK5 tasks_deny=$A5T"
+fi
+curl -s -m 10 -X DELETE "$BASE/api/schedules/$S5" >/dev/null
+
+# ----- AT-SC-06: restart scheduler — schedule persist, catch-up tanpa duplikat burst -----
+B6=$(curl -s -m 10 "$BASE/api/tasks" | python3 -c 'import sys,json;print(json.load(sys.stdin)["count"])' 2>/dev/null)
+kill_service_hard
+sleep 0.5
+start_service
+SC6=$(curl -s -m 10 "$BASE/api/schedules" | python3 -c 'import sys,json;print(json.load(sys.stdin)["count"])' 2>/dev/null)
+sleep 5
+A6=$(curl -s -m 10 "$BASE/api/tasks" | python3 -c 'import sys,json;print(json.load(sys.stdin)["count"])' 2>/dev/null)
+DUP6=$(DB="$DB45" python3 -c "
+import sqlite3
+d=sqlite3.connect('$DB45')
+print(d.execute(\"select count(*) from (select idempotency_key, count(*) c from tasks where idempotency_key like 'sched-%' group by idempotency_key having c>1)\").fetchone()[0])" 2>/dev/null)
+DELTA6=$((A6-B6))
+if [ "$SC6" -ge 1 ] && [ "$DUP6" = "0" ] && [ "$DELTA6" -le 4 ]; then
+  record "AT-SC-06" "PASS" "restart service: schedules persist ($SC6 tersimpan), scheduler hidup lagi → catch-up trigger lanjut (tasks $B6→$A6, wajar utk 2 window+catch-up) TANPA duplikat burst (0 key duplikat, maks 1 run per window)"
+else
+  record "AT-SC-06" "FAIL" "schedules=$SC6 dup=$DUP6 tasks=$B6→$A6"
+fi
+
+# ----- AT-SC-07: budget global habis → trigger ditolak AT-12 → skip ter-audit TANPA task -----
+kill_service_hard; sleep 0.4
+start_service "DHOS_GLOBAL_BUDGET_SEC=1"
+DB45="$ROOT/data/dhaheros.db"
+DB="$DB45" python3 -c "
+import sqlite3
+d=sqlite3.connect('$DB45')
+d.execute(\"INSERT OR REPLACE INTO globals(key,value) VALUES('runtime_used_ms','99999999')\")
+d.commit()" 2>/dev/null
+G7=$(DB="$DB45" python3 -c "
+import sqlite3
+d=sqlite3.connect('$DB45')
+print(d.execute(\"select value from globals where key='runtime_used_ms'\").fetchone()[0])" 2>/dev/null)
+B7=$(curl -s -m 10 "$BASE/api/tasks" | python3 -c 'import sys,json;print(json.load(sys.stdin)["count"])' 2>/dev/null)
+sleep 4
+SK7=$(curl -s -m 10 "$BASE/api/events?type=scheduler_skipped" | python3 -c 'import sys,json;print(sum(1 for e in json.load(sys.stdin)["events"] if e["payload"].get("reason")=="task_denied_forbidden"))' 2>/dev/null)
+A7=$(curl -s -m 10 "$BASE/api/tasks" | python3 -c 'import sys,json;print(json.load(sys.stdin)["count"])' 2>/dev/null)
+if [ "$G7" = "99999999" ] && [ "$SK7" -ge 1 ] && [ "$A7" = "$B7" ]; then
+  record "AT-SC-07" "PASS" "budget global habis (globals.runtime_used_ms=99999999s ≥ cap 1s uji): trigger scheduler → POST /api/tasks ditolak 403 oleh gate AT-12 → scheduler no-op jujur ter-audit scheduler_skipped(task_denied_forbidden)=$SK7, 0 task baru ($B7→$A7) — batas biaya berlaku juga utk jalur otomatis"
+else
+  record "AT-SC-07" "FAIL" "g=$G7 skip=$SK7 tasks=$B7→$A7"
+fi
+# kembalikan service normal (env default) utk konsistensi akhir
+kill_service_hard; sleep 0.4
+start_service
+
 # ---------- shutdown ----------
 kill_service_soft
 kill -9 "$(cat "$PIDFILE")" 2>/dev/null
@@ -1285,12 +1423,12 @@ sleep 0.3
 # ---------- EVIDENCE.md ----------
 TS=$(date -Iseconds)
 {
-  echo "# DhaherOS — EVIDENCE (verify_at.sh run-9, Fase 8 slice-1 Operasi Otonom: RUNBOOK + Stop-safely End-to-End)"
+  echo "# DhaherOS — EVIDENCE (verify_at.sh run-10, Fase 8 slice-2 Operasi Otonom: Scheduler Internal Trigger/Schedule Iris Aman)"
   echo ""
   echo "- Timestamp: $TS"
   echo "- Service: bun src/index.ts (fresh db, port 3031) — start/stop oleh script ini (pid di logs/service.pid, log: logs/service-verify.log)"
   echo "- Db: data/dhaheros.db | Workspace uji: workspaces/ws-at* | Artefak: artifacts/<task_id>/ | Knowledge: knowledge/proj-*"
-  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-32/33/34/35/36 = Fase 4 knowledge; AT-42/43 = Fase 5 org/capability; AT-44 = Fase 5 workflow; AT-45/46/47 = Fase 6 providers; AT-09/17/18 extra; bukti AT-OS stop-safely di bagian bawah file ini)"
+  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-32/33/34/35/36 = Fase 4 knowledge; AT-42/43 = Fase 5 org/capability; AT-44 = Fase 5 workflow; AT-45/46/47 = Fase 6 providers; AT-SC-01..07 = Fase 8 slice-2 scheduler; AT-09/17/18 extra)"
   echo "- Metode: bash + curl (API) + python3 (cek langsung db/events & artefak). Tidak ada hasil diklaim tanpa perintah nyata."
   echo ""
   echo "| AT | Hasil | Bukti ringkas |"
@@ -1311,6 +1449,7 @@ TS=$(date -Iseconds)
   echo "- Fase 5 slice-1 (run-6): Organization & Capability engine 'src/org.ts' — gate Tahap 5 (validasi konfigurasi, least privilege, pemisahan scope, deny lintas tenant): tabel orgs/org_roles/org_members (UNIQUE org+name, UNIQUE org+subject); registry capability whitelist tertutup di kode (task.* / knowledge.* / flow.run / org.manage); create org tervalidasi ketat — role duplikat ditolak, capability di luar whitelist ditolak, wildcard '*' ditolak (least privilege), member ref role tak ada ditolak (semua deny ter-audit event org_denied); API POST/GET /api/orgs, GET /api/orgs/:id, POST /api/orgs/check; verifikasi kebijakan: setiap check ter-audit (capability_check) + deny ter-audit eksplisit (capability_denied); integrasi control plane — POST /api/tasks menerima capability_context opsional (org+subject+capability): deny → 403 + task_denied(missing_capability), tanpa task dibuat; allow → task dibuat, task_created menyandikan context. Asumsi tercatat A4: prototipe org/capability utk kebutuhan kontrol internal (iris aman reversibel) — keputusan multi-tenant penuh & otoritas izin tetap OPEN di plan Tahap 5."
   echo "- Fase 5 slice-2 (run-7): Workflow & policy binding 'src/workflow.ts' — template workflow (step bernama, tiap step menyandikan capability); validasi ketat: nama step duplikat ditolak, capability di luar whitelist ditolak, ref org tak ada ditolak (semua deny ter-audit event workflow_denied); policy binding org→scope (UNIQUE org+scope) — template hanya bisa di-run pada scope ter-bind ke org-nya (deny lintas org → no_policy_binding); pre-check capability per step SEBELUM eksekusi (gate flow.run + tiap step) — satu saja step tak tergrant → 403 + workflow_denied(step_capability_denied), TANPA task dibuat & tanpa efek; allow → flow.json dirender dari template + runner disalin ke workspace + dijalankan SEBAGAI TASK via control plane (komposisi Fase 2: timeout/cancel/budget/recovery berlaku) + workflow_started ter-audit + task_created menyandikan capability_context. API: POST/GET /api/workflows, GET /api/workflows/:id, POST /api/workflows/:id/run, POST/GET /api/policy/bindings. AT-44 PASS (valid/invalid template, deny sebelum eksekusi tanpa efek, run end-to-end succeeded, deny lintas org dua jalur)."
   echo "- Fase 6 slice-1 (run-8): Provider registry & credential 'src/providers.ts' + mock lokal 'src/mock_provider.ts' — kontrak protokol whitelist tertutup di kode (http-json v1: capabilities http.json.echo|http.json.header_probe, request_fields payload|timeout_ms, credential header x-dhos-credential); hanya endpoint LOKAL (127.0.0.1/localhost) diizinkan — egress eksternal/provider nyata TETAP OPEN (plan Tahap 6), deny endpoint_not_local ter-audit; secret REFERENCE server-side (registry simpan NAMA ref saja, nilai di tabel secrets, TIDAK pernah di API/event/log/artefak); AT-45 (klaim 'compatible' ≠ parity — protokol luar kontrak ditolak), AT-46 (capability/field luar kontrak/tak di-approve → gagal eksplisit tanpa silent-ignore, deny tanpa fetch), AT-47 (uji koneksi HANYA payload sintetis; endpoint+status+redirect-chain+latency nyata; credential custom-header HANYA ke host terkonfigurasi — redirect manual + re-fetch TANPA credential; provider tanpa secret ke host yang menuntut → 401 dilaporkan jujur; grep nilai secret = 0 di events/artifacts/resp/log). Asumsi tercatat A5: iris aman zero-egress; allowlist egress policy & provider remote menunggu keputusan pemilik (OPEN)."
+  echo "- Fase 8 slice-2 (run-10): Scheduler internal 'src/scheduler.ts' — trigger interval TANPA cron eksternal; tick 1s, advance next_run_at dulu (anti dobel per window); setiap trigger menyandikan owner org+subject+capability (izin Fase 5 dicek di jalur trigger — deny → scheduler_skipped(capability_denied) TANPA task); kill switch global (POST /api/scheduler/kill-switch, persist di globals, event scheduler_kill_switch ter-audit, dicek PALING AWAL SEBELUM create task); dedup idempotency key per window (sched-<id>-<bucket> via header x-idempotency-key → task dgn key sama idempotent, 0 duplikat); trigger memanggil POST /api/tasks control plane 127.0.0.1 (zero-egress) → semua gate AT-12/capability/workspace berlaku — budget global habis → ditolak AT-12 → scheduler no-op jujur scheduler_skipped(task_denied_forbidden); restart: schedules persist di SQLite, catch-up tanpa duplikat burst. API: POST/GET /api/schedules, GET/DELETE /api/schedules/:id, POST /api/schedules/:id (enable/disable), POST /api/scheduler/kill-switch, GET /api/scheduler/status. AT-SC-01 (validasi create 4 deny ter-audit), AT-SC-02 (trigger → task succeeded), AT-SC-03 (dedup 0 key duplikat), AT-SC-04 (kill switch ON→0 trigger+skip ter-audit, OFF→jalan lagi), AT-SC-05 (izin kurang → no-op 0 task), AT-SC-06 (restart persist + catch-up tanpa burst), AT-SC-07 (budget global → skip ter-audit)."
   echo "- Script ini exit non-zero bila ada FAIL. Reproduksi: \`bash verify_at.sh\`."
 } > "$EV"
 

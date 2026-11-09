@@ -101,8 +101,36 @@ Penyelesaian task `uncertain`:
 - **Global**: `DHOS_GLOBAL_BUDGET_SEC` (default 7200); terpakai dilacak di tabel
   `globals`; create task baru ditolak `global_budget_exhausted` bila ≥ cap.
 - Reset global budget (operasi sadar, mis. rotasi periode): stop service →
-  `sqlite3`/bun script hapus baris `global_runtime_used_ms` di tabel `globals` → start.
+  `sqlite3`/bun script hapus baris `runtime_used_ms` di tabel `globals` → start.
   Dokumentasikan keputusan reset di log operasi.
+
+## 7b. Scheduler internal (Fase 8 slice-2, run-10)
+
+Trigger interval TANPA cron eksternal — tick 1 dtk, satu run per window interval
+(dedup key `sched-<id>-<bucket>`). Trigger memanggil POST /api/tasks control plane
+(127.0.0.1, zero-egress) → SEMUA gate berlaku (capability_context Fase 5, budget
+AT-12, workspace deny-by-default). Urutan gate per trigger: **kill switch → izin
+org → create task**; setiap skip/deny ter-audit (`scheduler_skipped` + alasan).
+
+```bash
+BASE=http://127.0.0.1:3031
+# buat schedule (workspace WAJIB sudah ada; capability di whitelist; interval ≥ 2s uji / ≥60s produksi)
+curl -s -X POST $BASE/api/schedules -H 'content-type: application/json' -d '{
+  "name":"harian-ekspor","workspace":"/home/z/my-project/dhaheros/workspaces/ws-ekspor",
+  "command":"bun flow.ts flow.json . out","interval_sec":86400,
+  "owner_org":"org-alpha","owner_subject":"agent-a1","capability":"flow.run",
+  "timeout_sec":120,"budget_sec":300}'
+curl -s $BASE/api/schedules                 # daftar + trigger_count + next_run_at
+curl -s $BASE/api/scheduler/status          # {enabled, schedules, active, total_triggers}
+# KILL SWITCH global (stop semua trigger baru, schedules tetap tersimpan; ter-audit):
+curl -s -X POST $BASE/api/scheduler/kill-switch -H 'content-type: application/json' -d '{"enabled":false}'
+curl -s -X POST $BASE/api/scheduler/kill-switch -H 'content-type: application/json' -d '{"enabled":true}'
+curl -s -X DELETE $BASE/api/schedules/<id>  # hapus permanen (event schedule_deleted)
+```
+
+Prosedur insiden: matikan scheduler = kill switch `enabled:false` (efek seketika,
+tanpa restart). Restart service aman: schedules persist (SQLite), catch-up maksimal
+1 run per window, tanpa duplikat (idempotency key per window).
 
 ## 8. Verify ulang (bukti acceptance)
 
