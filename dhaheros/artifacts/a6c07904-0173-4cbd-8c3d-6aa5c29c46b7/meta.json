@@ -1,0 +1,12 @@
+{
+  "task_id": "a6c07904-0173-4cbd-8c3d-6aa5c29c46b7",
+  "command": "sleep 120",
+  "workspace": "/home/z/my-project/dhaheros/workspaces/ws-smoke",
+  "exit_code": 143,
+  "timed_out": false,
+  "cancel_requested": true,
+  "duration_ms": 120003,
+  "state": "cancelled",
+  "reason": "cancel dikonfirmasi: proses berakhir setelah sinyal cancel",
+  "finished_at": "2026-11-09T09:38:35.729Z"
+}
