@@ -1,0 +1,159 @@
+# RUNBOOK — DhaherOS Control Plane (Fase 8 slice-1, run-9)
+
+Operasi otonom "iris aman": semua prosedur di sini bersifat lokal, zero-eksternal,
+tanpa secret di argumen/log. Sumber kebenaran: `src/paths.ts` (konstanta), `src/db.ts`
+(state machine + recovery), `src/index.ts` (REST API).
+
+## 1. Ringkasan sistem
+
+| Komponen | Nilai |
+|---|---|
+| Service | `bun src/index.ts` (control plane REST, Bun.serve) |
+| Port | **3031** (hardcoded, `src/paths.ts`) |
+| Database | `data/dhaheros.db` (SQLite, WAL; hardcoded via `DATA_DIR`) |
+| Workspace | `workspaces/` (deny-by-default, command luar workspace ditolak) |
+| Artefak | `artifacts/<task_id>/` |
+| Log service | stdout (redirect ke `logs/service-<tujuan>.log`) |
+| Versi | lihat `docs/EVIDENCE.md` (verify run terbaru) |
+
+State machine: `planned → running → succeeded | failed | cancelled | uncertain`;
+`uncertain → planned` HANYA via reconcile (re-run idempoten).
+
+## 2. Konfigurasi (env var)
+
+| Var | Default | Arti |
+|---|---|---|
+| `DHOS_GLOBAL_BUDGET_SEC` | 7200 | Cap budget runtime kumulatif GLOBAL (AT-12); create task ditolak bila terpakai ≥ cap |
+| — (per task) | `timeout_sec` ≤ 600, `budget_sec` ≤ 86400 | Stop cap per task/per attempt, budget kumulatif per task |
+
+`FAKE_SECRET` hanya dipakai verify (AT-09 grep-leak); nilai secret asli TIDAK pernah
+masuk API/event/log/artefak (registry menyimpan NAMA referensi saja).
+
+## 3. Start
+
+```bash
+cd /home/z/my-project/dhaheros
+setsid nohup bun src/index.ts >> logs/service.log 2>&1 &
+# tunggu siap (maks ~20 dtk):
+curl -sf http://127.0.0.1:3031/api/health
+```
+
+Saat boot otomatis: (a) recovery `running → uncertain` untuk task yang tertinggal
+(event `recovery` per task); (b) event `service_boot` (port, pid, jumlah recovered).
+**Tidak ada sukses palsu** — task yang mati mendadak menjadi `uncertain`, bukan succeeded.
+
+## 4. Health check (ringan, zero-eksternal)
+
+```bash
+curl -sf -m 5 http://127.0.0.1:3031/api/health          # 200 = hidup
+pgrep -f "bun src/index.ts"                              # proses ada
+python3 - <<'PY'   # state DB ringkas
+import sqlite3; db=sqlite3.connect('data/dhaheros.db')
+print(db.execute("select state,count(*) from tasks group by state").fetchall())
+PY
+```
+
+Kegagalan `curl` + `pgrep` kosong → jalankan **Start** (§3). `pgrep` ada tapi curl gagal
+> 60 dtk → tail log, jangan restart berulang (lihat §10).
+
+## 5. Stop-safely (prosedur wajib sebelum stop)
+
+Tidak ada SIGTERM handler di service — stop langsung membiarkan task `running`
+tanpa penyelesaian. Urutan aman:
+
+```bash
+BASE=http://127.0.0.1:3031
+# 1) cancel semua task running (state → cancelled, event task_cancelled)
+for id in $(curl -s $BASE/api/tasks | python3 -c 'import sys,json
+ for t in json.load(sys.stdin)["tasks"]:
+  if t["state"]=="running": print(t["id"])'); do
+  curl -s -X POST $BASE/api/tasks/$id/cancel; echo
+done
+# 2) pastikan state bersih (tidak ada running/planned menunggu)
+curl -s $BASE/api/tasks | python3 -c 'import sys,json
+ s=[t["state"] for t in json.load(sys.stdin)["tasks"]]
+ print("bersih" if not ({"running","planned"} & set(s)) else "MASIH ADA:", s)'
+# 3) stop service (TERM cukup; bun exit bersih)
+pkill -TERM -f "bun src/index.ts"; sleep 1
+curl -s -m 2 $BASE/api/health || echo "service stop"
+```
+
+Catatan: `cancelled` hanya sah dari `planned/running`; task `uncertain` dibiarkan
+untuk diputuskan lewat reconcile (§6) — jangan di-force.
+
+## 6. Restart & recovery
+
+Restart = Start (§3) dengan DB yang SAMA. Yang terjadi otomatis:
+1. Task yang tertinggal `running` → `uncertain` + event `recovery`.
+2. `service_boot` mencatat `recovered_running_to_uncertain: N`.
+
+Penyelesaian task `uncertain`:
+- **Idempoten** (punya `idempotency_key`): `POST /api/tasks/:id/reconcile` →
+  attempt+1, state → `planned`, re-run otomatis (satu-satunya rekonsiliasi otomatis sah).
+- **Non-idempoten**: ditolak `reconcile_denied/non_idempotent_needs_human` →
+  tetap `uncertain`, butuh keputusan manusia (TIDAK ada sukses palsu).
+- Budget habis: `reconcile_denied/budget_exhausted` (AT-12).
+
+## 7. Budget (AT-12)
+
+- **Per attempt**: `timeout_sec` (default 60, maks 600) — timer mid-run → `failed/budget_exhausted`.
+- **Per task**: `budget_sec` kumulatif (`runtime_used_ms` di tabel tasks), maks 86400.
+- **Global**: `DHOS_GLOBAL_BUDGET_SEC` (default 7200); terpakai dilacak di tabel
+  `globals`; create task baru ditolak `global_budget_exhausted` bila ≥ cap.
+- Reset global budget (operasi sadar, mis. rotasi periode): stop service →
+  `sqlite3`/bun script hapus baris `global_runtime_used_ms` di tabel `globals` → start.
+  Dokumentasikan keputusan reset di log operasi.
+
+## 8. Verify ulang (bukti acceptance)
+
+```bash
+cd /home/z/my-project/dhaheros
+bash verify_at.sh          # fresh DB otomatis (rm data/dhaheros.db*), start service,
+                           # AT-01..AT-47, kill service, tulis docs/EVIDENCE.md
+bash ops/stop_safely.sh    # skenario end-to-end stop-safely + recovery (AT-OS-01..07)
+```
+
+Keduanya exit non-zero bila ada FAIL. Hasil wajib dikutip ke `docs/EVIDENCE.md`
+dan baris baru di Eval log (Task ID 51).
+
+## 9. Rotasi log & artefak
+
+- **Log service** (stdout): gunakan copytruncate agar pid tak berubah:
+  ```bash
+  cp logs/service.log logs/service-$(date +%Y%m%d).log && : > logs/service.log
+  ```
+- **Retention**: simpan ≤ 14 rotasi terakhir. Log lama JANGAN dihapus sebelum
+  periode evaluasi berjalan (Eval log mengutip bukti darinya).
+- **DB event log**: append-only — TIDAK boleh dipangkas/di-edit (audit). Jika ukuran
+  tumbuh, arsipkan seluruh file DB (copy saat service stop), jangan DELETE.
+- **Artifacts** per task (`artifacts/<task_id>/`): arsipkan + kompres task ≥ 30 hari;
+  metadata `meta.json` wajib ikut (provenance).
+
+## 10. Troubleshooting
+
+| Gejala | Sebab umum | Tindakan |
+|---|---|---|
+| Port 3031 terpakai | instance lama masih hidup | `pgrep -f "bun src/index.ts"` → pilih: TERM instance lama (setelah §5) atau pakai instance itu |
+| curl hang, pgrep ada | DB lock (WAL) / dead-loop | tail log terakhir; stop via TERM; cek `data/dhaheros.db-shm` usang; start ulang |
+| Create task 409 budget | global budget habis | cek `GET /api/events/summary`; reset sadar (§7) |
+| Task stuck `running` setelah crash | normal | restart → otomatis `uncertain` → reconcile (§6) |
+| Task stuck `uncertain` non-idempoten | by design | keputusan manusia; catat di Eval log, jangan dipaksa |
+
+## 11. Referensi API (ringkas)
+
+| Method+Path | Fungsi |
+|---|---|
+| GET `/api/health` | health check |
+| POST/GET `/api/tasks` | create (idempotency_key, timeout, budget, runtime, capability_context) / list |
+| GET `/api/tasks/:id` | detail + state |
+| POST `/api/tasks/:id/cancel` | cancel running/planned |
+| POST `/api/tasks/:id/retry` | retry task gagal (attempt+1) |
+| POST `/api/tasks/:id/reconcile` | uncertain → planned + re-run (wajib idempotency_key) |
+| GET `/api/events?from&to`, `/api/events/summary` | audit query |
+| POST/GET `/api/orgs`, POST `/api/orgs/check` | organisasi & capability |
+| POST/GET `/api/workflows`, POST `/api/workflows/:id/run` | template & run workflow (gate policy) |
+| POST/GET `/api/policy/bindings` | binding policy per org+scope |
+| POST/GET `/api/providers`, POST `/api/providers/:id/test` | registry provider (kontrak http-json, endpoint lokal) |
+| POST/GET `/api/secrets` | simpan NAMA referensi (nilai tak pernah di-return) |
+| POST/GET `/api/knowledge/sources`, POST `/api/knowledge/search` | RAG slice (ACL, provenance) |
+| POST `/api/knowledge/sources/:id/revoke` | revoke sumber |

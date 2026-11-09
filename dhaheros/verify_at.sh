@@ -1285,12 +1285,12 @@ sleep 0.3
 # ---------- EVIDENCE.md ----------
 TS=$(date -Iseconds)
 {
-  echo "# DhaherOS — EVIDENCE (verify_at.sh run-8, Fase 6 slice-1 Provider Registry & Credential Origin Pinning)"
+  echo "# DhaherOS — EVIDENCE (verify_at.sh run-9, Fase 8 slice-1 Operasi Otonom: RUNBOOK + Stop-safely End-to-End)"
   echo ""
   echo "- Timestamp: $TS"
   echo "- Service: bun src/index.ts (fresh db, port 3031) — start/stop oleh script ini (pid di logs/service.pid, log: logs/service-verify.log)"
   echo "- Db: data/dhaheros.db | Workspace uji: workspaces/ws-at* | Artefak: artifacts/<task_id>/ | Knowledge: knowledge/proj-*"
-  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-32/33/34/35/36 = Fase 4 knowledge; AT-42/43 = Fase 5 org/capability; AT-44 = Fase 5 workflow; AT-45/46/47 = Fase 6 providers; AT-09/17/18 extra)"
+  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-32/33/34/35/36 = Fase 4 knowledge; AT-42/43 = Fase 5 org/capability; AT-44 = Fase 5 workflow; AT-45/46/47 = Fase 6 providers; AT-09/17/18 extra; bukti AT-OS stop-safely di bagian bawah file ini)"
   echo "- Metode: bash + curl (API) + python3 (cek langsung db/events & artefak). Tidak ada hasil diklaim tanpa perintah nyata."
   echo ""
   echo "| AT | Hasil | Bukti ringkas |"
