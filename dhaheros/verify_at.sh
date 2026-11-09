@@ -1423,7 +1423,7 @@ sleep 0.3
 # ---------- EVIDENCE.md ----------
 TS=$(date -Iseconds)
 {
-  echo "# DhaherOS — EVIDENCE (verify_at.sh run-10, Fase 8 slice-2 Operasi Otonom: Scheduler Internal Trigger/Schedule Iris Aman)"
+  echo "# DhaherOS — EVIDENCE (verify_at.sh run-11, Mode Maintenance — re-verify penuh 40 AT setelah Fase 8 selesai; siklus maintenance permanen)"
   echo ""
   echo "- Timestamp: $TS"
   echo "- Service: bun src/index.ts (fresh db, port 3031) — start/stop oleh script ini (pid di logs/service.pid, log: logs/service-verify.log)"

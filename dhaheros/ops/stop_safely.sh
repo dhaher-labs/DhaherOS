@@ -125,11 +125,11 @@ else record "AT-OS-06" "FAIL" "task tidak uncertain — skenario 05 gagal"; fi
 # ---------- stop skenario sebelum verify ----------
 stop_service_soft; cleanup_orphans
 
-# ---------- AT-OS-07: verify ulang penuh 33/33 ----------
+# ---------- AT-OS-07: verify ulang penuh (40 AT) ----------
 EV="$ROOT/docs/EVIDENCE.md"
 if bash "$ROOT/verify_at.sh" > "$ROOT/logs/stop_safely_verify.log" 2>&1; then
   VP=$(grep -c '^AT-.*|PASS' "$ROOT/logs/at_results.txt" 2>/dev/null || echo "?")
-  record "AT-OS-07" "PASS" "verify_at.sh exit 0 — $VP/33 AT PASS (bukti EVIDENCE.md run-9)"
+  record "AT-OS-07" "PASS" "verify_at.sh exit 0 — $VP AT PASS (bukti EVIDENCE.md run-11)"
 else
   VF=$(grep -c '^AT-.*|FAIL' "$ROOT/logs/at_results.txt" 2>/dev/null || echo "?")
   record "AT-OS-07" "FAIL" "verify_at.sh gagal — $VF FAIL; lihat logs/stop_safely_verify.log"
@@ -138,7 +138,7 @@ fi
 # ---------- append bukti stop-safely ke EVIDENCE.md (dibuat ulang verify_at.sh di atas) ----------
 {
   echo ""
-  echo "## Stop-safely end-to-end (ops/stop_safely.sh — Fase 8 slice-1 run-9)"
+  echo "## Stop-safely end-to-end (ops/stop_safely.sh — Fase 8 slice-1; terakhir re-run run-11 mode maintenance)"
   echo ""
   echo "- Timestamp: $(date -u +%Y-%m-%dT%H:%M:%S+00:00)"
   echo "- Skenario: start fresh → create+cancel running (state bersih) → stop TERM → start ulang DB sama (boot recovered=0) → create running + kill -9 service → restart (recovery running→uncertain) → reconcile idempoten (re-run) → succeeded → verify ulang penuh"
