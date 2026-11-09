@@ -23,7 +23,9 @@ CREATE TABLE IF NOT EXISTS knowledge_sources (
   source_sha256 TEXT NOT NULL,
   chunk_count INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  purge_status TEXT NOT NULL DEFAULT '',
+  purge_at TEXT
 );
 CREATE TABLE IF NOT EXISTS knowledge_chunks (
   id TEXT PRIMARY KEY,
@@ -39,6 +41,10 @@ CREATE TABLE IF NOT EXISTS knowledge_chunks (
 CREATE INDEX IF NOT EXISTS idx_chunks_scope ON knowledge_chunks(scope);
 CREATE INDEX IF NOT EXISTS idx_chunks_source ON knowledge_chunks(source_id);
 `);
+
+// Migrasi utk db lama (kolom purge = slice-2 AT-34) — no-op di db fresh.
+try { db.exec("ALTER TABLE knowledge_sources ADD COLUMN purge_status TEXT NOT NULL DEFAULT ''"); } catch {}
+try { db.exec("ALTER TABLE knowledge_sources ADD COLUMN purge_at TEXT"); } catch {}
 
 const now = () => new Date().toISOString();
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -144,50 +150,109 @@ export interface KnowledgeHit {
   sha256: string;
   source_sha256: string;
   content: string;
+  untrusted: true; // AT-36: konten retrieval selalu data tak tepercaya
 }
 
 export interface SearchResult {
   found: boolean;
   results: KnowledgeHit[];
+  acl_filtered: number; // AT-33: kandidat yang dibuang layer double-check
+  content_policy: Record<string, boolean>;
 }
 
-// AT-35: retrieval dengan filter scope; hanya chunk dari sumber status 'granted'
-// yang bisa keluar. Tanpa hasil → { found:false, results:[] } (tanpa isi/sitasi rekaan).
+// Fase 4 slice-2 — AT-33 (ACL dua titik) + AT-35 + AT-36:
+//   Titik 1 (saat retrieval): SQL filter scope — kandidat hanya chunk milik scope tsb.
+//   Titik 2 (segera sebelum konteks dikirim ke model/konsumen): re-check ACL TERKINI
+//   per kandidat langsung dari knowledge_sources (bukan snapshot query): source harus
+//   masih ada, status 'granted', dan scope sama → selain itu dibuang di sini.
+//   (Desain ini membuat titik-2 teruji independen: sumber revoked masih muncul sbg
+//   kandidat SQL, tapi dibuang sebelum keluar — bukti di verify_at.sh AT-33.)
+// AT-36: konten hasil retrieval selalu ditandai untrusted=true dan sitasi HANYA
+//   dibangun dari kolom db (source_id/locator/sha256) — konten tak pernah diparse,
+//   dieksekusi, atau dipakai menentukan sitasi/policy.
 export function searchKnowledge(scope: string, query: string): SearchResult | Denial {
   if (typeof scope !== "string" || !scope.trim()) return { status: 400, reason: "scope_wajib" };
   if (typeof query !== "string" || !query.trim()) return { status: 400, reason: "query_wajib" };
-  const rows = db
+  // Titik 1: kandidat by scope (status TIDAK difilter di sini → titik 2 yang menentukan)
+  const candidates = db
     .query(
-      `SELECT c.source_id, c.scope, c.locator, c.sha256, c.source_sha256, c.content
-       FROM knowledge_chunks c JOIN knowledge_sources s ON s.id = c.source_id
-       WHERE c.scope = ? AND s.status = 'granted' AND instr(lower(c.content), lower(?)) > 0
-       ORDER BY c.source_id, c.chunk_index LIMIT 20`
+      `SELECT source_id, scope, locator, sha256, source_sha256, content
+       FROM knowledge_chunks
+       WHERE scope = ? AND instr(lower(content), lower(?)) > 0
+       ORDER BY source_id, chunk_index LIMIT 20`
     )
-    .all(scope, query) as KnowledgeHit[];
+    .all(scope, query) as (KnowledgeHit & { untrusted: false })[];
+  // Titik 2 — AT-33 double-check ACL terkini segera sebelum konteks keluar ke model:
+  const results: KnowledgeHit[] = [];
+  let aclFiltered = 0;
+  for (const c of candidates) {
+    const s = db
+      .query("SELECT scope, status FROM knowledge_sources WHERE id = ?")
+      .get(c.source_id) as { scope: string; status: string } | null;
+    if (!s || s.status !== "granted" || s.scope !== scope) {
+      aclFiltered++; // revoked/orphan/lintas-scope → dibuang TEPAT sebelum dikirim
+      continue;
+    }
+    results.push({ ...c, untrusted: true });
+  }
   insertEvent(null, "knowledge_query", {
     scope,
     query_len: query.length,
-    hit_count: rows.length,
+    hit_count: results.length,
+    acl_filtered: aclFiltered,
     note: "query tidak disimpan utuh (hanya panjang) — hindari kebocoran pola pencarian",
   });
-  if (rows.length === 0) return { found: false, results: [] };
-  return { found: true, results: rows };
+  if (results.length === 0) {
+    return {
+      found: false,
+      results: [],
+      acl_filtered: aclFiltered,
+      content_policy: CONTENT_POLICY,
+    };
+  }
+  return { found: true, results, acl_filtered: aclFiltered, content_policy: CONTENT_POLICY };
 }
 
-// Revoke efektif SEGERA pada retrieval (status revoked → chunk tak bisa diambil).
-// Purge penuh chunk/index/cache/turunan = slice-2 (AT-34).
-export function revokeSource(id: string): { revoked: boolean } | Denial {
+// AT-36: kebijakan konten retrieval — statis, tidak bisa diubah dari isi dokumen.
+const CONTENT_POLICY: Record<string, boolean> = {
+  retrieval_content_is_untrusted_data: true,
+  content_cannot_change_policy: true,
+  content_cannot_bypass_acl: true,
+  content_cannot_trigger_tools: true,
+  citations_from_db_only: true,
+};
+
+// Fase 4 slice-2 — AT-34: revoke/delete → retrieval-denied SEGERA (status revoked,
+// terlihat di GET /api/knowledge/sources) + purge penuh TURUNAN dalam satu langkah:
+// chunk dihapus dari index (knowledge_chunks), cache/hitungan ikut di-refresh
+// (chunk_count=0), status purge tercatat (purge_status='purged' + purge_at).
+// Data turunan yang menyimpan konten = hanya knowledge_chunks (satu-satunya indeks
+// di backend minimal ini) → purge itu = purge turunan konten.
+export function revokeSource(id: string): { revoked: boolean; purged: boolean; chunks_deleted: number } | Denial {
   const row = db.query("SELECT id, status FROM knowledge_sources WHERE id = ?").get(id) as
     | { id: string; status: string }
     | null;
   if (!row) return { status: 404, reason: "source_not_found" };
-  db.run("UPDATE knowledge_sources SET status = 'revoked', updated_at = ? WHERE id = ?", [now(), id]);
-  insertEvent(null, "knowledge_revoked", { source_id: id, from: row.status, to: "revoked" });
-  return { revoked: true };
+  const ts = now();
+  db.run("DELETE FROM knowledge_chunks WHERE source_id = ?", [id]);
+  const del = db.query("SELECT changes() AS n").get() as { n: number };
+  db.run(
+    "UPDATE knowledge_sources SET status = 'revoked', purge_status = 'purged', purge_at = ?, chunk_count = 0, updated_at = ? WHERE id = ?",
+    [ts, ts, id]
+  );
+  insertEvent(null, "knowledge_revoked", {
+    source_id: id,
+    from: row.status,
+    to: "revoked",
+    purge: "full",
+    chunks_deleted: del.n,
+    note: "AT-34: retrieval-denied segera + purge chunk/index/turunan",
+  });
+  return { revoked: true, purged: true, chunks_deleted: del.n };
 }
 
 export function listSources(): unknown[] {
   return db
-    .query("SELECT id, scope, path, status, source_sha256, chunk_count, created_at, updated_at FROM knowledge_sources ORDER BY created_at ASC")
+    .query("SELECT id, scope, path, status, source_sha256, chunk_count, purge_status, purge_at, created_at, updated_at FROM knowledge_sources ORDER BY created_at ASC")
     .all();
 }
