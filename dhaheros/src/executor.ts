@@ -8,6 +8,7 @@ import path from "node:path";
 import process from "node:process";
 import { ARTIFACTS_ROOT } from "./paths";
 import { getTask, insertEvent, transitionTo, addRuntime, TaskRow } from "./db";
+import { adapterForTask, RuntimeAdapter } from "./adapters";
 
 interface RunHandle {
   proc: ReturnType<typeof Bun.spawn>;
@@ -54,7 +55,10 @@ export async function runTask(id: string): Promise<void> {
   mkdirSync(dir, { recursive: true });
   const startedAt = Date.now();
 
-  if (!transitionTo(id, "running", "task_running", { executor: "bun.spawn", cwd: t.workspace })) {
+  // Fase 3: adapter runtime berversi — versi dideteksi dari binari, bukan diklaim.
+  const adapter: RuntimeAdapter = adapterForTask(t.runtime);
+
+  if (!transitionTo(id, "running", "task_running", { executor: "bun.spawn", cwd: t.workspace, runtime: adapter.name, runtime_version: adapter.version })) {
     return; // transisi ditolak state machine — jangan paksa
   }
 
@@ -63,10 +67,12 @@ export async function runTask(id: string): Promise<void> {
     // CATATAN runtime (Bun 1.3.14): membaca stdout/stderr "pipe" + kill() membuat proc.exited
     // menggantung (bug pipe Bun). Solusi: tangkap output via redirect shell ke file artefak
     // (exec >stdout.txt 2>stderr.txt) — bukti tetap lengkap, tanpa deadlock, tanpa sukses palsu.
+    // Fase 3: wrapper mengekspor DHOS_RUNTIME + DHOS_RUNTIME_VERSION agar versi runtime
+    // ikut tercatat di artefak (stdout task yang memakainya) — bukan hanya di event.
     const scriptPath = path.join(dir, "task_command.sh");
     writeFileSync(
       scriptPath,
-      `exec >'${dir}/stdout.txt' 2>'${dir}/stderr.txt'\n${t.command}\n`,
+      `exec >'${dir}/stdout.txt' 2>'${dir}/stderr.txt'\nexport DHOS_RUNTIME='${adapter.name}'\nexport DHOS_RUNTIME_VERSION='${adapter.version}'\n${t.command}\n`,
       { mode: 0o600 }
     );
     proc = Bun.spawn(["/usr/bin/setsid", "/bin/sh", scriptPath], {
@@ -83,7 +89,7 @@ export async function runTask(id: string): Promise<void> {
 
   const handle: RunHandle = { proc, cancelRequested: false, timedOut: false };
   runs.set(id, handle);
-  insertEvent(id, "task_started", { pid: proc.pid, timeout_sec: t.timeout_sec, wrapper: "exec-redirect-to-artifacts" });
+  insertEvent(id, "task_started", { pid: proc.pid, timeout_sec: t.timeout_sec, wrapper: "exec-redirect-to-artifacts", runtime: adapter.name, runtime_bin: adapter.bin, runtime_version: adapter.version });
 
   const timer = setTimeout(() => {
     handle.timedOut = true;
@@ -154,6 +160,8 @@ export async function runTask(id: string): Promise<void> {
     task_id: id,
     command: t.command,
     workspace: t.workspace,
+    runtime: adapter.name,
+    runtime_version: adapter.version,
     exit_code: exitCode,
     timed_out: handle.timedOut,
     cancel_requested: handle.cancelRequested,
@@ -173,6 +181,8 @@ export async function runTask(id: string): Promise<void> {
     timed_out: handle.timedOut,
     budget_stopped: budgetStopped,
     duration_ms: durationMs,
+    runtime: adapter.name,
+    runtime_version: adapter.version,
   });
   insertEvent(id, "artifacts_written", {
     dir,

@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   attempt INTEGER NOT NULL DEFAULT 1,
   budget_sec INTEGER,
   runtime_used_ms INTEGER NOT NULL DEFAULT 0,
+  runtime TEXT NOT NULL DEFAULT 'bun',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -51,6 +52,7 @@ export interface TaskRow {
   attempt: number | null; // percobaan ke-n (retry/reconcile menambah); NULL utk baris lama
   budget_sec: number | null; // budget runtime kumulatif per task (AT-12 penuh); NULL = tanpa budget
   runtime_used_ms: number | null; // akumulasi wall-clock seluruh attempt
+  runtime: string | null; // adapter runtime eksekusi ('bun' | 'node'); NULL = baris lama (bun)
   created_at: string;
   updated_at: string;
 }
@@ -101,13 +103,14 @@ export interface NewTask {
   timeout_sec: number;
   idempotency_key: string | null;
   budget_sec: number | null;
+  runtime: string;
 }
 
 export function insertTask(t: NewTask): void {
   const ts = now();
   db.run(
-    "INSERT INTO tasks (id, goal, workspace, command, criteria, timeout_sec, state, idempotency_key, attempt, budget_sec, runtime_used_ms, created_at, updated_at) VALUES (?,?,?,?,?,?,'planned',?,1,?,0,?,?)",
-    [t.id, t.goal, t.workspace, t.command, t.criteria, t.timeout_sec, t.idempotency_key, t.budget_sec, ts, ts]
+    "INSERT INTO tasks (id, goal, workspace, command, criteria, timeout_sec, state, idempotency_key, attempt, budget_sec, runtime_used_ms, runtime, created_at, updated_at) VALUES (?,?,?,?,?,?,'planned',?,1,?,0,?,?,?)",
+    [t.id, t.goal, t.workspace, t.command, t.criteria, t.timeout_sec, t.idempotency_key, t.budget_sec, t.runtime, ts, ts]
   );
 }
 
@@ -232,6 +235,7 @@ for (const ddl of [
   "ALTER TABLE tasks ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1",
   "ALTER TABLE tasks ADD COLUMN budget_sec INTEGER",
   "ALTER TABLE tasks ADD COLUMN runtime_used_ms INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE tasks ADD COLUMN runtime TEXT NOT NULL DEFAULT 'bun'",
   "CREATE TABLE IF NOT EXISTS globals (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
 ]) {
   try {

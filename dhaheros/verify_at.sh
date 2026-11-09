@@ -72,6 +72,15 @@ print(",".join(r[0] for r in c.execute("SELECT type FROM events WHERE task_id=? 
 PY
 }
 
+get_field() { # get_field <task_id> <event_type> <key> — ambil satu field JSON dari event terakhir
+  DB="$DB" python3 - "$1" "$2" "$3" <<'PY'
+import sqlite3, os, sys, json
+c = sqlite3.connect(os.environ["DB"])
+row = c.execute("SELECT payload FROM events WHERE task_id=? AND type=? ORDER BY id DESC LIMIT 1", (sys.argv[1], sys.argv[2])).fetchone()
+print(json.loads(row[0]).get(sys.argv[3], "") if row else "")
+PY
+}
+
 # ---------- pre-flight: pastikan port 3031 bebas, state FRESH ----------
 if curl -sf -m 2 "$BASE/api/health" >/dev/null 2>&1; then
   fuser -k -9 3031/tcp >/dev/null 2>&1 || pkill -9 -f "bun src/index.ts" >/dev/null 2>&1
@@ -593,6 +602,51 @@ else
   record "AT-21(extra)" "FAIL" "chk=$CHK21"
 fi
 
+# ---------- AT-41 (Fase 3): adapter runtime berversi — task identik via bun & node ----------
+# Versi runtime dideteksi dari binari (bukan diklaim): tercatat di event (task_started/
+# task_succeeded payload) DAN di artefak (wrapper mengekspor DHOS_RUNTIME/_VERSION → stdout).
+CMD41BUN='echo runtime=$DHOS_RUNTIME version=$DHOS_RUNTIME_VERSION > info-bun.txt; cat info-bun.txt'
+CMD41NODE='echo runtime=$DHOS_RUNTIME version=$DHOS_RUNTIME_VERSION > info-node.txt; cat info-node.txt'
+RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' -H 'x-idempotency-key: at41-bun' \
+  -d '{"goal":"AT-41 runtime bun","workspace":"'"$ROOT"'/workspaces/ws-at21","command":"'"$CMD41BUN"'","timeout_sec":30,"runtime":"bun"}')
+split_resp
+AT41_BUN_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+try: print(json.load(sys.stdin)["task"]["id"])
+except Exception: print("")' 2>/dev/null)
+RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' -H 'x-idempotency-key: at41-node' \
+  -d '{"goal":"AT-41 runtime node","workspace":"'"$ROOT"'/workspaces/ws-at21","command":"'"$CMD41NODE"'","timeout_sec":30,"runtime":"node"}')
+split_resp
+AT41_NODE_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+try: print(json.load(sys.stdin)["task"]["id"])
+except Exception: print("")' 2>/dev/null)
+ST41B=$(state_of "$AT41_BUN_ID"); ST41N=$(state_of "$AT41_NODE_ID")
+# versi runtime per task dari event (bukan dari stdout — cek terpisah)
+RVB=$(get_field "$AT41_BUN_ID" task_started runtime_version)
+RVN=$(get_field "$AT41_NODE_ID" task_started runtime_version)
+RTB=$(get_field "$AT41_BUN_ID" task_created runtime)
+RTN=$(get_field "$AT41_NODE_ID" task_created runtime)
+# versi tercatat di artefak stdout (wrapper executor mengekspor env runtime)
+GRB=$(grep -c "runtime=bun version=$RVB" "$ROOT/artifacts/$AT41_BUN_ID/stdout.txt" 2>/dev/null || true)
+GRN=$(grep -c "runtime=node version=$RVN" "$ROOT/artifacts/$AT41_NODE_ID/stdout.txt" 2>/dev/null || true)
+# AT-41b: runtime di luar whitelist → 400 + event task_denied(invalid_runtime), tanpa task dibuat
+RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+  -d '{"goal":"AT-41 invalid runtime","workspace":"'"$ROOT"'/workspaces/ws-at21","command":"echo x","timeout_sec":5,"runtime":"python3"}')
+split_resp
+C41B=$RESP_CODE
+DEN41B=$(ev_count "type='task_denied' AND payload LIKE '%invalid_runtime%'")
+NT41=$(DB="$DB" python3 -c 'import sqlite3,os
+c=sqlite3.connect(os.environ["DB"])
+print(c.execute("SELECT COUNT(*) FROM tasks WHERE goal=?",("AT-41 invalid runtime",)).fetchone()[0])' 2>/dev/null)
+if [ "$ST41B" = "succeeded" ] && [ "$ST41N" = "succeeded" ] \
+   && [ -n "$RVB" ] && [ -n "$RVN" ] && [ "$RVB" != "$RVN" ] \
+   && [ "$RTB" = "bun" ] && [ "$RTN" = "node" ] \
+   && [ "${GRB:-0}" -ge 1 ] && [ "${GRN:-0}" -ge 1 ] \
+   && [ "$C41B" = "400" ] && [ "$DEN41B" -ge 1 ] && [ "${NT41:-1}" = "0" ]; then
+  record "AT-41" "PASS" "task identik via 2 runtime → keduanya succeeded: bun (task_started.runtime_version=$RVB, stdout 'runtime=bun version=$RVB') & node ($RVN, stdout 'runtime=node'); GET/task_created runtime=bun/node; runtime=python3 → http=400 + event task_denied(invalid_runtime) count=$DEN41B, 0 task dibuat"
+else
+  record "AT-41" "FAIL" "bun=$ST41B node=$ST41N rv_bun=$RVB rv_node=$RVN rt=$RTB/$RTN grep=$GRB/$GRN code41b=$C41B denied=$DEN41B rows=$NT41"
+fi
+
 # ---------- shutdown ----------
 kill_service_soft
 kill -9 "$(cat "$PIDFILE")" 2>/dev/null
@@ -605,12 +659,12 @@ sleep 0.3
 # ---------- EVIDENCE.md ----------
 TS=$(date -Iseconds)
 {
-  echo "# DhaherOS — EVIDENCE (verify_at.sh run-2, Fase 2 flow executor)"
+  echo "# DhaherOS — EVIDENCE (verify_at.sh run-3, Fase 3 adapter runtime berversi)"
   echo ""
   echo "- Timestamp: $TS"
   echo "- Service: bun src/index.ts (fresh db, port 3031) — start/stop oleh script ini (pid di logs/service.pid, log: logs/service-verify.log)"
   echo "- Db: data/dhaheros.db | Workspace uji: workspaces/ws-at* | Artefak: artifacts/<task_id>/"
-  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20 = Fase 2 flow; AT-09/17/18/21 extra)"
+  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-09/17/18 extra)"
   echo "- Metode: bash + curl (API) + python3 (cek langsung db/events & artefak). Tidak ada hasil diklaim tanpa perintah nyata."
   echo ""
   echo "| AT | Hasil | Bukti ringkas |"
@@ -625,6 +679,7 @@ TS=$(date -Iseconds)
   echo "- AT-09: service dijalankan dengan env dummy FAKE_SECRET; child executor sengaja env bersih (PATH/HOME) — nilai dummy diverifikasi TIDAK ada di artifacts/events/db (nilai tidak dicantumkan di file ini)."
   echo "- Slice-2 (run-1): (1) retry idempotent — hanya bila task punya idempotency_key, state failed/uncertain, dan budget tersisa (AT-13/13b); (2) rekonsiliasi uncertain — re-run idempoten satu-satunya jalur otomatis yang sah, tanpa key tetap uncertain (AT-16); (3) budget AT-12 penuh — per-task (timer mid-run kill + failed budget_exhausted, retry ditolak) dan global (cap total runtime, task baru ditolak; override env DHOS_GLOBAL_BUDGET_SEC utk uji) (AT-14/18); (4) transisi invalid via API → 409 + event transition_denied ter-audit (AT-15); (5) audit query API — GET /api/events?from&to + GET /api/events/summary (AT-17). Validasi criteria tetap catatan manusia (tidak ada auto-eval)."
   echo "- Fase 2 (run-2): alur executor nyata 'src/flow.ts' — step bernama berurutan di workspace, artefak per step (out/steps/<nn>-<name>/), diff snapshot sha256 sebelum/sesudah (outdir di-exclude dari snapshot), laporan report.json (status per step + diff + alasan); komposisi: flow dijalankan SEBAGAI TASK lewat control plane :3031 (timeout/cancel/budget/recovery berlaku juga utk flow). AT-19 happy-path+diff, AT-20 fail-stop (sisa step skipped, tanpa efek), AT-21 traceability via API."
+  echo "- Fase 3 (run-3): adapter runtime berversi 'src/adapters.ts' — POST /api/tasks menerima runtime (whitelist tertutup bun|node; di luar → 400 + task_denied invalid_runtime); versi runtime DIDETEKSI dari binari (<bin> --version), tercatat di event (task_created/task_running/task_started/task_succeeded/meta.json) DAN di artefak (wrapper mengekspor DHOS_RUNTIME + DHOS_RUNTIME_VERSION); default runtime='bun' (kompatibel penuh slice-1/2). AT-41: task identik via adapter bun & node → keduanya succeeded, versi konsisten event vs artefak, runtime tak dikenal ditolak."
   echo "- Script ini exit non-zero bila ada FAIL. Reproduksi: \`bash verify_at.sh\`."
 } > "$EV"
 

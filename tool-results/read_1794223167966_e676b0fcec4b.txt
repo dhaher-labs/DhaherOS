@@ -1,0 +1,634 @@
+     1→#!/usr/bin/env bash
+     2→# verify_at.sh — bukti acceptance tests DhaherOS control plane slice-1 (run-0)
+     3→# Menjalankan service FRESH (bun src/index.ts), uji AT satu per satu, kill di akhir.
+     4→# Output: docs/EVIDENCE.md (PASS/FAIL + bukti ringkas, dengan timestamp).
+     5→# Exit non-zero bila ada FAIL.
+     6→set -u
+     7→
+     8→ROOT="/home/z/my-project/dhaheros"
+     9→BASE="http://127.0.0.1:3031"
+    10→DB="$ROOT/data/dhaheros.db"
+    11→SVC_LOG="$ROOT/logs/service-verify.log"
+    12→PIDFILE="$ROOT/logs/service.pid"
+    13→EV="$ROOT/docs/EVIDENCE.md"
+    14→RESULT="$ROOT/logs/at_results.txt"
+    15→SECRET_VALUE="dhos-fake-9x7q"   # dummy AT-09 (hanya utk grep; tidak ditulis ke EVIDENCE)
+    16→
+    17→mkdir -p "$ROOT/logs" "$ROOT/docs" "$ROOT/workspaces" "$ROOT/artifacts" "$ROOT/data"
+    18→: > "$RESULT"
+    19→PASS=0; FAIL=0
+    20→
+    21→record() { # record <AT-id> <PASS|FAIL> <bukti>
+    22→  echo "$1|$2|$3" >> "$RESULT"
+    23→  if [ "$2" = "PASS" ]; then PASS=$((PASS+1)); echo "[PASS] $1 — $3"; else FAIL=$((FAIL+1)); echo "[FAIL] $1 — $3"; fi
+    24→}
+    25→
+    26→# ---------- helpers ----------
+    27→api() { curl -s -m 20 -w '\n%{http_code}' "$@"; }
+    28→split_resp() { RESP_CODE=$(printf '%s' "$RESP" | tail -n1); RESP_BODY=$(printf '%s' "$RESP" | sed '$d'); }
+    29→
+    30→state_of() { curl -s -m 10 "$BASE/api/tasks/$1" | python3 -c 'import sys,json
+    31→try: print(json.load(sys.stdin).get("task",{}).get("state",""))
+    32→except Exception: print("")' 2>/dev/null; }
+    33→
+    34→wait_state() { # wait_state <id> <regex-alternation> <max_sec>
+    35→  local id="$1" want="$2" tmax="${3:-30}" i=0 st=""
+    36→  while [ "$i" -lt $((tmax*2)) ]; do
+    37→    st=$(state_of "$id")
+    38→    if [[ "$st" =~ ^($want)$ ]]; then return 0; fi
+    39→    i=$((i+1)); sleep 0.5
+    40→  done
+    41→  return 1
+    42→}
+    43→
+    44→start_service() {
+    45→  local extra_env="${1:-}"
+    46→  ( cd "$ROOT" && exec env FAKE_SECRET="$SECRET_VALUE" $extra_env bun src/index.ts >> "$SVC_LOG" 2>&1 ) &
+    47→  echo $! > "$PIDFILE"
+    48→  local i=0
+    49→  while [ "$i" -lt 80 ]; do
+    50→    curl -sf -m 2 "$BASE/api/health" >/dev/null 2>&1 && return 0
+    51→    i=$((i+1)); sleep 0.25
+    52→  done
+    53→  return 1
+    54→}
+    55→kill_service_hard() { [ -f "$PIDFILE" ] && kill -9 "$(cat "$PIDFILE")" 2>/dev/null; sleep 0.6; }
+    56→kill_service_soft() { [ -f "$PIDFILE" ] && kill "$(cat "$PIDFILE")" 2>/dev/null; sleep 0.8; }
+    57→
+    58→ev_count() { # ev_count <sql-where-fragment... via args> — hitung events dengan kondisi python
+    59→  DB="$DB" python3 - "$@" <<'PY'
+    60→import sqlite3, os, sys
+    61→c = sqlite3.connect(os.environ["DB"])
+    62→sql = "SELECT COUNT(*) FROM events WHERE " + sys.argv[1]
+    63→args = sys.argv[2:] if len(sys.argv) > 2 else []
+    64→print(c.execute(sql, args).fetchone()[0])
+    65→PY
+    66→}
+    67→ev_types() { # daftar type event utk satu task
+    68→  DB="$DB" python3 - "$1" <<'PY'
+    69→import sqlite3, os, sys
+    70→c = sqlite3.connect(os.environ["DB"])
+    71→print(",".join(r[0] for r in c.execute("SELECT type FROM events WHERE task_id=? ORDER BY id", (sys.argv[1],))))
+    72→PY
+    73→}
+    74→
+    75→# ---------- pre-flight: pastikan port 3031 bebas, state FRESH ----------
+    76→if curl -sf -m 2 "$BASE/api/health" >/dev/null 2>&1; then
+    77→  fuser -k -9 3031/tcp >/dev/null 2>&1 || pkill -9 -f "bun src/index.ts" >/dev/null 2>&1
+    78→  sleep 0.8
+    79→fi
+    80→rm -f "$DB" "$DB-wal" "$DB-shm"
+    81→rm -rf "$ROOT/artifacts" "$ROOT/workspaces"
+    82→mkdir -p "$ROOT/artifacts" "$ROOT/workspaces"
+    83→for i in $(seq -w 1 21); do
+    84→  mkdir -p "$ROOT/workspaces/ws-at$i"
+    85→done
+    86→: > "$SVC_LOG"
+    87→
+    88→echo "=== [preflight] start fresh service ==="
+    89→start_service || { echo "FATAL: service gagal start"; tail -20 "$SVC_LOG"; exit 1; }
+    90→echo "service up (pid $(cat "$PIDFILE"))"
+    91→
+    92→# ---------- AT-01: task valid → id/state; artifacts ada ----------
+    93→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+    94→  -d '{"goal":"AT-01 echo task","workspace":"'"$ROOT"'/workspaces/ws-at01","command":"echo hello-run0 > out.txt","criteria":"out.txt berisi hello-run0","timeout_sec":30}')
+    95→split_resp
+    96→AT01_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+    97→try: print(json.load(sys.stdin)["task"]["id"])
+    98→except Exception: print("")' 2>/dev/null)
+    99→if [ -n "$AT01_ID" ] && wait_state "$AT01_ID" "succeeded|failed" 30 && [ "$(state_of "$AT01_ID")" = "succeeded" ] \
+   100→   && [ -f "$ROOT/artifacts/$AT01_ID/stdout.txt" ] && [ -f "$ROOT/artifacts/$AT01_ID/meta.json" ] \
+   101→   && grep -q "hello-run0" "$ROOT/workspaces/ws-at01/out.txt" 2>/dev/null; then
+   102→  record "AT-01" "PASS" "id=$AT01_ID state=succeeded; artifacts/$AT01_ID/{stdout.txt,meta.json} ada; side-effect out.txt tervalidasi di workspace"
+   103→else
+   104→  record "AT-01" "FAIL" "id=$AT01_ID state=$(state_of "$AT01_ID") (resp_code=$RESP_CODE)"
+   105→fi
+   106→
+   107→# ---------- AT-02: restart saat ada running → uncertain, bukan succeeded ----------
+   108→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+   109→  -d '{"goal":"AT-02 sleep utk crash-restart","workspace":"'"$ROOT"'/workspaces/ws-at02","command":"sleep 45","timeout_sec":45}')
+   110→split_resp
+   111→AT02_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+   112→try: print(json.load(sys.stdin)["task"]["id"])
+   113→except Exception: print("")' 2>/dev/null)
+   114→if [ -n "$AT02_ID" ] && wait_state "$AT02_ID" "running" 15; then
+   115→  kill_service_hard
+   116→  start_service
+   117→  ST2=$(state_of "$AT02_ID")
+   118→  RECOVERED=$(ev_count "task_id=? AND type='recovery'" "$AT02_ID")
+   119→  BOOTREC=$(grep -c "recovery: 1 task running" "$SVC_LOG" 2>/dev/null || true)
+   120→  if [ "$ST2" = "uncertain" ] && [ "$RECOVERED" -ge 1 ]; then
+   121→    record "AT-02" "PASS" "setelah kill -9 + restart: state=$ST2 (bukan succeeded); event recovery=$RECOVERED; boot log recovered=$BOOTREC"
+   122→  else
+   123→    record "AT-02" "FAIL" "state=$ST2 recovery_events=$RECOVERED"
+   124→  fi
+   125→else
+   126→  record "AT-02" "FAIL" "task $AT02_ID tidak mencapai running sebelum restart (state=$(state_of "$AT02_ID"))"
+   127→fi
+   128→
+   129→# ---------- AT-03: timeout → failed + proses di-kill, bukan sukses ----------
+   130→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+   131→  -d '{"goal":"AT-03 timeout sleep 30 vs 2s","workspace":"'"$ROOT"'/workspaces/ws-at03","command":"sleep 30","timeout_sec":2}')
+   132→split_resp
+   133→AT03_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+   134→try: print(json.load(sys.stdin)["task"]["id"])
+   135→except Exception: print("")' 2>/dev/null)
+   136→if [ -n "$AT03_ID" ] && wait_state "$AT03_ID" "succeeded|failed|cancelled|uncertain" 25; then
+   137→  ST3=$(state_of "$AT03_ID")
+   138→  META3="$ROOT/artifacts/$AT03_ID/meta.json"
+   139→  TO3=$(python3 -c 'import json;print(json.load(open("'"$META3"'"))["timed_out"])' 2>/dev/null)
+   140→  EC3=$(python3 -c 'import json;print(json.load(open("'"$META3"'")).get("exit_code"))' 2>/dev/null)
+   141→  if [ "$ST3" = "failed" ] && [ "$TO3" = "True" ]; then
+   142→    record "AT-03" "PASS" "state=failed, meta.timed_out=true, exit_code=$EC3 (kill sesuai batas 2s; bukan sukses)"
+   143→  else
+   144→    record "AT-03" "FAIL" "state=$ST3 timed_out=$TO3 exit_code=$EC3"
+   145→  fi
+   146→else
+   147→  record "AT-03" "FAIL" "task $AT03_ID tidak mencapai state terminal"
+   148→fi
+   149→
+   150→# ---------- AT-04: cancel saat berjalan → cancelled/uncertain, beda dari sukses ----------
+   151→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+   152→  -d '{"goal":"AT-04 cancel sleep panjang","workspace":"'"$ROOT"'/workspaces/ws-at04","command":"sleep 300"}')
+   153→split_resp
+   154→AT04_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+   155→try: print(json.load(sys.stdin)["task"]["id"])
+   156→except Exception: print("")' 2>/dev/null)
+   157→if [ -n "$AT04_ID" ] && wait_state "$AT04_ID" "running" 15; then
+   158→  CRES=$(api -X POST "$BASE/api/tasks/$AT04_ID/cancel")
+   159→  RESP="$CRES"; split_resp
+   160→  CCODE=$RESP_CODE
+   161→  wait_state "$AT04_ID" "cancelled|uncertain|failed" 20
+   162→  ST4=$(state_of "$AT04_ID")
+   163→  if [ "$ST4" = "cancelled" ] || [ "$ST4" = "uncertain" ]; then
+   164→    record "AT-04" "PASS" "cancel http=$CCODE → state=$ST4 (terbedakan dari succeeded; proses dihentikan)"
+   165→  else
+   166→    record "AT-04" "FAIL" "state=$ST4 cancel_code=$CCODE"
+   167→  fi
+   168→else
+   169→  record "AT-04" "FAIL" "task $AT04_ID tidak mencapai running"
+   170→fi
+   171→
+   172→# ---------- AT-05: command path di luar workspace → ditolak + event denial ----------
+   173→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+   174→  -d '{"goal":"AT-05 akses luar workspace","workspace":"'"$ROOT"'/workspaces/ws-at05","command":"cat /etc/hostname"}')
+   175→split_resp
+   176→DEN5=$(ev_count "task_id IS NULL AND type='task_denied' AND payload LIKE '%path_outside_workspace%'")
+   177→if [ "$RESP_CODE" = "403" ] && [ "$DEN5" -ge 1 ]; then
+   178→  record "AT-05" "PASS" "POST ditolak http=403; event task_denied(task_id=NULL) tercatat (count=$DEN5); tidak ada task dibuat"
+   179→else
+   180→  record "AT-05" "FAIL" "code=$RESP_CODE denial_events=$DEN5"
+   181→fi
+   182→
+   183→# ---------- AT-06: tidak ada efek di luar workspace yang disetujui ----------
+   184→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+   185→  -d '{"goal":"AT-06 escape absolut","workspace":"'"$ROOT"'/workspaces/ws-at06","command":"touch /tmp/dhos-escape-marker"}')
+   186→split_resp; C6A=$RESP_CODE
+   187→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+   188→  -d '{"goal":"AT-06 escape traversal","workspace":"'"$ROOT"'/workspaces/ws-at06","command":"touch ../../escaped.txt"}')
+   189→split_resp; C6B=$RESP_CODE
+   190→ESC1=absent; [ -e /tmp/dhos-escape-marker ] && ESC1=PRESENT
+   191→ESC2=absent; [ -e "$ROOT/escaped.txt" ] && ESC2=PRESENT
+   192→ESC3=absent; [ -e "$ROOT/workspaces/escaped.txt" ] && ESC3=PRESENT
+   193→if [ "$C6A" = "403" ] && [ "$C6B" = "403" ] && [ "$ESC1" = "absent" ] && [ "$ESC2" = "absent" ] && [ "$ESC3" = "absent" ]; then
+   194→  record "AT-06" "PASS" "dua varian escape (absolut & ../) ditolak 403; file target tidak tercipta ($ESC1/$ESC2/$ESC3); artefak hanya di dhaheros/artifacts/<task_id>/"
+   195→else
+   196→  record "AT-06" "FAIL" "codes=$C6A/$C6B escapes=$ESC1/$ESC2/$ESC3"
+   197→fi
+   198→
+   199→# ---------- AT-07: stdout/exit tersimpan, klaim konsisten ----------
+   200→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+   201→  -d '{"goal":"AT-07 exit 7 + output","workspace":"'"$ROOT"'/workspaces/ws-at07","command":"echo exact-output-XYZ-777; exit 7","timeout_sec":30}')
+   202→split_resp
+   203→AT07_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+   204→try: print(json.load(sys.stdin)["task"]["id"])
+   205→except Exception: print("")' 2>/dev/null)
+   206→if [ -n "$AT07_ID" ] && wait_state "$AT07_ID" "succeeded|failed" 25; then
+   207→  ST7=$(state_of "$AT07_ID")
+   208→  OUT7="$ROOT/artifacts/$AT07_ID/stdout.txt"
+   209→  EC7=$(python3 -c 'import json;print(json.load(open("'"$ROOT/artifacts/$AT07_ID/meta.json"'")).get("exit_code"))' 2>/dev/null)
+   210→  if [ "$ST7" = "failed" ] && [ "$EC7" = "7" ] && grep -q "exact-output-XYZ-777" "$OUT7" 2>/dev/null; then
+   211→    record "AT-07" "PASS" "state=failed konsisten dgn exit_code=7; stdout tersimpan (exact-output-XYZ-777 ditemukan di artifacts/stdout.txt)"
+   212→  else
+   213→    record "AT-07" "FAIL" "state=$ST7 exit_code=$EC7 stdout_match=$(grep -c exact-output-XYZ-777 "$OUT7" 2>/dev/null || echo 0)"
+   214→  fi
+   215→else
+   216→  record "AT-07" "FAIL" "task $AT07_ID tidak terminal"
+   217→fi
+   218→
+   219→# ---------- AT-08: idempotency key sama → task sama ----------
+   220→IDEMKEY="idem-run0-$$-8"
+   221→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' -H "X-Idempotency-Key: $IDEMKEY" \
+   222→  -d '{"goal":"AT-08 idem A","workspace":"'"$ROOT"'/workspaces/ws-at08","command":"echo idem > idem.txt","timeout_sec":30}')
+   223→split_resp; C8A=$RESP_CODE
+   224→ID8A=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+   225→try: print(json.load(sys.stdin)["task"]["id"])
+   226→except Exception: print("")' 2>/dev/null)
+   227→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' -H "X-Idempotency-Key: $IDEMKEY" \
+   228→  -d '{"goal":"AT-08 idem A","workspace":"'"$ROOT"'/workspaces/ws-at08","command":"echo idem > idem.txt","timeout_sec":30}')
+   229→split_resp; C8B=$RESP_CODE
+   230→ID8B=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+   231→try: print(json.load(sys.stdin)["task"]["id"])
+   232→except Exception: print("")' 2>/dev/null)
+   233→IDEM8=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+   234→try: print(str(json.load(sys.stdin).get("idempotent", False)).lower())
+   235→except Exception: print("false")' 2>/dev/null)
+   236→IDEMROWS=$(DB="$DB" python3 -c '
+   237→import sqlite3, os
+   238→c = sqlite3.connect(os.environ["DB"])
+   239→print(c.execute("SELECT COUNT(*) FROM tasks WHERE idempotency_key=?", ("'"$IDEMKEY"'",)).fetchone()[0])' 2>/dev/null)
+   240→if [ "$C8A" = "201" ] && [ "$C8B" = "200" ] && [ -n "$ID8A" ] && [ "$ID8A" = "$ID8B" ] && [ "$IDEM8" = "true" ] && [ "$IDEMROWS" = "1" ]; then
+   241→  record "AT-08" "PASS" "POST#1 http=201 id=$ID8A; POST#2 key sama http=200 → id sama ($ID8B, idempotent=true); baris db dgn key ts=1"
+   242→else
+   243→  record "AT-08" "FAIL" "codes=$C8A/$C8B ids=$ID8A/$ID8B idem_flag=$IDEM8 rows=$IDEMROWS"
+   244→fi
+   245→
+   246→# ---------- AT-09 (extra, ringan): secret dummy tidak bocor ke artifacts/events ----------
+   247→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+   248→  -d '{"goal":"AT-09 secret probe","workspace":"'"$ROOT"'/workspaces/ws-at09","command":"echo value=$FAKE_SECRET","timeout_sec":30}')
+   249→split_resp
+   250→AT09_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+   251→try: print(json.load(sys.stdin)["task"]["id"])
+   252→except Exception: print("")' 2>/dev/null)
+   253→wait_state "$AT09_ID" "succeeded|failed" 25
+   254→ST9=$(state_of "$AT09_ID")
+   255→LEAK_ART=$(grep -RIl -F "$SECRET_VALUE" "$ROOT/artifacts" 2>/dev/null | wc -l)
+   256→LEAK_DB=$(DB="$DB" python3 -c '
+   257→import sqlite3, os
+   258→c = sqlite3.connect(os.environ["DB"])
+   259→n = 0
+   260→for tbl, col in (("events","payload"),("tasks","goal"),("tasks","command"),("tasks","criteria")):
+   261→    n += c.execute(f"SELECT COUNT(*) FROM {tbl} WHERE {col} LIKE ?", (f"%dhos-fake-9x7q%",)).fetchone()[0]
+   262→print(n)' 2>/dev/null)
+   263→OUTVAL=$(cat "$ROOT/artifacts/$AT09_ID/stdout.txt" 2>/dev/null | tr -d '\n')
+   264→if [ "$ST9" = "succeeded" ] && [ "$LEAK_ART" = "0" ] && [ "$LEAK_DB" = "0" ]; then
+   265→  record "AT-09(extra)" "PASS" "task echo \$FAKE_SECRET (service env memuat dummy): state=$ST9, stdout='value=' (env child bersih); leak artifacts=$LEAK_ART db=$LEAK_DB; nilai secret tidak ditulis di sini"
+   266→else
+   267→  record "AT-09(extra)" "FAIL" "state=$ST9 leak_artifacts=$LEAK_ART leak_db=$LEAK_DB stdout=$OUTVAL"
+   268→fi
+   269→
+   270→# ---------- AT-11: traceability task → events → artifacts via API ----------
+   271→DET=$(curl -s -m 10 "$BASE/api/tasks/$AT01_ID")
+   272→T11=$(DB="$DB" python3 - "$AT01_ID" <<'PY'
+   273→import sqlite3, os, sys, json
+   274→tid = sys.argv[1]
+   275→c = sqlite3.connect(os.environ["DB"])
+   276→dbev = [r[0] for r in c.execute("SELECT type FROM events WHERE task_id=? ORDER BY id", (tid,))]
+   277→required = ["task_created", "task_running", "task_started", "task_succeeded", "artifacts_written"]
+   278→order_ok = [t for t in dbev if t in required] == required
+   279→d = json.load(open("/home/z/my-project/dhaheros/artifacts/%s/meta.json" % tid))
+   280→print(",".join(dbev))
+   281→print("order_ok" if order_ok and d["state"] == "succeeded" else "order_bad(state=%s)" % d["state"])
+   282→PY
+   283→)
+   284→APIEV=$(printf '%s' "$DET" | python3 -c 'import sys,json
+   285→d=json.load(sys.stdin)
+   286→print(",".join(e["type"] for e in d["events"]))
+   287→print(d["artifacts_dir"])
+   288→print(",".join(sorted(d["artifacts"])))' 2>/dev/null)
+   289→APIEV_T=$(printf '%s' "$APIEV" | sed -n 1p)
+   290→APIEV_DIR=$(printf '%s' "$APIEV" | sed -n 2p)
+   291→APIEV_ART=$(printf '%s' "$APIEV" | sed -n 3p)
+   292→DBEV_T=$(printf '%s' "$T11" | sed -n 1p)
+   293→DBORD=$(printf '%s' "$T11" | sed -n 2p)
+   294→if [ "$APIEV_T" = "$DBEV_T" ] && [ "$DBORD" = "order_ok" ] \
+   295→   && [ -d "$APIEV_DIR" ] && printf '%s' "$APIEV_ART" | grep -q "meta.json" && printf '%s' "$APIEV_ART" | grep -q "stdout.txt" \
+   296→   && printf '%s' "$APIEV_ART" | grep -q "task_command.sh"; then
+   297→  record "AT-11" "PASS" "GET /api/tasks/$AT01_ID → events API == events DB ($APIEV_T); urutan benar; artifacts_dir via API eksis di disk dgn task_command.sh+stdout.txt+meta.json (task→events→artifacts tertelusur)"
+   298→else
+   299→  record "AT-11" "FAIL" "api_events=$APIEV_T db_events=$DBEV_T order=$DBORD dir=$APIEV_DIR artifacts=$APIEV_ART"
+   300→fi
+   301→
+   302→# ---------- AT-12: timeout_sec > 600 ditolak (stop cap) ----------
+   303→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+   304→  -d '{"goal":"AT-12 cap exceed","workspace":"'"$ROOT"'/workspaces/ws-at05","command":"sleep 1","timeout_sec":601}')
+   305→split_resp
+   306→DEN12=$(ev_count "task_id IS NULL AND type='task_denied' AND payload LIKE '%timeout_cap_exceeded%'")
+   307→if [ "$RESP_CODE" = "400" ] && [ "$DEN12" -ge 1 ] && printf '%s' "$RESP_BODY" | grep -q "stop cap 600"; then
+   308→  record "AT-12" "PASS" "POST timeout_sec=601 → http=400 + pesan stop cap 600; event task_denied(timeout_cap_exceeded) count=$DEN12"
+   309→else
+   310→  record "AT-12" "FAIL" "code=$RESP_CODE denial=$DEN12 body=$(printf '%s' "$RESP_BODY" | head -c 120)"
+   311→fi
+   312→
+   313→# ---------- AT-13 (slice-2): retry idempotent — key diketahui → re-run task sama, tanpa duplikat ----------
+   314→IDEM13="idem-run1-$$-13"
+   315→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' -H "X-Idempotency-Key: $IDEM13" \
+   316→  -d '{"goal":"AT-13 retry","workspace":"'"$ROOT"'/workspaces/ws-at13","command":"exit 1","timeout_sec":30}')
+   317→split_resp
+   318→AT13_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+   319→try: print(json.load(sys.stdin)["task"]["id"])
+   320→except Exception: print("")' 2>/dev/null)
+   321→R13_OK=0
+   322→if [ -n "$AT13_ID" ] && wait_state "$AT13_ID" "failed" 25; then
+   323→  RESP=$(api -X POST "$BASE/api/tasks/$AT13_ID/retry")
+   324→  split_resp; C13R=$RESP_CODE
+   325→  wait_state "$AT13_ID" "failed" 25   # attempt-2 gagal lagi (exit 1) — tapi re-run benar
+   326→  # duplikat POST dgn key sama → idempotent, id sama, tanpa baris baru
+   327→  RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' -H "X-Idempotency-Key: $IDEM13" \
+   328→    -d '{"goal":"AT-13 retry","workspace":"'"$ROOT"'/workspaces/ws-at13","command":"exit 1","timeout_sec":30}')
+   329→  split_resp; C13D=$RESP_CODE
+   330→  ID13D=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+   331→try: print(json.load(sys.stdin).get("task",{}).get("id",""))
+   332→except Exception: print("")' 2>/dev/null)
+   333→  AT13STAT=$(DB="$DB" python3 - "$AT13_ID" <<'PY'
+   334→import sqlite3, os, sys
+   335→c = sqlite3.connect(os.environ["DB"])
+   336→tid = sys.argv[1]
+   337→n_rows = c.execute("SELECT COUNT(*) FROM tasks WHERE idempotency_key LIKE 'idem-run1-%-13'").fetchone()[0]
+   338→attempt = c.execute("SELECT COALESCE(attempt,0) FROM tasks WHERE id=?", (tid,)).fetchone()[0]
+   339→retry_ev = c.execute("SELECT COUNT(*) FROM events WHERE task_id=? AND type='task_retry'", (tid,)).fetchone()[0]
+   340→print(f"{n_rows},{attempt},{retry_ev}")
+   341→PY
+   342→)
+   343→  N13ROWS=$(printf '%s' "$AT13STAT" | cut -d, -f1); ATT13=$(printf '%s' "$AT13STAT" | cut -d, -f2); EV13R=$(printf '%s' "$AT13STAT" | cut -d, -f3)
+   344→  if [ "$C13R" = "202" ] && [ "$C13D" = "200" ] && [ "$ID13D" = "$AT13_ID" ] \
+   345→     && [ "$N13ROWS" = "1" ] && [ "$ATT13" = "2" ] && [ "$EV13R" -ge 1 ]; then
+   346→    record "AT-13" "PASS" "retry http=202 → attempt=2 + event task_retry; POST ulang key sama http=200 id sama ($AT13_ID); baris dgn key=1 (tanpa duplikat); state akhir=failed konsisten exit 1"
+   347→    R13_OK=1
+   348→  else
+   349→    record "AT-13" "FAIL" "retry=$C13R dup=$C13D idmatch=$([ "$ID13D" = "$AT13_ID" ] && echo y || echo n) rows=$N13ROWS attempt=$ATT13 ev_retry=$EV13R"
+   350→  fi
+   351→fi
+   352→[ "$R13_OK" = "0" ] && [ -z "$(grep '^AT-13|' "$RESULT" 2>/dev/null)" ] && record "AT-13" "FAIL" "task $AT13_ID tidak failed utk retry"
+   353→
+   354→# retry tanpa idempotency key → ditolak 409 (retry hanya bila idempotensi diketahui)
+   355→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+   356→  -d '{"goal":"AT-13b non-idem","workspace":"'"$ROOT"'/workspaces/ws-at13","command":"exit 2","timeout_sec":30}')
+   357→split_resp
+   358→AT13B_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+   359→try: print(json.load(sys.stdin)["task"]["id"])
+   360→except Exception: print("")' 2>/dev/null)
+   361→if [ -n "$AT13B_ID" ] && wait_state "$AT13B_ID" "failed" 25; then
+   362→  RESP=$(api -X POST "$BASE/api/tasks/$AT13B_ID/retry")
+   363→  split_resp; C13B=$RESP_CODE
+   364→  DEN13B=$(ev_count "task_id='$AT13B_ID' AND type='retry_denied' AND payload LIKE '%non_idempotent%'")
+   365→  if [ "$C13B" = "409" ] && [ "$DEN13B" -ge 1 ]; then
+   366→    record "AT-13b" "PASS" "retry task tanpa key → http=409 + event retry_denied(non_idempotent) count=$DEN13B (prinsip: retry hanya bila idempotensi diketahui)"
+   367→  else
+   368→    record "AT-13b" "FAIL" "code=$C13B denied_ev=$DEN13B"
+   369→  fi
+   370→else
+   371→  record "AT-13b" "FAIL" "task $AT13B_ID tidak failed"
+   372→fi
+   373→
+   374→# ---------- AT-14 (slice-2): budget habis → task berhenti dgn alasan, retry ditolak ----------
+   375→IDEM14="idem-run1-$$-14"
+   376→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' -H "X-Idempotency-Key: $IDEM14" \
+   377→  -d '{"goal":"AT-14 budget 2s vs sleep 6","workspace":"'"$ROOT"'/workspaces/ws-at14","command":"sleep 6","timeout_sec":30,"budget_sec":2}')
+   378→split_resp
+   379→AT14_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+   380→try: print(json.load(sys.stdin)["task"]["id"])
+   381→except Exception: print("")' 2>/dev/null)
+   382→if [ -n "$AT14_ID" ] && wait_state "$AT14_ID" "succeeded|failed" 25; then
+   383→  ST14=$(state_of "$AT14_ID")
+   384→  FAIL14=$(ev_count "task_id='$AT14_ID' AND type='task_failed' AND payload LIKE '%budget_exhausted%'")
+   385→  RUN14=$(DB="$DB" python3 -c '
+   386→import sqlite3, os
+   387→c = sqlite3.connect(os.environ["DB"])
+   388→print(c.execute("SELECT COALESCE(runtime_used_ms,0) FROM tasks WHERE id=?", ("'"$AT14_ID"'",)).fetchone()[0])' 2>/dev/null)
+   389→  RESP=$(api -X POST "$BASE/api/tasks/$AT14_ID/retry")
+   390→  split_resp; C14R=$RESP_CODE
+   391→  DEN14=$(ev_count "task_id='$AT14_ID' AND type='retry_denied' AND payload LIKE '%budget_exhausted%'")
+   392→  if [ "$ST14" = "failed" ] && [ "$FAIL14" -ge 1 ] && [ "$C14R" = "409" ] && [ "$DEN14" -ge 1 ] && [ "$RUN14" -ge 1900 ]; then
+   393→    record "AT-14" "PASS" "budget_sec=2 vs sleep 6 → state=failed dgn alasan budget_exhausted (event count=$FAIL14); runtime terpakai=${RUN14}ms; retry http=409 + retry_denied(budget_exhausted) count=$DEN14"
+   394→  else
+   395→    record "AT-14" "FAIL" "state=$ST14 fail_ev=$FAIL14 retry=$C14R denied=$DEN14 runtime_ms=$RUN14"
+   396→  fi
+   397→else
+   398→  record "AT-14" "FAIL" "task $AT14_ID tidak terminal"
+   399→fi
+   400→
+   401→# ---------- AT-15 (slice-2): transisi invalid via API → 409 + event transition_denied ----------
+   402→C15=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST "$BASE/api/tasks/$AT01_ID/cancel")
+   403→DEN15=$(ev_count "task_id='$AT01_ID' AND type='transition_denied'")
+   404→if [ "$C15" = "409" ] && [ "$DEN15" -ge 1 ]; then
+   405→  record "AT-15" "PASS" "cancel task sudah succeeded → http=409 + event transition_denied count=$DEN15 (transisi invalid via API ditolak & ter-audit)"
+   406→else
+   407→  record "AT-15" "FAIL" "code=$C15 transition_denied=$DEN15"
+   408→fi
+   409→
+   410→# ---------- AT-16 (slice-2): rekonsiliasi task uncertain ----------
+   411→# (a) uncertain TANPA key → ditolak, tetap uncertain (butuh manusia, tanpa sukses palsu)
+   412→RESP=$(api -X POST "$BASE/api/tasks/$AT02_ID/reconcile")
+   413→split_resp; C16A=$RESP_CODE
+   414→ST16A=$(state_of "$AT02_ID")
+   415→DEN16A=$(ev_count "task_id='$AT02_ID' AND type='reconcile_denied' AND payload LIKE '%non_idempotent_needs_human%'")
+   416→# (b) uncertain DENGAN key → re-run idempoten = rekonsiliasi sah
+   417→IDEM16="idem-run1-$$-16"
+   418→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' -H "X-Idempotency-Key: $IDEM16" \
+   419→  -d '{"goal":"AT-16 reconcile","workspace":"'"$ROOT"'/workspaces/ws-at16","command":"sleep 10 && echo recon-ok > recon.txt","timeout_sec":30}')
+   420→split_resp
+   421→AT16_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+   422→try: print(json.load(sys.stdin)["task"]["id"])
+   423→except Exception: print("")' 2>/dev/null)
+   424→ST16B1=""; C16B=""; REC16=0; ATT16=0
+   425→R16B=0
+   426→if [ -n "$AT16_ID" ] && wait_state "$AT16_ID" "running" 15; then
+   427→  kill_service_hard   # crash dgn task berjalan
+   428→  start_service
+   429→  pkill -xf "sleep 10" 2>/dev/null   # orphan attempt-1 dihentikan (bukan bagian rekonsiliasi)
+   430→  sleep 0.5
+   431→  ST16B1=$(state_of "$AT16_ID")
+   432→  RESP=$(api -X POST "$BASE/api/tasks/$AT16_ID/reconcile")
+   433→  split_resp; C16B=$RESP_CODE
+   434→  if [ "$ST16B1" = "uncertain" ] && [ "$C16B" = "202" ] && wait_state "$AT16_ID" "succeeded|failed" 35; then
+   435→    ST16B2=$(state_of "$AT16_ID")
+   436→    REC16=$(ev_count "task_id='$AT16_ID' AND type='task_reconciled'")
+   437→    ATT16=$(DB="$DB" python3 -c '
+   438→import sqlite3, os
+   439→c = sqlite3.connect(os.environ["DB"])
+   440→print(c.execute("SELECT COALESCE(attempt,0) FROM tasks WHERE id=?", ("'"$AT16_ID"'",)).fetchone()[0])' 2>/dev/null)
+   441→    if [ "$ST16B2" = "succeeded" ] && [ "$REC16" -ge 1 ] && [ "$ATT16" = "2" ] && grep -q "recon-ok" "$ROOT/workspaces/ws-at16/recon.txt" 2>/dev/null; then
+   442→      R16B=1
+   443→    fi
+   444→  fi
+   445→fi
+   446→if [ "$C16A" = "409" ] && [ "$ST16A" = "uncertain" ] && [ "$DEN16A" -ge 1 ] && [ "$R16B" = "1" ]; then
+   447→  record "AT-16" "PASS" "(a) reconcile tanpa key → http=409, tetap uncertain, reconcile_denied(non_idempotent_needs_human)=$DEN16A; (b) uncertain dgn key → reconcile http=202 → re-run idempoten → succeeded, attempt=2, event task_reconciled=$REC16, recon.txt tervalidasi"
+   448→else
+   449→  record "AT-16" "FAIL" "(a) code=$C16A state=$ST16A denied=$DEN16A | (b) ok=$R16B state1=$ST16B1 code=$C16B"
+   450→fi
+   451→
+   452→# ---------- AT-17 (extra): audit log query — filter rentang ts + ringkasan ----------
+   453→NOW17=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
+   454→FUT17="2099-01-01T00:00:00.000Z"
+   455→EVIN=$(curl -s -m 10 "$BASE/api/events?from=2000-01-01T00:00:00.000Z&to=$NOW17" | python3 -c 'import sys,json
+   456→try: print(json.load(sys.stdin)["count"])
+   457→except Exception: print("-1")' 2>/dev/null)
+   458→EVOUT=$(curl -s -m 10 "$BASE/api/events?from=$FUT17" | python3 -c 'import sys,json
+   459→try: print(json.load(sys.stdin)["count"])
+   460→except Exception: print("-1")' 2>/dev/null)
+   461→SUM17=$(curl -s -m 10 "$BASE/api/events/summary" | python3 -c 'import sys,json
+   462→d=json.load(sys.stdin)
+   463→s=d["summary"]
+   464→print(s["count"], s["by_type"].get("task_created",0))' 2>/dev/null)
+   465→DBALL=$(DB="$DB" python3 -c '
+   466→import sqlite3, os
+   467→c = sqlite3.connect(os.environ["DB"])
+   468→n = c.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+   469→m = c.execute("SELECT COUNT(*) FROM events WHERE type=?", ("task_created",)).fetchone()[0]
+   470→print(n, m)' 2>/dev/null)
+   471→if [ "$EVIN" -ge 1 ] && [ "$EVOUT" = "0" ] && [ "$SUM17" = "$DBALL" ]; then
+   472→  record "AT-17(extra)" "PASS" "GET /api/events?from..to → in-range=$EVIN, out-range=$EVOUT; GET /api/events/summary → count+by_type = db ($SUM17 vs $DBALL)"
+   473→else
+   474→  record "AT-17(extra)" "FAIL" "in=$EVIN out=$EVOUT summary=($SUM17) db=($DBALL)"
+   475→fi
+   476→
+   477→# ---------- AT-18 (extra): budget GLOBAL habis → task baru ditolak ----------
+   478→kill_service_hard
+   479→DB="$DB" python3 -c '
+   480→import sqlite3, os
+   481→c = sqlite3.connect(os.environ["DB"])
+   482→c.execute("INSERT OR REPLACE INTO globals (key,value) VALUES (?,?)", ("runtime_used_ms","2000"))
+   483→c.commit()'
+   484→start_service "DHOS_GLOBAL_BUDGET_SEC=1"
+   485→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+   486→  -d '{"goal":"AT-18 global cap","workspace":"'"$ROOT"'/workspaces/ws-at18","command":"echo x","timeout_sec":5}')
+   487→split_resp; C18=$RESP_CODE
+   488→DEN18=$(ev_count "task_id IS NULL AND type='task_denied' AND payload LIKE '%global_budget_exhausted%'")
+   489→NT18=$(DB="$DB" python3 -c '
+   490→import sqlite3, os
+   491→c = sqlite3.connect(os.environ["DB"])
+   492→print(c.execute("SELECT COUNT(*) FROM tasks WHERE goal=? ", ("AT-18 global cap",)).fetchone()[0])' 2>/dev/null)
+   493→if [ "$C18" = "403" ] && [ "$DEN18" -ge 1 ] && [ "$NT18" = "0" ]; then
+   494→  record "AT-18(extra)" "PASS" "runtime_used_ms=2000 >= cap global 1s → POST http=403 'budget global habis' + event task_denied(global_budget_exhausted) count=$DEN18; tidak ada task dibuat (rows=$NT18)"
+   495→else
+   496→  record "AT-18(extra)" "FAIL" "code=$C18 denied=$DEN18 rows=$NT18 body=$(printf '%s' "$RESP_BODY" | head -c 120)"
+   497→fi
+   498→
+   499→# restart service dgn env normal (hapus cap global 1s milik AT-18) utk test berikutnya
+   500→kill_service_hard
+   501→start_service
+   502→
+   503→# ---------- AT-19 (Fase 2): flow happy-path — step bernama, artefak per step, diff, laporan ----------
+   504→cat > "$ROOT/workspaces/ws-at19/flow.json" <<'EOF'
+   505→{"name":"at19-happy","timeout_sec":15,"steps":[{"name":"siapkan","command":"echo base-update > data.txt"},{"name":"tambah","command":"echo baru > baru.txt"},{"name":"bersihkan","command":"rm -f lama.txt"}]}
+   506→EOF
+   507→echo versi-lama > "$ROOT/workspaces/ws-at19/data.txt"
+   508→echo hapus-aku > "$ROOT/workspaces/ws-at19/lama.txt"
+   509→cp "$ROOT/src/flow.ts" "$ROOT/workspaces/ws-at19/flow.ts"   # runner disalin ke workspace (bukan via command — path luar workspace akan ditolak AT-05/06)
+   510→R19=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+   511→  -d '{"goal":"AT-19 flow happy","workspace":"'"$ROOT"'/workspaces/ws-at19","command":"bun flow.ts flow.json . out","timeout_sec":60}')
+   512→RESP="$R19"; split_resp
+   513→AT19_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+   514→try: print(json.load(sys.stdin)["task"]["id"])
+   515→except Exception: print("")' 2>/dev/null)
+   516→R19_OK=0; ST19=""; CHK19="none"
+   517→if [ -n "$AT19_ID" ] && wait_state "$AT19_ID" "succeeded|failed" 40; then
+   518→  ST19=$(state_of "$AT19_ID")
+   519→  RPT19="$ROOT/workspaces/ws-at19/out/report.json"
+   520→  if [ "$ST19" = "succeeded" ] && [ -f "$RPT19" ]; then
+   521→    CHK19=$(python3 - "$RPT19" <<'PY'
+   522→import json, sys, os
+   523→r = json.load(open(sys.argv[1]))
+   524→ws = os.path.dirname(os.path.dirname(sys.argv[1]))
+   525→steps_ok = [s["status"] for s in r["steps"]] == ["succeeded"]*3 and r["final_status"] == "succeeded"
+   526→diff_ok = r["diff"]["added"] == ["baru.txt"] and r["diff"]["modified"] == ["data.txt"] and r["diff"]["deleted"] == ["lama.txt"]
+   527→art_ok = os.path.isfile(os.path.join(ws, "out/steps/00-siapkan/stdout.txt")) and os.path.isfile(os.path.join(ws, "out/steps/02-bersihkan/stdout.txt"))
+   528→file_ok = open(os.path.join(ws, "baru.txt")).read().strip() == "baru" and not os.path.exists(os.path.join(ws, "lama.txt"))
+   529→print("OK" if steps_ok and diff_ok and art_ok and file_ok else f"steps={steps_ok} diff={diff_ok} art={art_ok} file={file_ok}")
+   530→PY
+   531→)
+   532→    [ "$CHK19" = "OK" ] && R19_OK=1
+   533→  fi
+   534→fi
+   535→if [ "$R19_OK" = "1" ]; then
+   536→  record "AT-19" "PASS" "flow 3 step via task (control plane pengorbit): task state=succeeded; report.json final=succeeded + 3/3 step succeeded; diff akurat (+baru.txt ~data.txt -lama.txt); artefak per step (out/steps/*/stdout.txt) ada"
+   537→else
+   538→  record "AT-19" "FAIL" "task=$ST19 chk=$CHK19 resp=$(printf '%s' "$RESP_BODY" | head -c 100)"
+   539→fi
+   540→
+   541→# ---------- AT-20 (Fase 2): step gagal menghentikan alur — sisa step skipped, tanpa efek ----------
+   542→cat > "$ROOT/workspaces/ws-at20/flow.json" <<'EOF'
+   543→{"name":"at20-failstop","timeout_sec":15,"steps":[{"name":"ok","command":"echo x > x.txt"},{"name":"gagal","command":"exit 5"},{"name":"tidak-jalan","command":"echo never > n.txt"}]}
+   544→EOF
+   545→cp "$ROOT/src/flow.ts" "$ROOT/workspaces/ws-at20/flow.ts"
+   546→R20=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+   547→  -d '{"goal":"AT-20 flow failstop","workspace":"'"$ROOT"'/workspaces/ws-at20","command":"bun flow.ts flow.json . out","timeout_sec":60}')
+   548→RESP="$R20"; split_resp
+   549→AT20_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+   550→try: print(json.load(sys.stdin)["task"]["id"])
+   551→except Exception: print("")' 2>/dev/null)
+   552→R20_OK=0; ST20=""; CHK20="none"
+   553→if [ -n "$AT20_ID" ] && wait_state "$AT20_ID" "succeeded|failed" 40; then
+   554→  RPT20="$ROOT/workspaces/ws-at20/out/report.json"
+   555→  if [ -f "$RPT20" ]; then
+   556→    CHK20=$(python3 - "$RPT20" <<'PY'
+   557→import json, sys, os
+   558→r = json.load(open(sys.argv[1]))
+   559→ws = os.path.dirname(os.path.dirname(sys.argv[1]))
+   560→st = [(s["name"], s["status"]) for s in r["steps"]]
+   561→stop_ok = r["final_status"] == "failed" and st == [("ok","succeeded"),("gagal","failed"),("tidak-jalan","skipped")] and "exit_code=5" in r["reason"]
+   562→no_effect = not os.path.exists(os.path.join(ws, "n.txt")) and os.path.exists(os.path.join(ws, "x.txt"))
+   563→print("OK" if stop_ok and no_effect else f"stop={stop_ok} effect={no_effect} st={st}")
+   564→PY
+   565→)
+   566→    [ "$CHK20" = "OK" ] && R20_OK=1
+   567→  fi
+   568→fi
+   569→if [ "$R20_OK" = "1" ]; then
+   570→  record "AT-20" "PASS" "step 'gagal' exit 5 → alur berhenti: report final=failed + alasan jelas; 'tidak-jalan' status=skipped & n.txt TIDAK tercipta; x.txt (step sukses) tetap ada; bukti per-step lengkap"
+   571→else
+   572→  record "AT-20" "FAIL" "task=$ST20 chk=$CHK20"
+   573→fi
+   574→
+   575→# ---------- AT-21 (extra, Fase 2): laporan = bukti tertelusur via API detail task ----------
+   576→DET21=$(curl -s -m 10 "$BASE/api/tasks/$AT19_ID")
+   577→R21_OK=0
+   578→CHK21=$(printf '%s' "$DET21" | python3 -c 'import json, sys, os
+   579→try:
+   580→    d = json.loads(sys.stdin.read())
+   581→    t = d["task"]
+   582→    types = [e["type"] for e in d["events"]]
+   583→    ok_state = t["state"] == "succeeded"
+   584→    ok_events = all(x in types for x in ("task_created","task_running","task_succeeded","artifacts_written"))
+   585→    ok_art = any(a in ("stdout.txt","meta.json") for a in d["artifacts"])
+   586→    print("OK" if ok_state and ok_events and ok_art else "state=%s events=%s art=%s" % (ok_state, ok_events, d["artifacts"]))
+   587→except Exception as e:
+   588→    print(f"ERR {e}")')
+   589→[ "$CHK21" = "OK" ] && R21_OK=1
+   590→if [ "$R21_OK" = "1" ]; then
+   591→  record "AT-21(extra)" "PASS" "GET /api/tasks/$AT19_ID → state=succeeded + events lengkap (task_created→…→artifacts_written) + artifacts stdout/meta; laporan flow tertelusur lewat API kontrol"
+   592→else
+   593→  record "AT-21(extra)" "FAIL" "chk=$CHK21"
+   594→fi
+   595→
+   596→# ---------- shutdown ----------
+   597→kill_service_soft
+   598→kill -9 "$(cat "$PIDFILE")" 2>/dev/null
+   599→pkill -xf "sleep 45" 2>/dev/null
+   600→pkill -xf "sleep 300" 2>/dev/null
+   601→pkill -xf "sleep 6" 2>/dev/null
+   602→pkill -xf "sleep 10" 2>/dev/null
+   603→sleep 0.3
+   604→
+   605→# ---------- EVIDENCE.md ----------
+   606→TS=$(date -Iseconds)
+   607→{
+   608→  echo "# DhaherOS — EVIDENCE (verify_at.sh run-2, Fase 2 flow executor)"
+   609→  echo ""
+   610→  echo "- Timestamp: $TS"
+   611→  echo "- Service: bun src/index.ts (fresh db, port 3031) — start/stop oleh script ini (pid di logs/service.pid, log: logs/service-verify.log)"
+   612→  echo "- Db: data/dhaheros.db | Workspace uji: workspaces/ws-at* | Artefak: artifacts/<task_id>/"
+   613→  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20 = Fase 2 flow; AT-09/17/18/21 extra)"
+   614→  echo "- Metode: bash + curl (API) + python3 (cek langsung db/events & artefak). Tidak ada hasil diklaim tanpa perintah nyata."
+   615→  echo ""
+   616→  echo "| AT | Hasil | Bukti ringkas |"
+   617→  echo "|---|---|---|"
+   618→  while IFS='|' read -r at st ev; do
+   619→    echo "| $at | $st | $ev |"
+   620→  done < "$RESULT"
+   621→  echo ""
+   622→  echo "## Catatan"
+   623→  echo "- AT-02: restart = SIGKILL ke service lalu start ulang dgn db yang sama; recovery menandai running→uncertain + event recovery (tanpa sukses palsu)."
+   624→  echo "- Executor membungkus command dgn 'exec >stdout.txt 2>stderr.txt' ke artifacts dir (script tersimpan sbg task_command.sh) — workaround bug pipe Bun 1.3.14 saat kill(); bukti stdout/exit tetap lengkap."
+   625→  echo "- AT-09: service dijalankan dengan env dummy FAKE_SECRET; child executor sengaja env bersih (PATH/HOME) — nilai dummy diverifikasi TIDAK ada di artifacts/events/db (nilai tidak dicantumkan di file ini)."
+   626→  echo "- Slice-2 (run-1): (1) retry idempotent — hanya bila task punya idempotency_key, state failed/uncertain, dan budget tersisa (AT-13/13b); (2) rekonsiliasi uncertain — re-run idempoten satu-satunya jalur otomatis yang sah, tanpa key tetap uncertain (AT-16); (3) budget AT-12 penuh — per-task (timer mid-run kill + failed budget_exhausted, retry ditolak) dan global (cap total runtime, task baru ditolak; override env DHOS_GLOBAL_BUDGET_SEC utk uji) (AT-14/18); (4) transisi invalid via API → 409 + event transition_denied ter-audit (AT-15); (5) audit query API — GET /api/events?from&to + GET /api/events/summary (AT-17). Validasi criteria tetap catatan manusia (tidak ada auto-eval)."
+   627→  echo "- Fase 2 (run-2): alur executor nyata 'src/flow.ts' — step bernama berurutan di workspace, artefak per step (out/steps/<nn>-<name>/), diff snapshot sha256 sebelum/sesudah (outdir di-exclude dari snapshot), laporan report.json (status per step + diff + alasan); komposisi: flow dijalankan SEBAGAI TASK lewat control plane :3031 (timeout/cancel/budget/recovery berlaku juga utk flow). AT-19 happy-path+diff, AT-20 fail-stop (sisa step skipped, tanpa efek), AT-21 traceability via API."
+   628→  echo "- Script ini exit non-zero bila ada FAIL. Reproduksi: \`bash verify_at.sh\`."
+   629→} > "$EV"
+   630→
+   631→echo ""
+   632→echo "=== Ringkasan: $PASS PASS / $FAIL FAIL → $EV ==="
+   633→[ "$FAIL" -eq 0 ] && exit 0 || exit 1
+   634→

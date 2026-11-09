@@ -27,6 +27,7 @@ import {
   TRANSITIONS,
 } from "./db";
 import { runTask, requestCancel, artifactsDir, listArtifacts } from "./executor";
+import { RUNTIME_NAMES } from "./adapters";
 
 const now = () => new Date().toISOString();
 
@@ -99,6 +100,21 @@ async function createTask(req: Request): Promise<Response> {
     return json({ error: `budget_sec ${budget_sec} melebihi cap ${MAX_BUDGET_SEC} (AT-12)` }, 400);
   }
 
+  // Fase 3 (AT-41): adapter runtime berversi — whitelist tertutup; default 'bun'.
+  const runtime = body.runtime === undefined ? "bun" : body.runtime;
+  if (typeof runtime !== "string" || !RUNTIME_NAMES.includes(runtime)) {
+    insertEvent(null, "task_denied", {
+      reason: "invalid_runtime",
+      runtime,
+      allowed: RUNTIME_NAMES,
+      note: "Fase 3: runtime tidak ada di whitelist adapter — tidak ada task dibuat",
+    });
+    return json(
+      { error: `runtime tidak didukung: ${JSON.stringify(runtime)} (didukung: ${RUNTIME_NAMES.join(", ")})` },
+      400
+    );
+  }
+
   // AT-12 penuh (slice-2): budget global — total runtime semua task vs cap global.
   const usedMs = Number(getGlobal("runtime_used_ms") ?? "0");
   if (usedMs >= GLOBAL_BUDGET_SEC * 1000) {
@@ -164,6 +180,7 @@ async function createTask(req: Request): Promise<Response> {
     timeout_sec: timeout_sec as number,
     idempotency_key: idem,
     budget_sec: budget_sec as number | null,
+    runtime: runtime as string,
   });
   insertEvent(id, "task_created", {
     goal,
@@ -173,6 +190,7 @@ async function createTask(req: Request): Promise<Response> {
     timeout_sec,
     budget_sec,
     idempotency_key: idem,
+    runtime,
   });
 
   // eksekusi async — API langsung balas dengan task state=planned/running
