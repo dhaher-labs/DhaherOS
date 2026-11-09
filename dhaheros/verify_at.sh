@@ -1027,6 +1027,125 @@ else
   record "AT-43" "FAIL" "a=$OK43A b=$OK43B/$DEN43B c=$OK43C/$DEN43C d=$C43D/$DEN43D nt=$NT43A→$NT43B ctx=$CTX43S st=$ST43"
 fi
 
+# ---------- Fase 5 slice-2: AT-44 workflow & policy binding (capability per step) ----------
+
+# Setup: org dua role (wf-admin punya SEMUA capability step; wf-op kekurangan knowledge.search
+# di step-2 tapi punya flow.run → deny-nya di STEP, bukan di gate), org kedua utk lintas-tenant,
+# policy binding org→scope, workspace scope.
+mkdir -p "$ROOT/workspaces/ws-wf-a"
+R44A=$(api -X POST "$BASE/api/orgs" -H 'content-type: application/json' -d '{
+  "name":"org-wf-a",
+  "roles":[{"name":"wf-admin","capabilities":["task.create","flow.run","knowledge.search","org.manage"]},
+           {"name":"wf-op","capabilities":["task.create","flow.run"]}],
+  "members":[{"subject":"alice","role":"wf-admin"},{"subject":"bob","role":"wf-op"}]}')
+C44A=$(printf '%s' "$R44A" | tail -n1)
+C44B=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/orgs" -H 'content-type: application/json' -d '{
+  "name":"org-wf-b","roles":[{"name":"b-op","capabilities":["flow.run"]}],
+  "members":[{"subject":"carol","role":"b-op"}]}')
+C44BIND=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/policy/bindings" -H 'content-type: application/json' \
+  -d '{"org":"org-wf-a","scope":"ws-wf-a"}')
+
+# AT-44.1: template valid → 201 (2 step, capability tersandikan)
+R44T=$(api -X POST "$BASE/api/workflows" -H 'content-type: application/json' -d '{
+  "name":"wf-proj-a","org":"org-wf-a",
+  "steps":[{"name":"siapkan","capability":"task.create","command":"echo step1 > wf1.txt"},
+           {"name":"terapkan","capability":"knowledge.search","command":"echo step2 > wf2.txt"}]}')
+C44T=$(printf '%s' "$R44T" | tail -n1)
+OK44T=$(printf '%s' "$R44T" | python3 -c 'import json,sys
+try:
+ lines=sys.stdin.read().strip().splitlines()
+ d=json.loads("\n".join(lines[:-1]))
+ w=d["workflow"]
+ ok=w["name"]=="wf-proj-a" and w["org"]=="org-wf-a" and [s["capability"] for s in w["steps"]]==["task.create","knowledge.search"]
+ print("OK" if ok else "BAD "+json.dumps(w)[:140])
+except Exception as e: print("ERR",e)')
+# AT-44.1b: nama step duplikat → ditolak + workflow_denied(duplicate_step)
+C44DUP=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/workflows" -H 'content-type: application/json' -d '{
+  "name":"wf-bad-dup","org":"org-wf-a",
+  "steps":[{"name":"s1","capability":"task.create","command":"echo a"},{"name":"s1","capability":"flow.run","command":"echo b"}]}')
+DEN44DUP=$(ev_count "type='workflow_denied' AND payload LIKE '%duplicate_step%'")
+# AT-44.1c: capability di luar whitelist → ditolak + workflow_denied(unknown_capability)
+C44CAP=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/workflows" -H 'content-type: application/json' -d '{
+  "name":"wf-bad-cap","org":"org-wf-a",
+  "steps":[{"name":"s1","capability":"shell.raw","command":"echo a"}]}')
+DEN44CAP=$(ev_count "type='workflow_denied' AND payload LIKE '%unknown_capability%'")
+# AT-44.1d: ref org yang tidak ada → ditolak + workflow_denied(unknown_org_ref)
+C44GHOST=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/workflows" -H 'content-type: application/json' -d '{
+  "name":"wf-bad-org","org":"org-ghost",
+  "steps":[{"name":"s1","capability":"task.create","command":"echo a"}]}')
+DEN44GHOST=$(ev_count "type='workflow_denied' AND payload LIKE '%unknown_org_ref%'")
+
+# AT-44.2: run TANPA grant (bob=wf-op kekurangan knowledge.search step 'terapkan') →
+# 403 + workflow_denied(step_capability_denied), 0 task dibuat, TIDAK ada step jalan
+# (workspace masih kosong: pre-check SEMUA step dilakukan sebelum eksekusi mana pun)
+NT44A=$(ev_count "type='task_created'")
+C44DENY=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/workflows/wf-proj-a/run" -H 'content-type: application/json' \
+  -d '{"scope":"ws-wf-a","capability_context":{"org":"org-wf-a","subject":"bob"}}')
+DEN44STEP=$(ev_count "type='workflow_denied' AND payload LIKE '%step_capability_denied%'")
+NT44B=$(ev_count "type='task_created'")
+NOEFF44=$( { [ ! -f "$ROOT/workspaces/ws-wf-a/wf1.txt" ] && [ ! -f "$ROOT/workspaces/ws-wf-a/wf2.txt" ] && [ ! -d "$ROOT/workspaces/ws-wf-a/out" ]; } && echo OK || echo EFFECT)
+
+# AT-44.3: run DENGAN grant (alice=wf-admin) → task dibuat via control plane (komposisi Fase 2),
+# workflow_started ter-audit, flow benar-benar jalan: task succeeded + wf1.txt/wf2.txt + report 2/2
+RESP=$(api -X POST "$BASE/api/workflows/wf-proj-a/run" -H 'content-type: application/json' \
+  -d '{"scope":"ws-wf-a","capability_context":{"org":"org-wf-a","subject":"alice"}}')
+split_resp
+AT44_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+try: print(json.load(sys.stdin)["task_id"])
+except Exception: print("")' 2>/dev/null)
+WFSTART44=$(ev_count "type='workflow_started'")
+ST44=""; CHK44="none"
+if [ -n "$AT44_ID" ] && wait_state "$AT44_ID" "succeeded|failed" 60; then
+  ST44=$(state_of "$AT44_ID")
+  RPT44="$ROOT/workspaces/ws-wf-a/out/report.json"
+  if [ "$ST44" = "succeeded" ] && [ -f "$RPT44" ]; then
+    CHK44=$(python3 - "$RPT44" "$ROOT/workspaces/ws-wf-a" <<'PY'
+import json, sys, os
+r = json.load(open(sys.argv[1])); ws = sys.argv[2]
+steps_ok = r["final_status"] == "succeeded" and [s["status"] for s in r["steps"]] == ["succeeded"]*2
+files_ok = os.path.isfile(os.path.join(ws, "wf1.txt")) and os.path.isfile(os.path.join(ws, "wf2.txt"))
+print("OK" if steps_ok and files_ok else f"steps={steps_ok} files={files_ok}")
+PY
+)
+  fi
+fi
+CTX44=$(get_field "$AT44_ID" task_created capability_context)
+CTX44S=$(printf '%s' "$CTX44" | python3 -c 'import sys,json,ast
+s=sys.stdin.read().strip()
+try: d=json.loads(s)
+except Exception:
+ try: d=ast.literal_eval(s)
+ except Exception: d={}
+ok=d.get("org")=="org-wf-a" and d.get("subject")=="alice" and d.get("capability")=="flow.run"
+print("CTXOK" if ok else "CTXBAD")' 2>/dev/null)
+
+# AT-44.4: deny lintas org/scope (dua jalur) —
+#   (a) pemisahan scope: alice (member sah, capability lengkap) run di scope ws-org yang ADA
+#       tapi TIDAK ter-bind ke org-wf-a → 403 no_policy_binding (binding dicek utk org pemilik template)
+C44X1=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/workflows/wf-proj-a/run" -H 'content-type: application/json' \
+  -d '{"scope":"ws-org","capability_context":{"org":"org-wf-a","subject":"alice"}}')
+DEN44XB=$(ev_count "type='workflow_denied' AND payload LIKE '%no_policy_binding%'")
+#   (b) deny lintas tenant: subject org lain (carol, member org-wf-b) dipaksa ke org-wf-a →
+#       checkCapability no_member → 403 run_capability_denied (org-beta/agent-b1 ikut jalur ini)
+C44X2=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/workflows/wf-proj-a/run" -H 'content-type: application/json' \
+  -d '{"scope":"ws-wf-a","capability_context":{"org":"org-wf-a","subject":"carol"}}')
+DEN44XC=$(ev_count "type='workflow_denied' AND payload LIKE '%run_capability_denied%'")
+
+if [ "$C44A" = "201" ] && [ "$C44B" = "201" ] && [ "$C44BIND" = "201" ] \
+   && [ "$C44T" = "201" ] && [ "$OK44T" = "OK" ] \
+   && [ "$C44DUP" = "400" ] && [ "${DEN44DUP:-0}" -ge 1 ] \
+   && [ "$C44CAP" = "400" ] && [ "${DEN44CAP:-0}" -ge 1 ] \
+   && [ "$C44GHOST" = "400" ] && [ "${DEN44GHOST:-0}" -ge 1 ] \
+   && [ "$C44DENY" = "403" ] && [ "${DEN44STEP:-0}" -ge 1 ] && [ "$NT44B" = "$NT44A" ] && [ "$NOEFF44" = "OK" ] \
+   && [ -n "$AT44_ID" ] && [ "$ST44" = "succeeded" ] && [ "$CHK44" = "OK" ] \
+   && [ "${WFSTART44:-0}" -ge 1 ] && [ "$CTX44S" = "CTXOK" ] \
+   && [ "$C44X1" = "403" ] && [ "${DEN44XB:-0}" -ge 1 ] \
+   && [ "$C44X2" = "403" ] && [ "${DEN44XC:-0}" -ge 1 ]; then
+  record "AT-44" "PASS" "workflow & policy binding (Tahap 5): template valid → 201 (2 step + capability tersandikan); invalid ditolak ter-audit: step duplikat → 400/duplicate_step count=$DEN44DUP, capability 'shell.raw' → 400/unknown_capability count=$DEN44CAP, ref org ghost → 400/unknown_org_ref count=$DEN44GHOST; run tanpa grant (bob kekurangan knowledge.search step 'terapkan') → 403 + workflow_denied(step_capability_denied) count=$DEN44STEP + 0 task dibuat ($NT44A→$NT44B) + tanpa efek (wf1/wf2/out tidak tercipta — pre-check SEMUA step sebelum eksekusi); run dgn grant (alice) → 201 + task via control plane (komposisi Fase 2) → succeeded + wf1.txt/wf2.txt + report 2/2 succeeded + workflow_started count=$WFSTART44 + task_created menyandikan context{org-wf-a,alice,flow.run}; deny lintas org/scope: member sah (alice) run di scope ADA tapi tak ter-bind (ws-org) → 403 no_policy_binding count=$DEN44XB (template hanya boleh di scope ter-bind ke org-nya), subject org lain (carol) → 403 run_capability_denied(no_member) count=$DEN44XC"
+else
+  record "AT-44" "FAIL" "a=$C44A b=$C44B bind=$C44BIND t=$C44T/$OK44T dup=$C44DUP/$DEN44DUP cap=$C44CAP/$DEN44CAP ghost=$C44GHOST/$DEN44GHOST deny=$C44DENY/$DEN44STEP nt=$NT44A→$NT44B eff=$NOEFF44 id=$AT44_ID st=$ST44 chk=$CHK44 wf=$WFSTART44 ctx=$CTX44S x1=$C44X1/$DEN44XB x2=$C44X2/$DEN44XC"
+fi
+
 # ---------- shutdown ----------
 kill_service_soft
 kill -9 "$(cat "$PIDFILE")" 2>/dev/null
@@ -1039,12 +1158,12 @@ sleep 0.3
 # ---------- EVIDENCE.md ----------
 TS=$(date -Iseconds)
 {
-  echo "# DhaherOS — EVIDENCE (verify_at.sh run-6, Fase 5 slice-1 Organization & Capability)"
+  echo "# DhaherOS — EVIDENCE (verify_at.sh run-7, Fase 5 slice-2 Workflow & Policy Binding)"
   echo ""
   echo "- Timestamp: $TS"
   echo "- Service: bun src/index.ts (fresh db, port 3031) — start/stop oleh script ini (pid di logs/service.pid, log: logs/service-verify.log)"
   echo "- Db: data/dhaheros.db | Workspace uji: workspaces/ws-at* | Artefak: artifacts/<task_id>/ | Knowledge: knowledge/proj-*"
-  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-32/33/34/35/36 = Fase 4 knowledge; AT-42/43 = Fase 5 org/capability; AT-09/17/18 extra)"
+  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-32/33/34/35/36 = Fase 4 knowledge; AT-42/43 = Fase 5 org/capability; AT-44 = Fase 5 workflow; AT-09/17/18 extra)"
   echo "- Metode: bash + curl (API) + python3 (cek langsung db/events & artefak). Tidak ada hasil diklaim tanpa perintah nyata."
   echo ""
   echo "| AT | Hasil | Bukti ringkas |"
@@ -1063,6 +1182,7 @@ TS=$(date -Iseconds)
   echo "- Fase 4 slice-1 (run-4): knowledge/RAG minimal 'src/knowledge.ts' — sumber hanya dari dhaheros/knowledge/ (deny-by-default) dgn scope eksplisit; ingest → chunk (5 baris) + sha256 chunk + sha256 sumber (version) + locator (path#chunk-n); sumber berisi secret ditolak SEBELUM masuk index (pattern tidak mencatat nilai); retrieval filter scope + hanya sumber granted; sitasi source_id/locator/sha256/source_sha256; no-result → found=false tanpa isi/sitasi rekaan; revoke efektif segera pada retrieval (purge penuh = slice-2). AT-32 (sumber+scope+secret) & AT-35 (provenance+no-result+revoke) PASS."
   echo "- Fase 4 slice-2 (run-5): ACL & lifecycle — (1) AT-33 dua titik ACL: titik-1 filter scope saat retrieval (SQL), titik-2 double-check ACL TERKINI per kandidat segera sebelum konteks dikirim ke model/konsumen (re-check status knowledge_sources; bukti: sumber di-revoke via jalur lain dgn chunk masih ada → kandidat titik-1 ada tapi dibuang titik-2: found=false + acl_filtered>=1); (2) AT-34 revoke → retrieval-denied segera + purge penuh turunan dalam satu langkah (DELETE knowledge_chunks, chunk_count=0, purge_status='purged'+purge_at, event knowledge_revoked purge=full) dgn status terlihat via GET sources; (3) AT-36 konten retrieval = data tak tepercaya: setiap hit untrusted=true + content_policy statis (tak bisa ubah policy/lewati ACL/picu tool/sitasi-db-only), sitasi HANYA dibangun dari kolom db — dokumen berisi instruksi berbahaya (prompt-inject) tidak menambah grant, tidak memicu tool (0 event non-knowledge), tidak menembus ACL lintas scope, sitasi palsu dalam dokumen diabaikan."
   echo "- Fase 5 slice-1 (run-6): Organization & Capability engine 'src/org.ts' — gate Tahap 5 (validasi konfigurasi, least privilege, pemisahan scope, deny lintas tenant): tabel orgs/org_roles/org_members (UNIQUE org+name, UNIQUE org+subject); registry capability whitelist tertutup di kode (task.* / knowledge.* / flow.run / org.manage); create org tervalidasi ketat — role duplikat ditolak, capability di luar whitelist ditolak, wildcard '*' ditolak (least privilege), member ref role tak ada ditolak (semua deny ter-audit event org_denied); API POST/GET /api/orgs, GET /api/orgs/:id, POST /api/orgs/check; verifikasi kebijakan: setiap check ter-audit (capability_check) + deny ter-audit eksplisit (capability_denied); integrasi control plane — POST /api/tasks menerima capability_context opsional (org+subject+capability): deny → 403 + task_denied(missing_capability), tanpa task dibuat; allow → task dibuat, task_created menyandikan context. Asumsi tercatat A4: prototipe org/capability utk kebutuhan kontrol internal (iris aman reversibel) — keputusan multi-tenant penuh & otoritas izin tetap OPEN di plan Tahap 5."
+  echo "- Fase 5 slice-2 (run-7): Workflow & policy binding 'src/workflow.ts' — template workflow (step bernama, tiap step menyandikan capability); validasi ketat: nama step duplikat ditolak, capability di luar whitelist ditolak, ref org tak ada ditolak (semua deny ter-audit event workflow_denied); policy binding org→scope (UNIQUE org+scope) — template hanya bisa di-run pada scope ter-bind ke org-nya (deny lintas org → no_policy_binding); pre-check capability per step SEBELUM eksekusi (gate flow.run + tiap step) — satu saja step tak tergrant → 403 + workflow_denied(step_capability_denied), TANPA task dibuat & tanpa efek; allow → flow.json dirender dari template + runner disalin ke workspace + dijalankan SEBAGAI TASK via control plane (komposisi Fase 2: timeout/cancel/budget/recovery berlaku) + workflow_started ter-audit + task_created menyandikan capability_context. API: POST/GET /api/workflows, GET /api/workflows/:id, POST /api/workflows/:id/run, POST/GET /api/policy/bindings. AT-44 PASS (valid/invalid template, deny sebelum eksekusi tanpa efek, run end-to-end succeeded, deny lintas org dua jalur)."
   echo "- Script ini exit non-zero bila ada FAIL. Reproduksi: \`bash verify_at.sh\`."
 } > "$EV"
 

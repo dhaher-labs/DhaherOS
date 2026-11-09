@@ -30,6 +30,14 @@ import { runTask, requestCancel, artifactsDir, listArtifacts } from "./executor"
 import { RUNTIME_NAMES } from "./adapters";
 import { ingestSource, searchKnowledge, revokeSource, listSources } from "./knowledge";
 import { createOrg, listOrgs, getOrg, checkCapability, validateCapabilityContext, CapabilityContext, type Denial } from "./org";
+import {
+  createWorkflowTemplate,
+  getWorkflow,
+  listWorkflows,
+  bindPolicy,
+  listBindings,
+  startWorkflowRun,
+} from "./workflow";
 
 const now = () => new Date().toISOString();
 
@@ -391,6 +399,7 @@ async function handle(req: Request): Promise<Response> {
     if (!o) return json({ error: "org_not_found" }, 404);
     return json({ org: o });
   }
+  // catatan: regex di atas hanya cocok path /api/orgs/* — tidak tumpang tindih dgn /api/workflows*.
 
   if (p === "/api/orgs/check" && method === "POST") {
     let body: Record<string, unknown>;
@@ -404,6 +413,60 @@ async function handle(req: Request): Promise<Response> {
     const capability = typeof body.capability === "string" ? body.capability : "";
     const r = checkCapability(org, subject, capability);
     return json(r); // allowed=false tetap 200 — deny ter-audit sbg event capability_denied
+  }
+
+  // ---- Fase 5 slice-2: workflow & policy binding (Tahap 5) ----
+  if (p === "/api/workflows" && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "body JSON tidak valid" }, 400);
+    }
+    const r = createWorkflowTemplate(body as never);
+    if ("status" in r) return json({ error: r.reason, ...(r.detail ?? {}) }, r.status);
+    return json({ workflow: r }, 201);
+  }
+
+  if (p === "/api/workflows" && method === "GET") {
+    const wfs = listWorkflows();
+    return json({ count: wfs.length, workflows: wfs });
+  }
+
+  const mWfRun = p.match(/^\/api\/workflows\/([^/]+)\/run$/);
+  if (mWfRun && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "body JSON tidak valid" }, 400);
+    }
+    const r = startWorkflowRun(decodeURIComponent(mWfRun[1]), body);
+    return json(r.body, r.status);
+  }
+
+  const mWf = p.match(/^\/api\/workflows\/([^/]+)$/);
+  if (mWf && method === "GET") {
+    const w = getWorkflow(decodeURIComponent(mWf[1]));
+    if (!w) return json({ error: "workflow_not_found" }, 404);
+    return json({ workflow: w });
+  }
+
+  if (p === "/api/policy/bindings" && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "body JSON tidak valid" }, 400);
+    }
+    const r = bindPolicy(body as never);
+    if ("status" in r) return json({ error: r.reason, ...(r.detail ?? {}) }, r.status);
+    return json({ binding: r }, 201);
+  }
+
+  if (p === "/api/policy/bindings" && method === "GET") {
+    const bs = listBindings();
+    return json({ count: bs.length, bindings: bs });
   }
 
   // ---- Fase 4 slice-1: knowledge/RAG minimal (AT-32/AT-35) ----
