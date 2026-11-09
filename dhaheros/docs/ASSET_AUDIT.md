@@ -64,3 +64,6 @@ Justifikasi berbasis bukti di atas:
 - Tidak membaca isi file token/credential mana pun (hanya `ls` nama file).
 - Tidak melakukan push/fetch/clone remote; tidak menyentuh `/home/z/my-project/bh.git` di luar perintah metadata read-only di atas.
 - Toolchain lain (docker, dsb.) belum diaudit — bisa ditambah pada run berikutnya bila relevan.
+
+## 5. Catatan lanjutan (recheck)
+- 2026-11-09T09:48Z (run-0, sebelum commit): entri eval-log Task 51 menyebut `/home/z/blackhornet` "sudah di-restore". Recheck `git -C /home/z/blackhornet log -1` → masih `No such file or directory`. Kesimpulan audit §2.1 tetap: working tree tidak ada; bare mirror `bh.git` adalah sumber metadata yang tersedia. Pernyataan pihak lain tidak diadopsi tanpa verifikasi.

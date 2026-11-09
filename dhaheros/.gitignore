@@ -1,0 +1,10 @@
+# runtime state (jangan di-commit)
+data/
+artifacts/
+workspaces/
+logs/
+node_modules/
+*.db
+*.db-wal
+*.db-shm
+nohup.out

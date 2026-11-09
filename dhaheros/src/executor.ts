@@ -3,6 +3,7 @@
 // AT-09: child env BERSIH (PATH/HOME saja) — secret di env parent tidak diwarisi proses task.
 import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from "node:fs";
 import path from "node:path";
+import process from "node:process";
 import { ARTIFACTS_ROOT } from "./paths";
 import { getTask, insertEvent, transitionTo, TaskRow } from "./db";
 
@@ -30,6 +31,20 @@ function childEnv(workspace: string): Record<string, string> {
   return { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: workspace };
 }
 
+// Kill seluruh process group (setsid menjadikan child session leader) —
+// memastikan child/grandchild (mis. sleep) ikut berhenti, bukan hanya shell-nya.
+function killProc(handle: RunHandle, sig: "SIGTERM" | "SIGKILL"): void {
+  try {
+    process.kill(-handle.proc.pid, sig);
+  } catch {
+    try {
+      handle.proc.kill(sig);
+    } catch {
+      /* proses sudah mati */
+    }
+  }
+}
+
 export async function runTask(id: string): Promise<void> {
   const t: TaskRow | null = getTask(id);
   if (!t) return;
@@ -52,7 +67,7 @@ export async function runTask(id: string): Promise<void> {
       `exec >'${dir}/stdout.txt' 2>'${dir}/stderr.txt'\n${t.command}\n`,
       { mode: 0o600 }
     );
-    proc = Bun.spawn(["/bin/sh", scriptPath], {
+    proc = Bun.spawn(["/usr/bin/setsid", "/bin/sh", scriptPath], {
       cwd: t.workspace,
       env: childEnv(t.workspace),
       stdout: "ignore",
@@ -70,11 +85,7 @@ export async function runTask(id: string): Promise<void> {
 
   const timer = setTimeout(() => {
     handle.timedOut = true;
-    try {
-      proc.kill("SIGKILL");
-    } catch {
-      /* sudah mati */
-    }
+    killProc(handle, "SIGKILL");
   }, t.timeout_sec * 1000);
 
   const exitCode = await proc.exited;
@@ -173,20 +184,12 @@ export function requestCancel(id: string): { status: number; body: Record<string
       return { status: 202, body: { accepted: true, note: "uncertain (rekonsiliasi)" } };
     }
     r.cancelRequested = true;
-    try {
-      r.proc.kill("SIGTERM");
-    } catch {
-      /* proses sudah mati */
-    }
+    killProc(r, "SIGTERM");
     // Grace: jika tidak terkonfirmasi berhenti → uncertain (AT-04), bukan sukses palsu.
     setTimeout(() => {
       const r2 = runs.get(id);
       if (!r2) return; // runTask sudah mengonfirmasi exit → cancelled
-      try {
-        r2.proc.kill("SIGKILL");
-      } catch {
-        /* noop */
-      }
+      killProc(r2, "SIGKILL");
       setTimeout(() => {
         if (runs.has(id)) {
           transitionTo(id, "uncertain", "task_uncertain", {

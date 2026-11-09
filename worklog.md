@@ -2376,3 +2376,4 @@ Task ID: 13-b
 Agent: cron-gl-ship-throttled
 Waktu: 2026-11-09T07:04:50Z
 Hasil: repo lama 84098045 masih HTTP 200 (retry setelah 403; path blackhornet-deletion_scheduled-84098045, marked_for_deletion_at 2026-10-27) — belum terhapus final. Sesuai 3a: tanpa aksi (no clone/push/create). Ship ditunggu hingga repo lama 404.
+Task ID: 52 dhos-build run-0 | fase0+1 slice-1 control plane | SELESAI | bukti: 11/11 AT PASS (AT-01..08,11,12 + AT-09) — dhaheros/docs/EVIDENCE.md, verify_at.sh exit 0, commit 8e88677+follow-up

@@ -31,11 +31,11 @@ state_of() { curl -s -m 10 "$BASE/api/tasks/$1" | python3 -c 'import sys,json
 try: print(json.load(sys.stdin).get("task",{}).get("state",""))
 except Exception: print("")' 2>/dev/null; }
 
-wait_state() { # wait_state <id> <pattern-case> <max_sec>
+wait_state() { # wait_state <id> <regex-alternation> <max_sec>
   local id="$1" want="$2" tmax="${3:-30}" i=0 st=""
   while [ "$i" -lt $((tmax*2)) ]; do
     st=$(state_of "$id")
-    case "$st" in $want) return 0;; esac
+    if [[ "$st" =~ ^($want)$ ]]; then return 0; fi
     i=$((i+1)); sleep 0.5
   done
   return 1
@@ -174,7 +174,7 @@ RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
 split_resp
 DEN5=$(ev_count "task_id IS NULL AND type='task_denied' AND payload LIKE '%path_outside_workspace%'")
 if [ "$RESP_CODE" = "403" ] && [ "$DEN5" -ge 1 ]; then
-  record "AT-05" "PASS" "POST ditolak http=403; event task_denied(task_id=NULL) tercatat ($DEN5x); tidak ada task dibuat"
+  record "AT-05" "PASS" "POST ditolak http=403; event task_denied(task_id=NULL) tercatat (count=$DEN5); tidak ada task dibuat"
 else
   record "AT-05" "FAIL" "code=$RESP_CODE denial_events=$DEN5"
 fi
@@ -273,8 +273,11 @@ import sqlite3, os, sys, json
 tid = sys.argv[1]
 c = sqlite3.connect(os.environ["DB"])
 dbev = [r[0] for r in c.execute("SELECT type FROM events WHERE task_id=? ORDER BY id", (tid,))]
+required = ["task_created", "task_running", "task_started", "task_succeeded", "artifacts_written"]
+order_ok = [t for t in dbev if t in required] == required
 d = json.load(open("/home/z/my-project/dhaheros/artifacts/%s/meta.json" % tid))
-print(json.dumps({"db_events": dbev, "meta_state": d["state"]}))
+print(",".join(dbev))
+print("order_ok" if order_ok and d["state"] == "succeeded" else "order_bad(state=%s)" % d["state"])
 PY
 )
 APIEV=$(printf '%s' "$DET" | python3 -c 'import sys,json
@@ -285,13 +288,14 @@ print(",".join(sorted(d["artifacts"])))' 2>/dev/null)
 APIEV_T=$(printf '%s' "$APIEV" | sed -n 1p)
 APIEV_DIR=$(printf '%s' "$APIEV" | sed -n 2p)
 APIEV_ART=$(printf '%s' "$APIEV" | sed -n 3p)
-DBEV_T=$(printf '%s' "$T11" | python3 -c 'import sys,json;print(",".join(json.load(sys.stdin)["db_events"]))' 2>/dev/null)
-if [ "$APIEV_T" = "$DBEV_T" ] && printf '%s' "$APIEV_T" | grep -q "task_created,task_running,task_succeeded,artifacts_written" \
+DBEV_T=$(printf '%s' "$T11" | sed -n 1p)
+DBORD=$(printf '%s' "$T11" | sed -n 2p)
+if [ "$APIEV_T" = "$DBEV_T" ] && [ "$DBORD" = "order_ok" ] \
    && [ -d "$APIEV_DIR" ] && printf '%s' "$APIEV_ART" | grep -q "meta.json" && printf '%s' "$APIEV_ART" | grep -q "stdout.txt" \
    && printf '%s' "$APIEV_ART" | grep -q "task_command.sh"; then
-  record "AT-11" "PASS" "GET /api/tasks/$AT01_ID → events API == events DB ($APIEV_T); artifacts_dir via API eksis di disk dgn task_command.sh+stdout.txt+meta.json (task→events→artifacts tertelusur)"
+  record "AT-11" "PASS" "GET /api/tasks/$AT01_ID → events API == events DB ($APIEV_T); urutan benar; artifacts_dir via API eksis di disk dgn task_command.sh+stdout.txt+meta.json (task→events→artifacts tertelusur)"
 else
-  record "AT-11" "FAIL" "api_events=$APIEV_T db_events=$DBEV_T dir=$APIEV_DIR artifacts=$APIEV_ART"
+  record "AT-11" "FAIL" "api_events=$APIEV_T db_events=$DBEV_T order=$DBORD dir=$APIEV_DIR artifacts=$APIEV_ART"
 fi
 
 # ---------- AT-12: timeout_sec > 600 ditolak (stop cap) ----------
@@ -300,7 +304,7 @@ RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
 split_resp
 DEN12=$(ev_count "task_id IS NULL AND type='task_denied' AND payload LIKE '%timeout_cap_exceeded%'")
 if [ "$RESP_CODE" = "400" ] && [ "$DEN12" -ge 1 ] && printf '%s' "$RESP_BODY" | grep -q "stop cap 600"; then
-  record "AT-12" "PASS" "POST timeout_sec=601 → http=400 + pesan stop cap 600; event task_denied(timeout_cap_exceeded)=$DEN12x"
+  record "AT-12" "PASS" "POST timeout_sec=601 → http=400 + pesan stop cap 600; event task_denied(timeout_cap_exceeded) count=$DEN12"
 else
   record "AT-12" "FAIL" "code=$RESP_CODE denial=$DEN12 body=$(printf '%s' "$RESP_BODY" | head -c 120)"
 fi

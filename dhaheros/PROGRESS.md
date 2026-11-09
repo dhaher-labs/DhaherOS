@@ -15,6 +15,7 @@
 ## Asumsi tercatat (reversibel, tidak material — revokable)
 
 - A1: Prototipe Fase 0/1 ditulis TypeScript (bun/node) + SQLite, BUKAN Rust — alasan: toolchain TS siap (bun, node), Phase 0 plan eksplisit meminta "prototype kecil sebelum MVP dikunci"; keputusan bahasa final tetap OPEN (G-BSTACK).
+- A1-status run-0 (2026-11-09): **CONTINUE** — bukti/justifikasi di `docs/ASSET_AUDIT.md` §3 (rustc/cargo tidak terpasang; bun 1.3.14 + bun:sqlite zero-install siap; prototipe reversibel & tidak material). Pemicu revise/stop tercantum di dokumen yang sama.
 - A2: Workspace terpisah `/home/z/my-project/dhaheros/` — tidak menyentuh repo /home/z/blackhornet (repo lain terkunci oleh job lain).
 - A3: Verifikasi AT dijalankan sebagai script bukti (bukan test framework), output PASS/FAIL + log → bukti untuk gate.
 
@@ -22,8 +23,8 @@
 
 | Fase | Fokus | Status | Gate/bukti wajib |
 |---|---|---|---|
-| 0 | Spesifikasi minimum & audit aset + prototype kecil | **BERJALAN** | ASSET_AUDIT.md terisi; prototype ditinjau; kriteria continue/revise/stop dicatat |
-| 1 | Control plane: task model, state machine, persistence, event/audit, cancel, timeout, retry, recovery | Belum mulai | AT-01..AT-08, AT-11, AT-12 PASS dengan bukti |
+| 0 | Spesifikasi minimum & audit aset + prototype kecil | **Slice selesai run-0 (2026-11-09)** — ASSET_AUDIT.md terisi; keputusan A1: CONTINUE | ASSET_AUDIT.md terisi; prototype ditinjau; kriteria continue/revise/stop dicatat |
+| 1 | Control plane: task model, state machine, persistence, event/audit, cancel, timeout, retry, recovery | **Slice-1 selesai run-0 (2026-11-09)**; slice-2 (retry/budget/rekonsiliasi) berikutnya | AT-01..AT-08, AT-11, AT-12 PASS dengan bukti (`docs/EVIDENCE.md`: 11/11 PASS incl. AT-09) |
 | 2 | Satu alur executor nyata (workspace uji terbatas, artefak, diff, laporan) | Belum mulai | AT-06, AT-07 PASS |
 | 3 | Runtime kedua + adapter berversi | Belum mulai | AT-41 PASS |
 | 4 | Knowledge/Repository/RAG fabric | Belum mulai | AT-32..AT-36 PASS |
@@ -34,9 +35,11 @@
 
 ## Next (pointer utk siklus 30-menit berikutnya)
 
-1. [ ] Fase 0: isi `docs/ASSET_AUDIT.md` (inventaris aset: blackhornet repo, nexus dashboard :3000, mini-services, scripts, toolchain bun/node/python/git; TANPA token).
-2. [ ] Fase 1 slice-1: control plane minimal di `dhaheros/src`: model Task (id, goal, target_workspace, criteria, state: planned→running→succeeded/failed/cancelled/uncertain), persistence SQLite, event log append-only, executor shell terbatas workspace + timeout + cancel, recovery saat restart (running→uncertain), REST API (create/list/get/cancel).
-3. [ ] Fase 1 slice-1 verifikasi: script `verify_at.sh` menjalankan AT-01..AT-08, AT-11, AT-12 via API → bukti PASS/FAIL ke `docs/EVIDENCE.md`.
+1. [x] Fase 0: isi `docs/ASSET_AUDIT.md` (inventaris aset: blackhornet repo, nexus dashboard :3000, mini-services, scripts, toolchain bun/node/python/git; TANPA token). — SELESAI run-0 2026-11-09 (catatan: `/home/z/blackhornet` tidak ada; yang ada bare mirror `bh.git` HEAD c0a026f).
+2. [x] Fase 1 slice-1: control plane minimal di `dhaheros/src`: model Task (id, goal, target_workspace, criteria, state: planned→running→succeeded/failed/cancelled/uncertain), persistence SQLite, event log append-only, executor shell terbatas workspace + timeout + cancel, recovery saat restart (running→uncertain), REST API (create/list/get/cancel). — SELESAI run-0 2026-11-09 (`src/index.ts`, `src/db.ts`, `src/executor.ts`, `src/paths.ts`, port 3031, zero-dependensi).
+3. [x] Fase 1 slice-1 verifikasi: script `verify_at.sh` menjalankan AT-01..AT-08, AT-11, AT-12 via API → bukti PASS/FAIL ke `docs/EVIDENCE.md`. — SELESAI run-0 2026-11-09: 11/11 PASS (10 mandated + AT-09 extra secret-grep), exit 0.
+4. [ ] Fase 1 slice-2: retry idempotent (retry hanya bila idempotensi diketahui; rekonsiliasi task `uncertain` — lanjutan AT-08), budget/stop cap AT-12 penuh (budget per task + global, bukan hanya cap timeout), audit log query API (`GET /api/events` filter+paging sudah ada → tambah query by rentang ts & ringkasan), validasi `criteria` tetap catatan manusia (bukan auto-eval).
+5. [ ] Fase 1 slice-2 verifikasi: extend `verify_at.sh` (kasus retry-duplikat, budget habis → task berhenti dengan alasan, invalid transition via API → 409+event `transition_denied`).
 
 ## Blockers / OPEN (perlu keputusan pemilik — JANGAN dikerjakan otomatis)
 
@@ -46,3 +49,4 @@
 ## Eval log (append-only oleh Task ID 51)
 
 - 2026-11-09 16:35 WIB | build:berjalan | dev:200 | temuan:(1) Fase 0 selesai — ASSET_AUDIT.md run-0 terisi (bun 1.3.14, node 24.22.2, python 3.12.16, git 2.47.3; rustc/cargo tidak ada; catatan audit "/home/z/blackhornet TIDAK ADA" ditulis 09:21, kini sudah di-restore restore_bh.sh 10:02 WIB HEAD=fbce17d); slice-1 control plane (src/db.ts, executor.ts, index.ts, paths.ts) ada & lolos `bun build` 0 error (tsc --noEmit tidak dipakai: tidak ada tsconfig di dhaheros, tanpa itu tsc mem-pickup proyek nexus — catat utk slice berikutnya); (2) docs/EVIDENCE.md BELUM ADA → AT-01..AT-08/AT-11/AT-12 belum terbukti; tidak ada error runtime berulang di dev.log; supervisor PID 1482 ALIVE | next utk Task 52: jalankan `bash verify_at.sh` hingga semua AT PASS, tulis bukti ke docs/EVIDENCE.md, commit, lalu update status Fase 1 di PROGRESS.md.
+- 2026-11-09 run-0 (Task ID 52, dhos-build, agent bot): Fase 0 audit → CONTINUE utk prototipe TS+SQLite (A1); Fase 1 slice-1 control plane :3031 dibangun + diverifikasi → **11/11 AT PASS** (AT-01..08, 11, 12 mandated + AT-09 extra secret-grep), `bash verify_at.sh` exit 0; bukti `docs/EVIDENCE.md` ts=2026-11-09T09:45:40+00:00; commit lokal `8e88677` (tanpa push). Catatan teknis: (a) workaround bug pipe Bun 1.3.14 — kill() + pipe baca membuat proc.exited menggantung → output task diarahkan via `exec >` ke artifacts (task_command.sh tersimpan sbg provenance); (b) group-kill via setsid + process.kill(-pid) agar child/grandchild ikut berhenti (tanpa orphan sleep); (c) recheck: `/home/z/blackhornet` tetap tidak ada pada 09:48Z (lihat ASSET_AUDIT.md §5) — klaim restore Task 51 tidak terverifikasi.

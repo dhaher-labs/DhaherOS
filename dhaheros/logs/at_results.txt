@@ -1,4 +1,11 @@
-AT-01|FAIL|id=400e199e-cdff-4d11-922c-de1c813e1b6b state=succeeded (resp_code=201)
+AT-01|PASS|id=283fe701-a270-4c62-84a5-5e556b374f4a state=succeeded; artifacts/283fe701-a270-4c62-84a5-5e556b374f4a/{stdout.txt,meta.json} ada; side-effect out.txt tervalidasi di workspace
 AT-02|PASS|setelah kill -9 + restart: state=uncertain (bukan succeeded); event recovery=1; boot log recovered=1
-AT-03|FAIL|task cac14929-5ff5-4bd2-9bfc-dd40a349cc05 tidak mencapai state terminal
+AT-03|PASS|state=failed, meta.timed_out=true, exit_code=137 (kill sesuai batas 2s; bukan sukses)
 AT-04|PASS|cancel http=202 → state=cancelled (terbedakan dari succeeded; proses dihentikan)
+AT-05|PASS|POST ditolak http=403; event task_denied(task_id=NULL) tercatat (count=1); tidak ada task dibuat
+AT-06|PASS|dua varian escape (absolut & ../) ditolak 403; file target tidak tercipta (absent/absent/absent); artefak hanya di dhaheros/artifacts/<task_id>/
+AT-07|PASS|state=failed konsisten dgn exit_code=7; stdout tersimpan (exact-output-XYZ-777 ditemukan di artifacts/stdout.txt)
+AT-08|PASS|POST#1 http=201 id=07c92598-f6c4-401a-91ae-d64108d5c42d; POST#2 key sama http=200 → id sama (07c92598-f6c4-401a-91ae-d64108d5c42d, idempotent=true); baris db dgn key ts=1
+AT-09(extra)|PASS|task echo $FAKE_SECRET (service env memuat dummy): state=succeeded, stdout='value=' (env child bersih); leak artifacts=0 db=0; nilai secret tidak ditulis di sini
+AT-11|PASS|GET /api/tasks/283fe701-a270-4c62-84a5-5e556b374f4a → events API == events DB (task_created,task_running,task_started,task_succeeded,artifacts_written); urutan benar; artifacts_dir via API eksis di disk dgn task_command.sh+stdout.txt+meta.json (task→events→artifacts tertelusur)
+AT-12|PASS|POST timeout_sec=601 → http=400 + pesan stop cap 600; event task_denied(timeout_cap_exceeded) count=1
