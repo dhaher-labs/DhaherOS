@@ -1423,7 +1423,7 @@ sleep 0.3
 # ---------- EVIDENCE.md ----------
 TS=$(date -Iseconds)
 {
-  echo "# DhaherOS — EVIDENCE (verify_at.sh run-11, Mode Maintenance — re-verify penuh 40 AT setelah Fase 8 selesai; siklus maintenance permanen)"
+  echo "# DhaherOS — EVIDENCE (verify_at.sh — Mode Maintenance, re-verify penuh 40 AT; siklus maintenance permanen sejak run-11)"
   echo ""
   echo "- Timestamp: $TS"
   echo "- Service: bun src/index.ts (fresh db, port 3031) — start/stop oleh script ini (pid di logs/service.pid, log: logs/service-verify.log)"

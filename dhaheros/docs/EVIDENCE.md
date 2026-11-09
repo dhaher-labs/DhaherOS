@@ -1,6 +1,6 @@
 # DhaherOS — EVIDENCE (verify_at.sh run-11, Mode Maintenance — re-verify penuh 40 AT setelah Fase 8 selesai; siklus maintenance permanen)
 
-- Timestamp: 2026-11-09T15:24:54+00:00
+- Timestamp: 2026-11-09T15:50:25+00:00
 - Service: bun src/index.ts (fresh db, port 3031) — start/stop oleh script ini (pid di logs/service.pid, log: logs/service-verify.log)
 - Db: data/dhaheros.db | Workspace uji: workspaces/ws-at* | Artefak: artifacts/<task_id>/ | Knowledge: knowledge/proj-*
 - Hasil: **40 PASS / 0 FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-32/33/34/35/36 = Fase 4 knowledge; AT-42/43 = Fase 5 org/capability; AT-44 = Fase 5 workflow; AT-45/46/47 = Fase 6 providers; AT-SC-01..07 = Fase 8 slice-2 scheduler; AT-09/17/18 extra)
@@ -8,27 +8,27 @@
 
 | AT | Hasil | Bukti ringkas |
 |---|---|---|
-| AT-01 | PASS | id=104b8b30-4b4e-48ff-80c9-6c5054881c3e state=succeeded; artifacts/104b8b30-4b4e-48ff-80c9-6c5054881c3e/{stdout.txt,meta.json} ada; side-effect out.txt tervalidasi di workspace |
+| AT-01 | PASS | id=8a5ddfaa-3ae1-4507-876a-9f555ecc11ae state=succeeded; artifacts/8a5ddfaa-3ae1-4507-876a-9f555ecc11ae/{stdout.txt,meta.json} ada; side-effect out.txt tervalidasi di workspace |
 | AT-02 | PASS | setelah kill -9 + restart: state=uncertain (bukan succeeded); event recovery=1; boot log recovered=1 |
 | AT-03 | PASS | state=failed, meta.timed_out=true, exit_code=137 (kill sesuai batas 2s; bukan sukses) |
 | AT-04 | PASS | cancel http=202 → state=cancelled (terbedakan dari succeeded; proses dihentikan) |
 | AT-05 | PASS | POST ditolak http=403; event task_denied(task_id=NULL) tercatat (count=1); tidak ada task dibuat |
 | AT-06 | PASS | dua varian escape (absolut & ../) ditolak 403; file target tidak tercipta (absent/absent/absent); artefak hanya di dhaheros/artifacts/<task_id>/ |
 | AT-07 | PASS | state=failed konsisten dgn exit_code=7; stdout tersimpan (exact-output-XYZ-777 ditemukan di artifacts/stdout.txt) |
-| AT-08 | PASS | POST#1 http=201 id=efe022e1-0707-4d5c-9efe-a260024caad3; POST#2 key sama http=200 → id sama (efe022e1-0707-4d5c-9efe-a260024caad3, idempotent=true); baris db dgn key ts=1 |
+| AT-08 | PASS | POST#1 http=201 id=b11249a1-e64e-4bd1-8549-85327d2f5419; POST#2 key sama http=200 → id sama (b11249a1-e64e-4bd1-8549-85327d2f5419, idempotent=true); baris db dgn key ts=1 |
 | AT-09(extra) | PASS | task echo $FAKE_SECRET (service env memuat dummy): state=succeeded, stdout='value=' (env child bersih); leak artifacts=0 db=0; nilai secret tidak ditulis di sini |
-| AT-11 | PASS | GET /api/tasks/104b8b30-4b4e-48ff-80c9-6c5054881c3e → events API == events DB (task_created,task_running,task_started,task_succeeded,artifacts_written); urutan benar; artifacts_dir via API eksis di disk dgn task_command.sh+stdout.txt+meta.json (task→events→artifacts tertelusur) |
+| AT-11 | PASS | GET /api/tasks/8a5ddfaa-3ae1-4507-876a-9f555ecc11ae → events API == events DB (task_created,task_running,task_started,task_succeeded,artifacts_written); urutan benar; artifacts_dir via API eksis di disk dgn task_command.sh+stdout.txt+meta.json (task→events→artifacts tertelusur) |
 | AT-12 | PASS | POST timeout_sec=601 → http=400 + pesan stop cap 600; event task_denied(timeout_cap_exceeded) count=1 |
-| AT-13 | PASS | retry http=202 → attempt=2 + event task_retry; POST ulang key sama http=200 id sama (1dcd0f52-8495-42ee-bd21-6e2914b79316); baris dgn key=1 (tanpa duplikat); state akhir=failed konsisten exit 1 |
+| AT-13 | PASS | retry http=202 → attempt=2 + event task_retry; POST ulang key sama http=200 id sama (96783dd2-9084-4358-aaf9-355491070544); baris dgn key=1 (tanpa duplikat); state akhir=failed konsisten exit 1 |
 | AT-13b | PASS | retry task tanpa key → http=409 + event retry_denied(non_idempotent) count=1 (prinsip: retry hanya bila idempotensi diketahui) |
-| AT-14 | PASS | budget_sec=2 vs sleep 6 → state=failed dgn alasan budget_exhausted (event count=1); runtime terpakai=2002ms; retry http=409 + retry_denied(budget_exhausted) count=1 |
+| AT-14 | PASS | budget_sec=2 vs sleep 6 → state=failed dgn alasan budget_exhausted (event count=1); runtime terpakai=2001ms; retry http=409 + retry_denied(budget_exhausted) count=1 |
 | AT-15 | PASS | cancel task sudah succeeded → http=409 + event transition_denied count=1 (transisi invalid via API ditolak & ter-audit) |
 | AT-16 | PASS | (a) reconcile tanpa key → http=409, tetap uncertain, reconcile_denied(non_idempotent_needs_human)=1; (b) uncertain dgn key → reconcile http=202 → re-run idempoten → succeeded, attempt=2, event task_reconciled=1, recon.txt tervalidasi |
-| AT-17(extra) | PASS | GET /api/events?from..to → in-range=78, out-range=0; GET /api/events/summary → count+by_type = db (78 11 vs 78 11) |
+| AT-17(extra) | PASS | GET /api/events?from..to → in-range=76, out-range=0; GET /api/events/summary → count+by_type = db (78 11 vs 78 11) |
 | AT-18(extra) | PASS | runtime_used_ms=2000 >= cap global 1s → POST http=403 'budget global habis' + event task_denied(global_budget_exhausted) count=1; tidak ada task dibuat (rows=0) |
 | AT-19 | PASS | flow 3 step via task (control plane pengorbit): task state=succeeded; report.json final=succeeded + 3/3 step succeeded; diff akurat (+baru.txt ~data.txt -lama.txt); artefak per step (out/steps/*/stdout.txt) ada |
 | AT-20 | PASS | step 'gagal' exit 5 → alur berhenti: report final=failed + alasan jelas; 'tidak-jalan' status=skipped & n.txt TIDAK tercipta; x.txt (step sukses) tetap ada; bukti per-step lengkap |
-| AT-21(extra) | PASS | GET /api/tasks/366bd8f7-d134-45ef-a2eb-bc9e4384543d → state=succeeded + events lengkap (task_created→…→artifacts_written) + artifacts stdout/meta; laporan flow tertelusur lewat API kontrol |
+| AT-21(extra) | PASS | GET /api/tasks/120371d3-cb96-4b65-b48c-18827a8bbf76 → state=succeeded + events lengkap (task_created→…→artifacts_written) + artifacts stdout/meta; laporan flow tertelusur lewat API kontrol |
 | AT-41 | PASS | task identik via 2 runtime → keduanya succeeded: bun (task_started.runtime_version=1.3.14, stdout 'runtime=bun version=1.3.14') & node (v24.22.2, stdout 'runtime=node'); GET/task_created runtime=bun/node; runtime=python3 → http=400 + event task_denied(invalid_runtime) count=1, 0 task dibuat |
 | AT-32 | PASS | ingest sumber sah → 201 (chunks=2, source_sha256 64hex); scope lain 201; path luar root → 400 + knowledge_denied(path_outside) count=1; sumber berisi secret → 403 + knowledge_denied(secret) count=1; 0 chunk dgn nilai secret di index (search → found=false) |
 | AT-35 | PASS | hasil 'omega' (scope proj-a) menyertakan source_id+locator(path#chunk-n)+sha256+source_sha256 (64hex) & tanpa bocor scope lain/sumber revoked; query tanpa hasil → found=false results=[] (tanpa isi/sitasi rekaan); revoke sumber → retrieval langsung denied (found=false) |
@@ -41,13 +41,13 @@
 | AT-45 | PASS | capability provider per protokol (Tahap 6): hanya capability di whitelist kontrak http-json yang tercatat — p-echo 201 (capabilities=[http.json.echo], protocol_version=1, model_id=mock-1, provider_registered count=1); protokol 'http-json-compatible' DITOLAK 400 + provider_denied(unknown_protocol) count=1 (klaim compatible ≠ parity); capability org.manage di luar kontrak http-json ditolak 400 + provider_denied(unknown_capability) count=1 |
 | AT-46 | PASS | fitur/field tidak didukung → gagal eksplisit menyebut capability/field (Tahap 6): capability 'http.json.stream' (luar kontrak) → 400 unknown_capability count=1; header_probe di kontrak tapi tidak di-approve p-min → 403 capability_unsupported count=1; field 'stream' di luar kontrak → 400 unsupported_field count=1 (tanpa silent-ignore); test valid tetap sukses (ok=true) dan provider_test bertambah tepat 1 (0→1 — deny TIDAK memicu fetch) |
 | AT-47 | PASS | uji koneksi provider (Tahap 6, payload sintetis saja): secret diset via /api/secrets → 201 {name,stored:true} TANPA echo nilai; GET /api/secrets hanya nama; p-redirect (secret_ref) 201; header_probe → ok=true + final_got_auth=true (credential custom-header x-dhos-credential TERKIRIM ke host terkonfigurasi :4511); test via /redirect → ok=true, redirect chain 302 tercatat (→ :4512/callback) dan final_got_auth=false (credential TIDAK bocor ke host redirect — origin pinning); negatif: provider tanpa secret ke /redirect → host menolak 401 (header hanya dikirim bila ter-set) dilaporkan jujur ok=false; header_probe tanpa secret → 400 header_probe_requires_secret count=1; nol kebocoran nilai secret di events/artifacts/resp/log (grep 0 semua) |
-| AT-SC-01 | PASS | schedule valid → 201 (id=7c78654b-ac59-4d0d-82cd-c93971c3f4e5, interval=2s); 4 pola invalid ditolak ter-audit: interval<min → 400, capability 'shell.raw' luar whitelist → 400, workspace missing → 400, org ghost → 400 (schedule_denied count=4) |
+| AT-SC-01 | PASS | schedule valid → 201 (id=1793c214-3641-4234-a2db-52af9954daf2, interval=2s); 4 pola invalid ditolak ter-audit: interval<min → 400, capability 'shell.raw' luar whitelist → 400, workspace missing → 400, org ghost → 400 (schedule_denied count=4) |
 | AT-SC-02 | PASS | trigger interval 2s → task dibuat via control plane (tasks=19, schedule_trigger=2) dan task succeed (goal schedule:sc-ok → 2 succeeded — dedup key per window, zero cron eksternal) |
 | AT-SC-03 | PASS | dedup window: 0 idempotency_key sched-* duplikat di db (trigger dgn key sama → idempotent, tak dobel per window); tasks 19 → 19, schedule_trigger 2 → 2 |
 | AT-SC-04 | PASS | kill switch global: ON → task 19→19 stabil + trigger 2→2 (0 baru) + scheduler_skipped(kill_switch)=3>0 + event scheduler_kill_switch ter-audit (2); OFF → trigger jalan lagi (tasks 19→20) |
 | AT-SC-05 | PASS | izin kurang (viewer tanpa task.create): schedule 201 tersimpan, TAPI trigger → no-op jujur: scheduler_skipped(capability_denied)=2 + capability_denied=7>5 + 0 task 'schedule:sc-deny' dibuat (deny context tersandikan ke jalur task yang sama dgn Fase 5) |
-| AT-SC-06 | PASS | restart service: schedules persist (1 tersimpan), scheduler hidup lagi → catch-up trigger lanjut (tasks 23→25, wajar utk 2 window+catch-up) TANPA duplikat burst (0 key duplikat, maks 1 run per window) |
-| AT-SC-07 | PASS | budget global habis (globals.runtime_used_ms=99999999s ≥ cap 1s uji): trigger scheduler → POST /api/tasks ditolak 403 oleh gate AT-12 → scheduler no-op jujur ter-audit scheduler_skipped(task_denied_forbidden)=2, 0 task baru (25→25) — batas biaya berlaku juga utk jalur otomatis |
+| AT-SC-06 | PASS | restart service: schedules persist (1 tersimpan), scheduler hidup lagi → catch-up trigger lanjut (tasks 23→26, wajar utk 2 window+catch-up) TANPA duplikat burst (0 key duplikat, maks 1 run per window) |
+| AT-SC-07 | PASS | budget global habis (globals.runtime_used_ms=99999999s ≥ cap 1s uji): trigger scheduler → POST /api/tasks ditolak 403 oleh gate AT-12 → scheduler no-op jujur ter-audit scheduler_skipped(task_denied_forbidden)=2, 0 task baru (26→26) — batas biaya berlaku juga utk jalur otomatis |
 
 ## Catatan
 - AT-02: restart = SIGKILL ke service lalu start ulang dgn db yang sama; recovery menandai running→uncertain + event recovery (tanpa sukses palsu).
@@ -64,19 +64,4 @@
 - Fase 8 slice-2 (run-10): Scheduler internal 'src/scheduler.ts' — trigger interval TANPA cron eksternal; tick 1s, advance next_run_at dulu (anti dobel per window); setiap trigger menyandikan owner org+subject+capability (izin Fase 5 dicek di jalur trigger — deny → scheduler_skipped(capability_denied) TANPA task); kill switch global (POST /api/scheduler/kill-switch, persist di globals, event scheduler_kill_switch ter-audit, dicek PALING AWAL SEBELUM create task); dedup idempotency key per window (sched-<id>-<bucket> via header x-idempotency-key → task dgn key sama idempotent, 0 duplikat); trigger memanggil POST /api/tasks control plane 127.0.0.1 (zero-egress) → semua gate AT-12/capability/workspace berlaku — budget global habis → ditolak AT-12 → scheduler no-op jujur scheduler_skipped(task_denied_forbidden); restart: schedules persist di SQLite, catch-up tanpa duplikat burst. API: POST/GET /api/schedules, GET/DELETE /api/schedules/:id, POST /api/schedules/:id (enable/disable), POST /api/scheduler/kill-switch, GET /api/scheduler/status. AT-SC-01 (validasi create 4 deny ter-audit), AT-SC-02 (trigger → task succeeded), AT-SC-03 (dedup 0 key duplikat), AT-SC-04 (kill switch ON→0 trigger+skip ter-audit, OFF→jalan lagi), AT-SC-05 (izin kurang → no-op 0 task), AT-SC-06 (restart persist + catch-up tanpa burst), AT-SC-07 (budget global → skip ter-audit).
 - Script ini exit non-zero bila ada FAIL. Reproduksi: `bash verify_at.sh`.
 
-## Stop-safely end-to-end (ops/stop_safely.sh — Fase 8 slice-1; terakhir re-run run-11 mode maintenance)
-
-- Timestamp: 2026-11-09T15:24:54+00:00
-- Skenario: start fresh → create+cancel running (state bersih) → stop TERM → start ulang DB sama (boot recovered=0) → create running + kill -9 service → restart (recovery running→uncertain) → reconcile idempoten (re-run) → succeeded → verify ulang penuh
-- Prosedur operasi: docs/RUNBOOK.md (start/stop/restart, recovery, budget, health check, verify ulang, rotasi log)
-- Hasil: **7 PASS / 0 FAIL** (AT-OS-01..07)
-
-| AT-OS | Hasil | Bukti ringkas |
-|---|---|---|
-| AT-OS-01 | PASS | start service fresh DB → /api/health 200 |
-| AT-OS-02 | PASS | cancel running → cancelled; DB bersih (0 running/planned) |
-| AT-OS-03 | PASS | stop TERM → health tidak merespons (port bebas) |
-| AT-OS-04 | PASS | start ulang DB sama → health 200; service_boot recovered=0 (stop-safely tanpa korban) |
-| AT-OS-05 | PASS | kill -9 saat running → restart → task=uncertain, event recovery=1, service_boot recovered=1 (tanpa sukses palsu) |
-| AT-OS-06 | PASS | reconcile 202 → re-run idempoten → succeeded; artefak hasil.txt=os-rec-ok |
-| AT-OS-07 | PASS | verify_at.sh exit 0 — 40 AT PASS (bukti EVIDENCE.md run-11) |
+- Maintenance run-12 (siklus 2, 2026-11-09T15:50:25+00:00): re-verify penuh verify_at.sh 40/40 PASS / 0 FAIL (hasil tabel di atas); audit debt ulang src+ops+docs = 0 TODO/FIXME/HACK/XXX; konsistensi RUNBOOK §11 vs rute kode ✓ (19 endpoint: literal + regex :id + scheduler); compile 12 file 0 error. stop_safely.sh 7/7 dicatat run-11 (bergantian per siklus).
