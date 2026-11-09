@@ -2380,3 +2380,4 @@ Task ID: 52 dhos-build run-0 | fase0+1 slice-1 control plane | SELESAI | bukti: 
 line: Task ID: 52 dhos-build run-1004 | Fase 1 slice-2 retry/reconcile/budget/audit | SELESAI 18/18 AT PASS | EVIDENCE.md run-1 ts=10:03:49Z, commit fc35502+4cdd995, bun build 0 error
 line: Task ID: 52 dhos-build run-1025 | Fase 2 flow executor | SELESAI | bukti: 21/21 AT PASS (AT-19/20/21 baru) — EVIDENCE.md run-2 ts=10:25:10Z, commit 9a16b63, bun build 0 error
 Task ID: 52 dhos-build run-1103 | Fase 3 adapter runtime berversi | SELESAI | bukti: 22/22 AT PASS (AT-41 baru: bun 1.3.14 + node v24.22.2 → keduanya succeeded, versi tercatat event+artefak) — EVIDENCE.md run-3 ts=11:21:58Z, commit lokal, bun build 0 error
+Task ID: 52 dhos-build run-1120 | Fase 4 slice-1 knowledge/RAG | SELESAI | bukti: 24/24 AT PASS (AT-32 scope+secret-scan, AT-35 provenance+no-result+revoke) — EVIDENCE.md run-4 ts=11:52:32Z, commit ac758c3, bun build 0 error

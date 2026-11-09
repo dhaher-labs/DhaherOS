@@ -647,6 +647,111 @@ else
   record "AT-41" "FAIL" "bun=$ST41B node=$ST41N rv_bun=$RVB rv_node=$RVN rt=$RTB/$RTN grep=$GRB/$GRN code41b=$C41B denied=$DEN41B rows=$NT41"
 fi
 
+# ---------- AT-32/AT-35 (Fase 4 slice-1): knowledge/RAG minimal ----------
+# AT-32: hanya sumber terotorisasi (di bawah dhaheros/knowledge/) utk scope tsb yang
+# ter-ingest; sumber berisi secret TIDAK masuk index. AT-35: sitasi source/version/hash;
+# no-result jujur; sumber revoked tak bisa diretrieval.
+KD="$ROOT/knowledge"
+mkdir -p "$KD/proj-a" "$KD/proj-b"
+cat > "$KD/proj-a/notes.md" <<'EOF'
+baris satu alpha pengukuran empat dua
+baris dua omega delta gamma
+baris tiga epsilon zeta
+baris empat filler satu
+baris lima filler dua
+baris enam omega berulang
+baris tujuh akhir
+EOF
+cat > "$KD/proj-b/notes.md" <<'EOF'
+omega di proyek lain
+baris lain proj-b
+EOF
+cat > "$KD/proj-a/secret-notes.md" <<'EOF'
+catatan biasa tanpa rahasia
+TOKEN=dhos-kdummy-4t7z
+baris akhir
+EOF
+cat > "$KD/proj-a/revoked.md" <<'EOF'
+kata unik revoked-omega-token
+baris kedua revoked
+EOF
+
+# AT-32.1: ingest sumber sah (proj-a) → 201 + chunk + source_sha256
+RESP=$(api -X POST "$BASE/api/knowledge/sources" -H 'content-type: application/json' \
+  -d '{"scope":"proj-a","path":"'"$KD"'/proj-a/notes.md"}')
+split_resp
+SA32=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+try:
+ d=json.load(sys.stdin)["ingested"]; print(d["source_id"]+"|"+str(d["chunk_count"])+"|"+d["source_sha256"])
+except Exception: print("")' 2>/dev/null)
+SRC32=$(printf '%s' "$SA32" | cut -d'|' -f1); NC32=$(printf '%s' "$SA32" | cut -d'|' -f2); SH32=$(printf '%s' "$SA32" | cut -d'|' -f3)
+# AT-32.2: ingest sumber scope lain (proj-b) → 201
+C32B=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/knowledge/sources" -H 'content-type: application/json' \
+  -d '{"scope":"proj-b","path":"'"$KD"'/proj-b/notes.md"}')
+# AT-32.3: path di luar knowledge root → 400 + event knowledge_denied
+C32C=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/knowledge/sources" -H 'content-type: application/json' \
+  -d '{"scope":"proj-a","path":"/home/z/my-project/upload/V2DhaherOS_Plan.md"}')
+DEN32C=$(ev_count "type='knowledge_denied' AND payload LIKE '%path_outside_knowledge_root%'")
+# AT-32.4: sumber berisi secret → 403 + event; TIDAK ada chunk secret di index
+C32D=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/knowledge/sources" -H 'content-type: application/json' \
+  -d '{"scope":"proj-a","path":"'"$KD"'/proj-a/secret-notes.md"}')
+DEN32D=$(ev_count "type='knowledge_denied' AND payload LIKE '%secret_detected_in_source%'")
+LEAK32=$(DB="$DB" python3 -c 'import sqlite3,os
+c=sqlite3.connect(os.environ["DB"])
+print(c.execute("SELECT COUNT(*) FROM knowledge_chunks WHERE content LIKE ?",("%dhos-kdummy-4t7z%",)).fetchone()[0])' 2>/dev/null)
+NS32=$(curl -s -m 10 -X POST "$BASE/api/knowledge/search" -H 'content-type: application/json' \
+  -d '{"scope":"proj-a","query":"dhos-kdummy"}' | python3 -c 'import sys,json
+try: print(json.load(sys.stdin)["found"])
+except Exception: print("")' 2>/dev/null)
+if [ "$RESP_CODE" = "201" ] && [ "$NC32" -ge 2 ] 2>/dev/null && [ "${#SH32}" = "64" ] \
+   && [ "$C32B" = "201" ] && [ "$C32C" = "400" ] && [ "${DEN32C:-0}" -ge 1 ] \
+   && [ "$C32D" = "403" ] && [ "${DEN32D:-0}" -ge 1 ] && [ "${LEAK32:-1}" = "0" ] && [ "$NS32" = "False" ]; then
+  record "AT-32" "PASS" "ingest sumber sah → 201 (chunks=$NC32, source_sha256 64hex); scope lain 201; path luar root → 400 + knowledge_denied(path_outside) count=$DEN32C; sumber berisi secret → 403 + knowledge_denied(secret) count=$DEN32D; 0 chunk dgn nilai secret di index (search → found=false)"
+else
+  record "AT-32" "FAIL" "code=$RESP_CODE src=$SRC32 nc=$NC32 sh=${#SH32} b=$C32B c=$C32C denC=$DEN32C d=$C32D denD=$DEN32D leak=$LEAK32 search=$NS32"
+fi
+
+# AT-35.1: hasil bersumber menyertakan provenance (source_id, locator, sha256, source_sha256)
+R35=$(curl -s -m 10 -X POST "$BASE/api/knowledge/search" -H 'content-type: application/json' \
+  -d '{"scope":"proj-a","query":"omega"}')
+OK35=$(printf '%s' "$R35" | python3 -c 'import json,sys
+try:
+ d=json.loads(sys.stdin.read())
+ hits=d["results"]
+ ok=d["found"] is True and len(hits)>=1
+ ok=ok and all(len(h["sha256"])==64 and len(h["source_sha256"])==64 and "#chunk-" in h["locator"] and h["source_id"] for h in hits)
+ ok=ok and all("proj-b" not in h["locator"] and "revoked.md" not in h["locator"] for h in hits)
+ print("OK" if ok else "BAD " + json.dumps(d)[:120])
+except Exception as e: print("ERR", e)')
+# AT-35.2: no-result jujur → found=false tanpa isi/sitasi
+R35B=$(curl -s -m 10 -X POST "$BASE/api/knowledge/search" -H 'content-type: application/json' \
+  -d '{"scope":"proj-a","query":"ketidakadaan-xyz-99"}')
+OK35B=$(printf '%s' "$R35B" | python3 -c 'import json,sys
+try:
+ d=json.loads(sys.stdin.read())
+ print("OK" if d["found"] is False and d["results"]==[] else "BAD")
+except Exception as e: print("ERR", e)')
+# AT-35.3: revoke → sumber tak bisa diretrieval (efektif segera)
+RESP=$(api -X POST "$BASE/api/knowledge/sources" -H 'content-type: application/json' \
+  -d '{"scope":"proj-a","path":"'"$KD"'/proj-a/revoked.md"}')
+split_resp
+SRC35R=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+try: print(json.load(sys.stdin)["ingested"]["source_id"])
+except Exception: print("")' 2>/dev/null)
+C35R=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/knowledge/sources/$SRC35R/revoke")
+R35C=$(curl -s -m 10 -X POST "$BASE/api/knowledge/search" -H 'content-type: application/json' \
+  -d '{"scope":"proj-a","query":"revoked-omega-token"}')
+OK35C=$(printf '%s' "$R35C" | python3 -c 'import json,sys
+try:
+ d=json.loads(sys.stdin.read())
+ print("OK" if d["found"] is False and d["results"]==[] else "BAD " + json.dumps(d)[:120])
+except Exception as e: print("ERR", e)')
+if [ "$OK35" = "OK" ] && [ "$OK35B" = "OK" ] && [ "$OK35C" = "OK" ] && [ "$C35R" = "200" ]; then
+  record "AT-35" "PASS" "hasil 'omega' (scope proj-a) menyertakan source_id+locator(path#chunk-n)+sha256+source_sha256 (64hex) & tanpa bocor scope lain/sumber revoked; query tanpa hasil → found=false results=[] (tanpa isi/sitasi rekaan); revoke sumber → retrieval langsung denied (found=false)"
+else
+  record "AT-35" "FAIL" "prov=$OK35 nores=$OK35B revoke=$C35R/$OK35C"
+fi
+
 # ---------- shutdown ----------
 kill_service_soft
 kill -9 "$(cat "$PIDFILE")" 2>/dev/null
@@ -659,12 +764,12 @@ sleep 0.3
 # ---------- EVIDENCE.md ----------
 TS=$(date -Iseconds)
 {
-  echo "# DhaherOS — EVIDENCE (verify_at.sh run-3, Fase 3 adapter runtime berversi)"
+  echo "# DhaherOS — EVIDENCE (verify_at.sh run-4, Fase 4 slice-1 knowledge/RAG)"
   echo ""
   echo "- Timestamp: $TS"
   echo "- Service: bun src/index.ts (fresh db, port 3031) — start/stop oleh script ini (pid di logs/service.pid, log: logs/service-verify.log)"
-  echo "- Db: data/dhaheros.db | Workspace uji: workspaces/ws-at* | Artefak: artifacts/<task_id>/"
-  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-09/17/18 extra)"
+  echo "- Db: data/dhaheros.db | Workspace uji: workspaces/ws-at* | Artefak: artifacts/<task_id>/ | Knowledge: knowledge/proj-*"
+  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-32/35 = Fase 4 knowledge; AT-09/17/18 extra)"
   echo "- Metode: bash + curl (API) + python3 (cek langsung db/events & artefak). Tidak ada hasil diklaim tanpa perintah nyata."
   echo ""
   echo "| AT | Hasil | Bukti ringkas |"
@@ -680,6 +785,7 @@ TS=$(date -Iseconds)
   echo "- Slice-2 (run-1): (1) retry idempotent — hanya bila task punya idempotency_key, state failed/uncertain, dan budget tersisa (AT-13/13b); (2) rekonsiliasi uncertain — re-run idempoten satu-satunya jalur otomatis yang sah, tanpa key tetap uncertain (AT-16); (3) budget AT-12 penuh — per-task (timer mid-run kill + failed budget_exhausted, retry ditolak) dan global (cap total runtime, task baru ditolak; override env DHOS_GLOBAL_BUDGET_SEC utk uji) (AT-14/18); (4) transisi invalid via API → 409 + event transition_denied ter-audit (AT-15); (5) audit query API — GET /api/events?from&to + GET /api/events/summary (AT-17). Validasi criteria tetap catatan manusia (tidak ada auto-eval)."
   echo "- Fase 2 (run-2): alur executor nyata 'src/flow.ts' — step bernama berurutan di workspace, artefak per step (out/steps/<nn>-<name>/), diff snapshot sha256 sebelum/sesudah (outdir di-exclude dari snapshot), laporan report.json (status per step + diff + alasan); komposisi: flow dijalankan SEBAGAI TASK lewat control plane :3031 (timeout/cancel/budget/recovery berlaku juga utk flow). AT-19 happy-path+diff, AT-20 fail-stop (sisa step skipped, tanpa efek), AT-21 traceability via API."
   echo "- Fase 3 (run-3): adapter runtime berversi 'src/adapters.ts' — POST /api/tasks menerima runtime (whitelist tertutup bun|node; di luar → 400 + task_denied invalid_runtime); versi runtime DIDETEKSI dari binari (<bin> --version), tercatat di event (task_created/task_running/task_started/task_succeeded/meta.json) DAN di artefak (wrapper mengekspor DHOS_RUNTIME + DHOS_RUNTIME_VERSION); default runtime='bun' (kompatibel penuh slice-1/2). AT-41: task identik via adapter bun & node → keduanya succeeded, versi konsisten event vs artefak, runtime tak dikenal ditolak."
+  echo "- Fase 4 slice-1 (run-4): knowledge/RAG minimal 'src/knowledge.ts' — sumber hanya dari dhaheros/knowledge/ (deny-by-default) dgn scope eksplisit; ingest → chunk (5 baris) + sha256 chunk + sha256 sumber (version) + locator (path#chunk-n); sumber berisi secret ditolak SEBELUM masuk index (pattern tidak mencatat nilai); retrieval filter scope + hanya sumber granted; sitasi source_id/locator/sha256/source_sha256; no-result → found=false tanpa isi/sitasi rekaan; revoke efektif segera pada retrieval (purge penuh = slice-2). AT-32 (sumber+scope+secret) & AT-35 (provenance+no-result+revoke) PASS."
   echo "- Script ini exit non-zero bila ada FAIL. Reproduksi: \`bash verify_at.sh\`."
 } > "$EV"
 

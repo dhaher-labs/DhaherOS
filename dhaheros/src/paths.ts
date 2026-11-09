@@ -6,6 +6,9 @@ export const ROOT = "/home/z/my-project/dhaheros";
 export const WS_ROOT = `${ROOT}/workspaces`;
 export const ARTIFACTS_ROOT = `${ROOT}/artifacts`;
 export const DATA_DIR = `${ROOT}/data`;
+// Fase 4 (AT-32): root knowledge — sumber yang boleh di-ingest HANYA file di bawah ini
+// (deny-by-default, sama pola dgn WS_ROOT).
+export const KNOWLEDGE_ROOT = `${ROOT}/knowledge`;
 export const PORT = 3031; // hardcoded sesuai mandat slice-1
 
 export const DEFAULT_TIMEOUT = 60;

@@ -28,6 +28,7 @@ import {
 } from "./db";
 import { runTask, requestCancel, artifactsDir, listArtifacts } from "./executor";
 import { RUNTIME_NAMES } from "./adapters";
+import { ingestSource, searchKnowledge, revokeSource, listSources } from "./knowledge";
 
 const now = () => new Date().toISOString();
 
@@ -338,6 +339,47 @@ async function handle(req: Request): Promise<Response> {
 
   const mRec = p.match(/^\/api\/tasks\/([^/]+)\/reconcile$/);
   if (mRec && method === "POST") return reconcileTask(decodeURIComponent(mRec[1]));
+
+  // ---- Fase 4 slice-1: knowledge/RAG minimal (AT-32/AT-35) ----
+  if (p === "/api/knowledge/sources" && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "body JSON tidak valid" }, 400);
+    }
+    const scope = typeof body.scope === "string" ? body.scope : "";
+    const srcPath = typeof body.path === "string" ? body.path : "";
+    if (!srcPath) return json({ error: "path wajib (string, di bawah dhaheros/knowledge/)" }, 400);
+    const r = ingestSource(scope, srcPath);
+    if ("status" in r) return json({ error: r.reason, ...(r.detail ?? {}) }, r.status);
+    return json({ ingested: r }, 201);
+  }
+
+  if (p === "/api/knowledge/sources" && method === "GET") {
+    return json({ count: listSources().length, sources: listSources() });
+  }
+
+  if (p === "/api/knowledge/search" && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "body JSON tidak valid" }, 400);
+    }
+    const scope = typeof body.scope === "string" ? body.scope : "";
+    const query = typeof body.query === "string" ? body.query : "";
+    const r = searchKnowledge(scope, query);
+    if ("status" in r) return json({ error: r.reason }, r.status);
+    return json(r); // { found, results } — found=false tanpa isi/sitasi rekaan (AT-35)
+  }
+
+  const mRev = p.match(/^\/api\/knowledge\/sources\/([^/]+)\/revoke$/);
+  if (mRev && method === "POST") {
+    const r = revokeSource(decodeURIComponent(mRev[1]));
+    if ("status" in r) return json({ error: r.reason }, r.status);
+    return json(r);
+  }
 
   if (p === "/api/events/summary" && method === "GET") {
     const from = url.searchParams.get("from") ?? undefined;
