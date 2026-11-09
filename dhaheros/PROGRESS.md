@@ -1,0 +1,48 @@
+# DhaherOS — Papan Progres Autonomous Loop
+
+> Sumber kebenaran: `/home/z/my-project/upload/V2DhaherOS_Plan.md` v1.6 (jangan diedit).
+> Board ini satu-satunya file koordinasi antar siklus cron (verify 5m / eval 15m / build 30m).
+> Workspace prototipe: `/home/z/my-project/dhaheros/` — git LOKAL saja (push = wewenang job terpisah).
+
+## Mandat pemilik (pernyataan langsung 2026-11-09)
+
+- "fokus Blackhornet secara berkelanjutan, kau dan tim sub agentsmu secara bersamaan dan autonomous"
+- "set schedule setiap 15 menit+ setiap 5 menit verify + 10 menit evaluasi dan pembaruan dokumentasi + 30 menit lanjutkan berdasarkan V2DhaherOS_Plan.md"
+- "jangan pernah berhenti pengembangan. Bahkan jika sudah semua tahapan tercapai, tetap maintenance hingga Blackhornet terus jalan sendiri selamanya."
+
+→ Ini adalah persetujuan pemilik utk MEMULAI implementasi (checklist "pemilik menyetujui urutan fase" = terpenuhi untuk Fase 0-1 prototipe). Item berlabel OPEN di plan TETAP OPEN: jangan menebak keputusan material; kerjakan iris yang aman, reversibel, dan tidak material; catat asumsi.
+
+## Asumsi tercatat (reversibel, tidak material — revokable)
+
+- A1: Prototipe Fase 0/1 ditulis TypeScript (bun/node) + SQLite, BUKAN Rust — alasan: toolchain TS siap (bun, node), Phase 0 plan eksplisit meminta "prototype kecil sebelum MVP dikunci"; keputusan bahasa final tetap OPEN (G-BSTACK).
+- A2: Workspace terpisah `/home/z/my-project/dhaheros/` — tidak menyentuh repo /home/z/blackhornet (repo lain terkunci oleh job lain).
+- A3: Verifikasi AT dijalankan sebagai script bukti (bukan test framework), output PASS/FAIL + log → bukti untuk gate.
+
+## Roadmap (dari plan §13 — status board)
+
+| Fase | Fokus | Status | Gate/bukti wajib |
+|---|---|---|---|
+| 0 | Spesifikasi minimum & audit aset + prototype kecil | **BERJALAN** | ASSET_AUDIT.md terisi; prototype ditinjau; kriteria continue/revise/stop dicatat |
+| 1 | Control plane: task model, state machine, persistence, event/audit, cancel, timeout, retry, recovery | Belum mulai | AT-01..AT-08, AT-11, AT-12 PASS dengan bukti |
+| 2 | Satu alur executor nyata (workspace uji terbatas, artefak, diff, laporan) | Belum mulai | AT-06, AT-07 PASS |
+| 3 | Runtime kedua + adapter berversi | Belum mulai | AT-41 PASS |
+| 4 | Knowledge/Repository/RAG fabric | Belum mulai | AT-32..AT-36 PASS |
+| 5 | Organization & Capability engine | Belum mulai | konfigurasi tervalidasi |
+| 6 | Tools/provider/credential/remote | Belum mulai | AT-28..AT-31 PASS |
+| 7 | UI & workflow domain | Belum mulai | AT-39 PASS |
+| 8 | Operasi otonom | Belum mulai | budget/stop/recovery terbukti |
+
+## Next (pointer utk siklus 30-menit berikutnya)
+
+1. [ ] Fase 0: isi `docs/ASSET_AUDIT.md` (inventaris aset: blackhornet repo, nexus dashboard :3000, mini-services, scripts, toolchain bun/node/python/git; TANPA token).
+2. [ ] Fase 1 slice-1: control plane minimal di `dhaheros/src`: model Task (id, goal, target_workspace, criteria, state: planned→running→succeeded/failed/cancelled/uncertain), persistence SQLite, event log append-only, executor shell terbatas workspace + timeout + cancel, recovery saat restart (running→uncertain), REST API (create/list/get/cancel).
+3. [ ] Fase 1 slice-1 verifikasi: script `verify_at.sh` menjalankan AT-01..AT-08, AT-11, AT-12 via API → bukti PASS/FAIL ke `docs/EVIDENCE.md`.
+
+## Blockers / OPEN (perlu keputusan pemilik — JANGAN dikerjakan otomatis)
+
+- G-BSTACK: bahasa final control plane (Rust vs TS) — OPEN; prototipe TS hanya untuk Phase 0.
+- (isi blocker baru di sini; format: `- G-xxx: <deskripsi> | terblokir sejak <ts> | dampak`)
+
+## Eval log (append-only oleh Task ID 51)
+
+- (belum ada entri)
