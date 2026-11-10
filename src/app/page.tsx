@@ -1,84 +1,128 @@
-'use client'
+"use client";
 
-import { useEffect, useState } from 'react'
-import { useSyncExternalStore } from 'react'
-import { Header } from '@/components/nexus/header'
-import { DirectionPanel } from '@/components/nexus/direction-panel'
-import { MissionControl } from '@/components/nexus/mission-control'
-import { ControlPlanePanel } from '@/components/nexus/control-plane-panel'
-import { PhaseStepper } from '@/components/nexus/phase-stepper'
-import { LiveFeed } from '@/components/nexus/live-feed'
-import { ArtifactPanel } from '@/components/nexus/artifact-panel'
-import { AgentRoster } from '@/components/nexus/agent-roster'
-import { RoleRegistryPanel } from '@/components/nexus/role-registry-panel'
-import { ChannelsPanel } from '@/components/nexus/channels-panel'
-import { SentinelPanel } from '@/components/nexus/sentinel-panel'
-import { VaultPanel } from '@/components/nexus/vault-panel'
-import { TerminalPane } from '@/components/nexus/terminal-pane'
-import { MemoryPanel } from '@/components/nexus/memory-panel'
-import { FusionMapDialog } from '@/components/nexus/fusion-map-dialog'
-import { DirectUplink } from '@/components/nexus/direct-uplink'
-import { Footer } from '@/components/nexus/footer'
-import { bootSentinel } from '@/lib/sentinel'
+/**
+ * DhaherOS — Control Plane
+ * Fase 7 (per V2DhaherOS_Plan.md §13 Tahap 7 + §7 Design).
+ *
+ * Single-page control center. The ONLY route the user sees.
+ * All control-plane calls go through the Caddy gateway via
+ * `/api/...?XTransformPort=3031` (handled in ./components/dhaheros/lib.ts).
+ */
+import * as React from "react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Activity,
+  Brain,
+  Building2,
+  CalendarClock,
+  ListChecks,
+  Plug,
+  BookOpen,
+} from "lucide-react";
 
-const emptySubscribe = () => () => {}
+import { DhaherOSProviders } from "@/components/dhaheros/providers";
+import { Header } from "@/components/dhaheros/header";
+import { Footer } from "@/components/dhaheros/footer";
+import { TasksTab } from "@/components/dhaheros/tasks-tab";
+import { ProvidersTab } from "@/components/dhaheros/providers-tab";
+import { KnowledgeTab } from "@/components/dhaheros/knowledge-tab";
+import { MemoryTab } from "@/components/dhaheros/memory-tab";
+import { EventsTab } from "@/components/dhaheros/events-tab";
+import { SchedulerTab } from "@/components/dhaheros/scheduler-tab";
+import { OrgsTab } from "@/components/dhaheros/orgs-tab";
 
-export default function Home() {
-  // hydration-safe mount gate (no setState-in-effect): persisted memory (localStorage)
-  // must not skew the SSR hydration pass
-  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false)
-  const [fusionOpen, setFusionOpen] = useState(false)
-  const [uplinkOpen, setUplinkOpen] = useState(false)
+const TABS = [
+  { value: "tasks", label: "Tasks", icon: ListChecks },
+  { value: "providers", label: "Providers", icon: Plug },
+  { value: "knowledge", label: "Knowledge", icon: BookOpen },
+  { value: "memory", label: "Memory", icon: Brain },
+  { value: "events", label: "Events", icon: Activity },
+  { value: "scheduler", label: "Scheduler", icon: CalendarClock },
+  { value: "orgs", label: "Orgs", icon: Building2 },
+] as const;
 
-  // immortal daemon — boots once, idempotent inside
-  useEffect(() => {
-    bootSentinel()
-  }, [])
-
-  if (!mounted) {
-    return (
-      <div className="nexus-bg flex min-h-dvh flex-col items-center justify-center bg-zinc-950">
-        <p className="font-mono text-xs tracking-[0.3em] text-amber-400/70">◆ BLACKHORNET NEXUS</p>
-        <p className="mt-2 animate-pulse font-mono text-[10px] tracking-[0.3em] text-zinc-600">BOOTING CORE…</p>
-      </div>
-    )
-  }
-
+export default function HomePage() {
   return (
-    <div className="nexus-bg flex min-h-dvh flex-col bg-zinc-950 text-zinc-100">
-      <Header onOpenFusion={() => setFusionOpen(true)} onOpenUplink={() => setUplinkOpen(true)} />
+    <DhaherOSProviders>
+      <div className="flex min-h-dvh flex-col bg-background text-foreground">
+        <Header />
 
-      <main className="mx-auto grid w-full max-w-[1680px] flex-1 grid-cols-1 gap-4 px-3 py-4 sm:px-6 lg:grid-cols-[300px_minmax(0,1fr)_340px]">
-        {/* left column — roster + channels + sentinel */}
-        <div className="order-2 flex flex-col gap-4 lg:order-1">
-          <AgentRoster />
-          <ChannelsPanel />
-          <SentinelPanel />
-        </div>
+        <main className="mx-auto w-full max-w-[1400px] flex-1 px-3 py-4 sm:px-6">
+          {/* hero strip — blackhornet→DhaherOS transformation */}
+          <section
+            aria-label="DhaherOS transformation"
+            className="mb-4 flex flex-col gap-2 rounded-xl border border-emerald-500/20 bg-gradient-to-br from-emerald-500/[0.08] via-transparent to-transparent p-4 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2 font-mono text-xs">
+                <span className="rounded bg-zinc-500/15 px-2 py-1 text-zinc-400 line-through">
+                  blackhornet
+                </span>
+                <span className="text-emerald-400">→</span>
+                <span className="rounded bg-emerald-500/15 px-2 py-1 font-semibold text-emerald-300">
+                  DhaherOS
+                </span>
+              </div>
+              <p className="hidden text-xs text-muted-foreground sm:block">
+                Control plane operational — stateless serverless, SQLite-backed.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-muted-foreground">
+              <span className="rounded border border-border/60 bg-card/40 px-1.5 py-0.5">
+                /api → :3031
+              </span>
+              <span className="rounded border border-border/60 bg-card/40 px-1.5 py-0.5">
+                Phase 7 · §13 Tahap 7
+              </span>
+              <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-emerald-400">
+                57 ATs PASS
+              </span>
+            </div>
+          </section>
 
-        {/* center column — direction + mission pipeline */}
-        <div className="order-1 flex min-w-0 flex-col gap-4 lg:order-2">
-          <DirectionPanel />
-          <MissionControl />
-          <ControlPlanePanel />
-          <PhaseStepper />
-          <LiveFeed />
-          <TerminalPane />
-          <ArtifactPanel />
-        </div>
+          <Tabs defaultValue="tasks" className="gap-3">
+            <TabsList
+              aria-label="Control plane sections"
+              className="h-auto w-full flex-wrap justify-start gap-1 bg-card/40 p-1"
+            >
+              {TABS.map(({ value, label, icon: Icon }) => (
+                <TabsTrigger
+                  key={value}
+                  value={value}
+                  className="gap-1.5 px-3 py-1.5 text-xs data-[state=active]:bg-emerald-500/15 data-[state=active]:text-emerald-300 data-[state=active]:shadow-none"
+                >
+                  <Icon className="size-3.5" />
+                  <span>{label}</span>
+                </TabsTrigger>
+              ))}
+            </TabsList>
 
-        {/* right column — role registry + vault + memory */}
-        <div className="order-3 flex flex-col gap-4">
-          <RoleRegistryPanel />
-          <VaultPanel />
-          <MemoryPanel />
-        </div>
-      </main>
+            <TabsContent value="tasks" className="mt-3 focus-visible:outline-none">
+              <TasksTab />
+            </TabsContent>
+            <TabsContent value="providers" className="mt-3 focus-visible:outline-none">
+              <ProvidersTab />
+            </TabsContent>
+            <TabsContent value="knowledge" className="mt-3 focus-visible:outline-none">
+              <KnowledgeTab />
+            </TabsContent>
+            <TabsContent value="memory" className="mt-3 focus-visible:outline-none">
+              <MemoryTab />
+            </TabsContent>
+            <TabsContent value="events" className="mt-3 focus-visible:outline-none">
+              <EventsTab />
+            </TabsContent>
+            <TabsContent value="scheduler" className="mt-3 focus-visible:outline-none">
+              <SchedulerTab />
+            </TabsContent>
+            <TabsContent value="orgs" className="mt-3 focus-visible:outline-none">
+              <OrgsTab />
+            </TabsContent>
+          </Tabs>
+        </main>
 
-      <Footer />
-
-      <FusionMapDialog open={fusionOpen} onOpenChange={setFusionOpen} />
-      <DirectUplink open={uplinkOpen} onOpenChange={setUplinkOpen} />
-    </div>
-  )
+        <Footer />
+      </div>
+    </DhaherOSProviders>
+  );
 }

@@ -1,17 +1,29 @@
 {
-  "description": "BlackHornet v7.0.0 - autonomous agent colony platform (clean rebuild). Paper-trading only.",
+  "name": "DhaherOS",
+  "description": "DhaherOS — AI control & operations plane. Coordinates tasks, runtimes, knowledge, and capabilities across personal/project/institution scale. (Formerly BlackHornet — pivoted per DL-37 2026-11-06: blackhornet becomes the runtime layer inside DhaherOS.)",
   "homepage": "",
+  "version": "0.33.0",
   "topics": [
-    "autonomous-agents",
-    "multi-agent-systems",
-    "quant",
-    "hedge-fund",
-    "paper-trading",
-    "trading-platform",
-    "python",
-    "pytest"
+    "ai-control-plane",
+    "task-orchestration",
+    "agent-runtime",
+    "knowledge-fabric",
+    "capability-engine",
+    "rag",
+    "typescript",
+    "bun",
+    "sqlite"
   ],
   "changelog_anchor": "CHANGELOG.md",
   "canonical_ref": "main",
-  "release_tag": "v7.0.0"
+  "release_tag": null,
+  "pivot_record": "DL-37 2026-11-06: BlackHornet → DhaherOS runtime layer",
+  "canonical_source": "/home/z/my-project/upload/V2DhaherOS_Plan.md v1.6",
+  "control_plane_port": 3031,
+  "ui_port": 3000,
+  "legacy_repo_urls": [
+    "codeberg.org/mulkymalikuldhr/blackhornet.git",
+    "github.com/mulkymalikuldhaher/blackhornet.git"
+  ],
+  "legacy_note": "Remote mirrors above are LEGACY (BlackHornet-era). Original source is lost (bh.git corrupt, /home/z/blackhornet absent); blackhornet now lives as a runtime layer inside dhaheros/. Retained for historical reference only — do not clone expecting current code."
 }

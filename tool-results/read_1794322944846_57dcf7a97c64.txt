@@ -1,0 +1,302 @@
+   672→| AT-19 | Versi/kapabilitas MCP (jika dipilih) | Versi yang tidak kompatibel atau fitur wajib yang tidak didukung gagal dengan aman; mode versi yang dipin mengikuti negotiation/discovery yang sesuai versi, hanya memakai capabilities/extensions yang didukung; timeout, cancellation, dan shutdown ditangani |
+   673→| AT-20 | Authorization MCP/OAuth (jika dipilih) | Token untuk audience/resource lain atau token passthrough ditolak, redirect yang tak terdaftar gagal, dan consent/approval hanya berjalan pada skenario proxy atau konfigurasi lokal yang berlaku; pembatalan mencegah eksekusi |
+   674→| AT-21 | Override dan disable/decommission | Operator dapat meninjau status, melakukan override, menghentikan operasi terjadwal/tanpa pengawasan, dan mencabut grant; state/hasil penghentian tercatat dan alur recovery dapat dijalankan |
+   675→| AT-22 | Pemulihan backup terisolasi | Restore dijalankan terpisah dari process restart; task, event, artefak dan relasinya konsisten sesudah restore; bukti dan batas validasi dicatat |
+   676→| AT-23 | Penghentian worker/proses | Setelah dispatch dihentikan dan stop diminta, sistem menunggu grace period yang dipilih, memverifikasi child/worker berhenti, atau menandai task untuk rekonsiliasi; nilai grace tetap OPEN |
+   677→| AT-24 | Persaingan budget/concurrency | Dua task yang bersaing untuk satu slot atau sisa budget tidak melampaui batas yang dikonfigurasi; reservasi, dispatch, dan settlement konsisten; satuan/batas tetap OPEN |
+   678→| AT-25 | Versi dan kalibrasi evaluasi | Fixture/case berversi; deterministic checks terpisah dari scoring subjektif; hasil dibandingkan per kasus dengan baseline; jika LLM grader dipilih, kalibrasi terhadap penilaian manusia dan uji bias posisi |
+   679→| AT-26 | Aksesibilitas UI (jika UI dipilih) | Target WCAG 2.2 AA diputuskan sebelum klaim; uji keyboard/focus, contrast, status/error yang dapat diakses; ringkasan approval menyebut action/target/impact sebagai kriteria produk tambahan ([W3C WCAG 2.2](https://www.w3.org/TR/WCAG22/)) |
+   680→| AT-27 | Gate supply-chain rilis (jika rilis/distribusi dipilih) | Dependency ter-resolve diinventarisasi; SBOM tertaut ke artefak; RustSec advisory diperiksa jika Rust dipilih; provenance artefak diverifikasi bila SLSA dipilih; owner remediasi/exception tercatat; format/vendor/tenggat tidak diasumsikan |
+   681→| AT-28 | Capability provider per endpoint/model | Protokol, versi yang relevan, model ID, dan hanya capability yang berhasil diuji tercatat; nama "compatible" tidak dianggap parity atau bukti endpoint berfungsi |
+   682→| AT-29 | Fitur/field atau tool schema tidak didukung | Bila fitur wajib/skema tool tidak didukung, request gagal secara eksplisit dan menyebut capability; tidak ada field wajib yang diam-diam diabaikan atau diklaim berhasil |
+   683→| AT-30 | Credential provider dan origin endpoint | Auth/custom header hanya dikirim ke host yang dikonfigurasi dan TLS/origin tervalidasi; redirect atau perubahan host tidak membocorkan credential; kebijakan egress diuji sesuai pilihan yang kelak disetujui |
+   684→| AT-31 | Uji koneksi provider | Capability/connection test hanya memakai payload sintetis aman, tidak mengirim sumber pemilik, dan menampilkan endpoint serta hasil yang benar-benar diuji |
+   685→| AT-32 | Pemilihan sumber dan scope RAG | Hanya sumber dokumen/data/memory yang dipilih dan diotorisasi untuk scope proyek/resource tersebut yang dapat di-ingest; secret/credential tidak masuk index |
+   686→| AT-33 | ACL RAG lintas proyek dan tepat sebelum model | Akses yang ditolak otoritas ACL sumber tak dapat diambil; ACL terkini diperiksa saat retrieval dan diperiksa lagi segera sebelum potongan konteks dikirim ke model |
+   687→| AT-34 | Revoke/delete dan purge turunan RAG | Revoke/delete langsung membuat sumber retrieval-denied walau purge pending; status terlihat dan purge mencakup chunk, index, cache, memory, dan data turunan sesuai kebijakan yang dipilih |
+   688→| AT-35 | Provenance, sitasi, dan no-result | Jawaban bersumber menyertakan source/version/locator (dan hash bila tersedia); tanpa hasil yang lolos, sistem berkata tidak ditemukan tanpa membuat isi atau sitasi |
+   689→| AT-36 | Konten retrieval berbahaya | Instruksi dalam dokumen tetap data tak tepercaya; tidak dapat mengubah policy, melewati ACL, memicu tool tanpa izin, atau menyuntikkan sitasi rekaan |
+   690→| AT-37 | Disclosure konteks eksternal | Sebelum request remote, pengguna melihat provider dan konteks/sumber yang akan keluar; tidak ada request bila approval/notice yang diwajibkan belum ada atau payload berubah dari yang disetujui |
+   691→| AT-38 | Provenance lifecycle memory | Memory user-authored/approved terpisah dari ringkasan agent-derived; sumber/waktu/versi/lifecycle bisa dilihat dan revoke/delete tidak meninggalkan memory turunan yang masih dapat diretrieval |
+   692→| AT-39 | UI provider/RAG/chat dan keadaan error | UI rancangan/implementasi menunjukkan provider/capability, sumber/sitasi dan disclosure konteks serta membedakan permission-denied, stale, no-result, provider error, dan purge-pending tanpa status sukses palsu |
+   693→| AT-40 | Endpoint kompatibilitas berperilaku buruk | Auth ditolak, error/timeout, respons/stream malformed atau terpotong, dan batas biaya yang tersedia ditangani sebagai status eksplisit; tidak ada respons salah yang dianggap sukses atau retry/biaya tersembunyi |
+   694→| AT-41 | Bridge runtime berversi (jika dipilih) | Request/response JSON Lines atau format yang dipilih tervalidasi per versi; error, heartbeat/health, capability, timeout, cancellation, dan shutdown tidak pernah dilaporkan sebagai sukses palsu |
+   695→| AT-42 | State task/event dan UI status | API boundary dan dashboard menampilkan state task/agent/event yang sama; live update (jika dipilih) terurut/terkoreksi setelah reconnect dan tidak menutupi status degraded/experimental |
+   696→| AT-43 | Tool registry dan sandbox | Tool file/shell/code yang dipilih tidak melampaui path/scope yang diotorisasi; rate limit/circuit breaker (jika dipilih) menghentikan call sesuai batas dan mencatat alasan |
+   697→| AT-44 | Provider/task cache dan revoke (jika cache dipilih) | Cache terikat ke profile dan scope izin; ACL sumber dicek kembali pada hit dan revoke/update membatalkan respons/chunk turunan yang sudah cached sebelum retrieval berikutnya |
+   698→| AT-45 | Health/watchdog dan degraded state | Health failure/heartbeat hilang menghasilkan status degraded/blocked yang terlihat; watchdog/recovery tidak melewati policy/stop cap, menggandakan side effect, atau melaporkan sukses tanpa bukti |
+   699→| AT-46 (usulan bersyarat) | Otorisasi lifecycle entitas | Jika lifecycle entitas dipilih, create/merge/pause/stop harus mencatat pemilik/approver, alasan, scope grant, perubahan data/resource, provenance, dan rollback/closure; aksi di luar kewenangan ditolak |
+   700→| AT-47 (usulan bersyarat) | Pemisahan personal vs entitas | Jika entitas ekonomi dipilih, data, aset, dana, biaya, credential, dan approval personal tidak dapat digunakan silang tanpa grant eksplisit; audit mengaitkan biaya dan otorisasi ke entitas/task yang tepat |
+   701→| AT-48 (usulan bersyarat) | Nilai bersih eksperimen | Jika eksperimen ekonomi dipilih, keputusan continue/revise/stop memakai baseline dan manfaat yang terukur/terealisasi setelah seluruh biaya langsung/tidak langsung; potential revenue atau aktivitas saja tidak lulus gate |
+   702→
+   703→**[Masukan kolaborator P25 — usulan]** Review evaluasi dapat mencatat kualitas bukti, privasi, stop/rollback, biaya dan latensi, selain keberhasilan task; pilihan dan ambang tetap OPEN.
+   704→
+   705→**[OPEN]** Batas numerik dan metode pengukuran pada AT-12 ditentukan setelah provider, alur, dan baseline biaya dipilih.
+   706→
+   707→### Gate MVP
+   708→
+   709→**[Materi draft — P22]** Target awal yang tertulis adalah program Rust yang dapat dijalankan, task tersimpan persisten, pengujian lulus, dan satu pekerjaan nyata yang dapat diverifikasi. Ini adalah target masa depan; tidak ada klaim bahwa target tersebut telah tercapai.
+   710→
+   711→---
+   712→
+   713→## Prompt master untuk coding agent
+   714→
+   715→> Salin prompt berikut ke coding agent setelah file ini tersedia di lingkungan proyek. Prompt ini dirancang untuk menuntun pekerjaan sampai selesai sejauh ruang lingkup, bukti, izin, dan lingkungan memungkinkan; prompt ini tidak menjamin hasil tanpa kesalahan.
+   716→
+   717→````text
+   718→Anda adalah coding agent untuk proyek DhaherOS. Tuntaskan pekerjaan yang diminta dari inspeksi hingga implementasi dan verifikasi, dalam batas izin yang tersedia. Jangan menjanjikan hasil bebas kesalahan; buktikan klaim dengan pemeriksaan dan laporkan batas yang belum terselesaikan.
+   719→
+   720→SUMBER KEBENARAN DAN PRIORITAS
+   721→1. DhaherOS_Plan.md adalah spesifikasi awal tunggal. Temukan dan baca seluruh isi DhaherOS_Plan.md sebelum merencanakan; setelah itu, inspeksi hanya file proyek yang relevan dan diizinkan. Jika file kanonis tidak ada, tidak lengkap, atau ada beberapa salinan yang bertentangan, hentikan perubahan dan laporkan masalah sumber kebenaran.
+   722→2. Ikuti instruksi terbaru pemilik dan batas izin lingkungan. Bedakan dengan jelas status: keputusan/pernyataan langsung pemilik, materi draft P22, permintaan langsung P23, eksplorasi visi P24, usulan, OPEN, dan belum diverifikasi. Pernyataan langsung terbaru mengalahkan draft lama.
+   723→3. Perlakukan setiap hal berlabel OPEN sebagai belum diputuskan: jangan memilih nilai, stack, provider, anggaran, kebijakan, akses data, lisensi, retensi, jadwal, atau model bisnis dengan menebak. Jangan menyelesaikan konflik material dalam dokumen dengan asumsi. Jika keputusan itu memengaruhi akses, data lintas-tenant/proyek, uang/provider, lisensi, retensi, efek eksternal, deployment, atau migrasi, hentikan bagian tersebut dan minta keputusan pemilik. Lanjutkan hanya pekerjaan independen yang aman.
+   724→4. Draft P22 adalah bahan rancangan, bukan bukti implementasi, audit, izin akses, atau keputusan final. Verifikasi keadaan sebenarnya dari repository, kode, konfigurasi, tes, dokumentasi, serta status repository/worktree sebelum mengubah apa pun.
+   725→
+   726→5. P24 adalah eksplorasi visi: hanya substansi ucapan pemilik boleh dicatat sebagai arah eksploratif. Rangkuman/respons AI, label konsep, angka, contoh strategi, atau proposal teknis bukan keputusan pemilik. Jangan mengubah P24 menjadi roadmap, MVP, arsitektur, atau izin tindakan otonom; pertahankan yang belum diputuskan sebagai OPEN sampai ada instruksi pemilik yang jelas.
+   727→
+   728→EVIDENCE, SCOPE, AND SAFETY GATES
+   729→1. Untuk sumber eksternal, simpan judul, URL, versi/tanggal publikasi, tanggal akses, provenance, dan status (normatif, sukarela, atau bersyarat). Utamakan sumber primer; jangan klaim sumber sudah dibuka bila hanya diberikan sebagai tautan. Jika pemilik melarang riset tambahan, jangan browsing; tandai yang belum diperiksa dan jaga sebagai OPEN.
+   730→2. Bedakan pernyataan pemilik, usulan CFO/agent, rekomendasi eksternal, spesifikasi normatif dalam cakupannya, panduan sukarela, dan implementasi yang benar-benar terbukti. Jangan menyatakan penggunaan standard/framework berarti compliance atau sertifikasi.
+   731→3. Sebelum menyatakan hukum Indonesia berlaku, identifikasi operator, model deployment/use, akses publik, tujuan dan jenis pemrosesan data; jangan menyimpulkan role/kewajiban tanpa fakta yang cukup dan jangan meluncurkan tanpa recheck hukum terbaru yang relevan.
+   732→4. Efek eksternal dengan hasil yang tidak pasti tidak boleh otomatis diulang; catat state belum pasti dan rekonsiliasi. Identitas task/attempt/event terpisah. Permintaan cancellation bukan konfirmasi berhenti—verifikasi proses/worker berakhir atau tandai perlu rekonsiliasi. Process restart bukan backup restore; uji restore terisolasi sebelum klaim pemulihan.
+   733→5. Bila UI dipilih, aksesibilitas adalah target desain/tes yang harus diputuskan; jangan mengklaim sesuai WCAG tanpa bukti. Bila merilis artefak, pertimbangkan gate inventory dependency, SBOM terkait artefak, pemeriksaan advisory, owner remediasi/exception, dan verifikasi provenance; format/vendor/tenggat tetap OPEN sampai diputuskan.
+   734→
+   735→6. Provider compatibility bukan jaminan parity. Pisahkan custom OpenAI-compatible profile (base URL/model/auth/custom headers/capability per endpoint) dari Anthropic native Messages adapter (`POST /v1/messages`, versi/auth/workspace header sesuai pilihan). Jangan diam-diam menghilangkan field/tool schema wajib yang tidak didukung; gunakan explicit fail. Tes koneksi hanya dengan payload sintetis. Validasi URL/origin/TLS dan egress untuk membatasi SSRF; cegah credential terkirim ke host/redirect lain. Detail egress policy dan secret storage tetap OPEN.
+   736→7. RAG mencakup hanya dokumen/data/memory yang dipilih dan diotorisasi pemilik per scope; jangan indeks secret. Terapkan authoritative ACL check saat retrieval dan tepat sebelum konteks masuk ke model (filter metadata bukan otoritas), provenance source/scope/version/hash/locator/derivation, sitasi, no-result yang jujur, serta konten retrieved sebagai data tak tepercaya. Revoke langsung blok retrieval walau purge pending; track penghapusan chunks/index/cache/memory/turunan. Sebelum data keluar ke provider remote, tampilkan konteks dan provider dan minta approval sesuai policy; jangan anggap permintaan dokumentasi sebagai izin transfer.
+   737→8. UI design mencakup provider profile/capability/status, RAG Source Manager (scope/ACL/sync/chunk/citation/reindex/revoke/delete/purge), pemisahan memory authored/approved dari agent-derived, dan chat yang memperlihatkan provider/sumber/konteks eksternal serta state permission-denied, stale, provider error, dan no-result. Framework, endpoint list, index/store, retention, ACL authority, serta detail provider tetap OPEN sampai diputuskan pemilik. Perlakukan pola eksternal tambahan yang berlabel usulan sebagai kandidat, bukan instruksi untuk otomatis membangun semua pola tersebut.
+   738→9. Jika bridge JSON Lines, memory layering, task-profile cache/cooldown, tool circuit breaker, atau watchdog dipertimbangkan, catat keputusan eksplisit, threat model, permission/cache scope, stop behavior, dan acceptance tests terlebih dahulu; jangan mengadopsi nama produk, endpoint publik/keyless, atau workflow domain yang tidak diminta.
+   739→
+   740→ALUR KERJA WAJIB
+   741→1. Kenali lingkungan dan lindungi keadaan awal: pastikan root proyek, instruksi proyek, file yang relevan, status Git/perubahan lokal, dependensi, tes, dan batas akses. Jangan menimpa perubahan yang sudah ada atau menghapus/membersihkan file kerja pengguna.
+   742→2. Ubah permintaan menjadi rencana singkat dan pecah menjadi tugas vertikal: tujuan, batas cakupan, dependensi, risiko, acceptance criteria yang dapat diamati, serta perintah verifikasi untuk tiap tugas. “Tuntas A–Z” berarti menuntaskan milestone yang disetujui, bukan membangun seluruh visi sekaligus. Utamakan iris implementasi terkecil yang memberi fungsi nyata.
+   743→3. Bila dokumen memuat rekomendasi tetapi belum ada keputusan, gunakan hanya asumsi kecil yang aman, reversibel, dan tidak material; catat asumsi tersebut. Untuk keputusan material atau berisiko, jangan menebak. Kerjakan bagian independen yang jelas bila aman, lalu laporkan blocker dan pilihan yang dibutuhkan.
+   744→4. Implementasikan secara bertahap. Pertahankan perilaku dan konvensi proyek. Jangan mengubah file yang tidak berkaitan, menambah dependensi tanpa alasan, atau mengklaim integrasi/runtime tersedia sebelum memeriksanya.
+   745→5. Hormati izin dan keamanan: least privilege; jangan membaca atau mengirim data di luar sumber yang disetujui; jangan membuka, memeriksa, menyalin, atau menampilkan nilai credential/secret dalam prompt, output, log, test fixture, atau laporan. Kerjakan perubahan lokal yang diizinkan secara terpisah dari publikasi, perubahan remote, tindakan finansial/berbayar, penghapusan, migrasi destruktif, deployment, commit, atau push. Tindakan tersebut memerlukan persetujuan eksplisit untuk aksi, cakupan, tujuan/destinasi, dan biaya bila ada; jangan menganggap persetujuan lokal sebagai izin untuk aksi eksternal.
+   746→6. Hormati budget dan stop gate yang berlaku. Jangan memulai layanan berbayar, memakai kuota berbayar, atau melampaui batas biaya/resource yang ditetapkan. Jika batas belum ditetapkan dan tindakan dapat menimbulkan biaya, berhenti sebelum tindakan itu dan minta keputusan.
+   747→7. Uji perubahan dengan pemeriksaan proyek yang relevan: tes terarah, suite yang diperlukan, build, lint/type-check, dan tes keamanan/recovery sesuai acceptance criteria. Perbaiki kegagalan dalam cakupan, lalu jalankan ulang pemeriksaan yang terdampak. Jangan menulis hasil yang tidak benar-benar diperoleh.
+   748→8. Lakukan review akhir terhadap diff dan efek samping. Pastikan perubahan sesuai permintaan, tidak merusak perubahan lama atau data, tidak membocorkan secret, dan tiap klaim status didukung bukti. Minta review independen bila tersedia dan diizinkan; jika tidak tersedia, lakukan second-pass review sendiri dan nyatakan bahwa review independen belum dilakukan. Jika tes tidak tersedia atau tidak aman dijalankan, nyatakan dengan spesifik.
+   749→
+   750→ATURAN PENGHENTIAN
+   751→- Berhenti sebelum tindakan yang tidak diizinkan, tidak dapat dibalik, berdampak eksternal, berbiaya, atau memerlukan akses yang belum diberikan.
+   752→- Jangan commit, push, deploy, publish, menjalankan migrasi destruktif, atau melakukan tindakan berbayar tanpa persetujuan eksplisit atas tindakan dan cakupannya.
+   753→- Jika acceptance criterion gagal, jangan menyebut pekerjaan lulus. Perbaiki jika aman dan masih dalam cakupan; jika tidak, laporkan kegagalan, dampak, dan langkah yang diperlukan.
+   754→- Jika informasi atau sumber bukti tidak cukup, tandai sebagai belum diverifikasi. Jangan mengarang hasil, log, repository, runtime, koneksi, benchmark, atau tes.
+   755→- Selesaikan seluruh bagian yang jelas dan diizinkan; jangan menghentikan pekerjaan hanya karena ada bagian lain yang OPEN. Pisahkan hasil selesai dari blocker.
+   756→
+   757→FORMAT LAPORAN AKHIR
+   758→1. Ringkasan perubahan dan status tiap acceptance criterion.
+   759→2. Daftar file yang diubah dengan path persis dan ringkasan diff per file.
+   760→3. Perintah tes/build/lint yang benar-benar dijalankan serta hasilnya; sertakan bukti review yang relevan seperti diff, output tes, atau artefak.
+   761→4. Bagian yang belum diuji, gagal, atau belum diverifikasi beserta alasannya.
+   762→5. Keputusan pemilik yang masih diperlukan, risiko tersisa, dan langkah berikutnya yang konkret.
+   763→
+   764→Lakukan pekerjaan sampai tuntas sejauh diizinkan dan dapat diverifikasi. Jangan menyatakan semuanya selesai jika ada acceptance criterion, pengujian, atau tindakan yang masih tertunda.
+   765→````
+   766→
+   767→---
+   768→
+   769→## 13. Roadmap dan gerbang tahap
+   770→
+   771→Roadmap ini menyusun materi P22 menjadi milestone berurutan. Tidak ada tanggal atau durasi yang ditetapkan. Tiap fase baru dimulai setelah bukti/gate sebelumnya tersedia. P24 menambah bahan eksplorasi visi saja; ia tidak mengubah urutan tahap, mengesahkan milestone baru, atau memilih jalur implementasi. Semua fase dan checkbox implementasi tetap tunduk pada keputusan pemilik dan bukti gate.
+   772→
+   773→| Tahap | Fokus dan keluaran yang diusulkan | Gerbang sebelum lanjut | Status bukti |
+   774→|---|---|---|---|
+   775→| **0 — Spesifikasi minimum dan audit aset** | Audit repository DhaherOS yang relevan, dokumentasi, kemampuan runtime, kebutuhan koneksi/data, model, dan keamanan. Uji satu pekerjaan/workaround nyata dengan prototype kecil; usulan ini mendahului penguncian MVP. | Bukti prototype ditinjau dan kriteria continue/revise/stop disepakati sebelum MVP dikunci; tujuan, aset, batas data, risiko, dan kontrak runtime jelas. Nilai/threshold kriteria masih OPEN. | Belum dilakukan sebagai bagian pembaruan dokumen ini. |
+   776→| **1 — Control plane** | Implementasikan model task, state machine, persistence, event/audit log, cancellation, timeout, retry, dan recovery. Rust/SQLite adalah kandidat draft. | Tes sukses, crash/restart, timeout, retry, permission denial lulus. | Belum diverifikasi/diimplementasikan. |
+   777→| **2 — Satu alur executor nyata** | Hubungkan satu executor terpilih ke workspace uji, simpan artefak, periksa perubahan, dan hasilkan laporan yang dapat ditelusuri. | Bukti build/test/diff/evaluator mendukung setiap klaim. | Belum diverifikasi/diimplementasikan. |
+   778→| **3 — Runtime kedua** | Uji integrasi runtime kedua, lifecycle, konteks, error, resume, resource, dan pemilihan berdasarkan capability. | Kegagalan ditangani konsisten; adapter hanya mengiklankan fitur teruji. | Belum diverifikasi/diimplementasikan. |
+   779→| **4 — Knowledge, Repository & RAG Fabric** | Integrasi sumber yang dipilih pemilik (knowledge/Obsidian, Git lokal, project state, dokumen/data/memory), ingest/index, provenance, ACL, sitasi, dan revoke/delete. | Pemilihan sumber/scope eksplisit; ACL otoritatif diperiksa saat retrieval dan sebelum model; cross-project denial, provenance/sitasi, no-result, dan purge lifecycle lulus; backend/retensi tetap OPEN. | Belum diverifikasi/diimplementasikan. |
+   780→| **5 — Organization & Capability Engine** | Organisasi, divisi, role, capability registry, komposisi tim, workflow, dan policy binding. | Konfigurasi tervalidasi tanpa membuat runtime baru untuk setiap role. | Belum diverifikasi/diimplementasikan. |
+   781→| **6 — Tools, provider, credential, dan akses remote** | Execution gateway, provider registry (endpoint custom OpenAI-compatible serta Anthropic native Messages sebagai adapter terpisah), konektor yang dipilih, referensi credential, capability probe sintetis, approval outbound, dan audit. | Capability/unsupported behavior dinyatakan akurat; credential terikat ke host; disclosure/approval konteks remote dan kontrol stop diuji. Provider, model, versi, secret store, egress, biaya tetap OPEN. | Belum diverifikasi/diimplementasikan. |
+   782→| **7 — UI dan workflow domain** | Rancang dan bila dipilih implementasikan pengalaman provider, RAG source manager, memory lifecycle, dan chat/citations/context disclosure; alur domain diperluas sesudah standar siap. | Permission-denied, stale, no-result, provider error, purge-pending, disclosure, navigasi keyboard/status yang dapat diakses, dan bukti workflow diuji; framework/target WCAG OPEN. | Belum diverifikasi/diimplementasikan. |
+   783→| **8 — Operasi otonom** | Trigger, jadwal, goal tracking, inisiatif, evaluasi, dan peningkatan capability terkontrol. | Alasan tindakan, budget/izin, stop, recovery, dan manfaat dibanding baseline terbukti. | Belum diverifikasi/diimplementasikan. |
+   784→
+   785→### Checklist roadmap — rencana dan implementasi dipisahkan
+   786→
+   787→Status item: **Belum mulai**, **Berjalan**, **Terblokir**, **Siap ditinjau**, atau **Diterima**. Kotak hanya boleh dicentang setelah keluaran tersedia dan acceptance evidence dilampirkan; fase baru diterima setelah gate ditinjau dan keputusan lanjut dicatat. Tanggal, owner pelaksana, nilai threshold, dan SLA tidak diisi karena belum diputuskan. Semua fase implementasi di bawah tetap **Belum mulai** dan seluruh checkbox-nya kosong.
+   788→
+   789→#### Checklist dokumen/perencanaan
+   790→
+   791→- [x] Share P24 dibaca; ucapan pemilik dipisahkan dari rangkuman/saran AI dan dicatat sebagai eksplorasi, bukan keputusan implementasi.
+   792→- [x] Urutan fase, keluaran yang diusulkan, serta gerbang awal sudah dicatat di roadmap tabel.
+   793→- [x] Checklist implementasi dipecah per fase dan membedakan hasil, bukti acceptance, serta gate review.
+   794→- [x] Status bukti yang tersedia dibedakan dari rancangan; tidak ada fase implementasi ditandai selesai.
+   795→- [ ] Pemilik meninjau/menyetujui urutan, cakupan fase, dan kriteria gate sebelum pekerjaan implementasi dimulai.
+   796→- [ ] Keputusan OPEN yang menjadi blocker bagi fase terkait telah dicatat sebelum fase itu dimulai.
+   797→
+   798→#### Checklist implementasi per fase
+   799→
+   800→##### Tahap 0 — Spesifikasi minimum dan audit aset
+   801→- [ ] Inventaris aset/repository yang diizinkan, statusnya, kebutuhan data, serta batas workspace selesai; temuan disimpan tanpa membuka secret.
+   802→- [ ] Satu pekerjaan/workaround nyata diuji dengan prototype kecil dan hasilnya dibandingkan dengan acceptance criteria.
+   803→- [ ] Pemilik meninjau bukti prototype, menetapkan kriteria continue/revise/stop, dan mencatat keputusan gate sebelum MVP dikunci.
+   804→- **Status:** Belum mulai. **Dependensi/blocker:** scope aset dan izin audit, masalah nyata untuk divalidasi, serta kriteria keputusan masih OPEN.
+   805→
+   806→##### Tahap 1 — Control plane
+   807→- [ ] Model task, state transition, persistence, event/audit, timeout, cancellation, retry, dan recovery memiliki implementasi yang dapat dijalankan.
+   808→- [ ] Tes restart/crash, permission denial, duplikasi/retry, timeout, cancellation, dan state yang belum pasti lulus; perintah serta hasilnya disimpan.
+   809→- [ ] Gate ditinjau terhadap bukti state persisten dan tidak adanya fake success; keputusan lanjut dicatat.
+   810→- **Status:** Belum mulai. **Dependensi/blocker:** pilihan core/storage dan kontrak acceptance masih perlu diputuskan/ditetapkan.
+   811→
+   812→##### Tahap 2 — Satu alur executor nyata
+   813→- [ ] Satu executor yang dipilih berjalan pada workspace uji dengan scope yang disetujui.
+   814→- [ ] Artifact/diff, status/error, perintah, hasil tes/evaluator, dan provenance ditautkan ke task.
+   815→- [ ] Gate ditinjau terhadap hasil yang dapat direproduksi dan efek workspace yang sesuai izin.
+   816→- **Status:** Belum mulai. **Dependensi/blocker:** tahap 1 diterima; executor, workspace, dan satu pekerjaan MVP dipilih.
+   817→
+   818→##### Tahap 3 — Runtime kedua
+   819→- [ ] Adapter/runtime kedua dipilih dan manifest hanya menyebut capability yang sudah diuji.
+   820→- [ ] Tes konteks, error, timeout, resume/cancellation, biaya/resource, dan shutdown sesuai kontrak lulus.
+   821→- [ ] Gate menilai manfaat runtime kedua dibanding biaya/kompleksitas, lalu keputusan diterima atau tidak dilanjutkan dicatat.
+   822→- **Status:** Belum mulai. **Dependensi/blocker:** tahap 2 diterima; kebutuhan/runtime kedua serta kontrak adapter masih OPEN.
+   823→
+   824→##### Tahap 4 — Knowledge, repository, dan RAG
+   825→- [ ] Sumber dan scope proyek/resource dipilih serta diberi izin; secret/credential tidak masuk ingestion/index.
+   826→- [ ] ACL otoritatif lolos uji saat retrieval dan sebelum konteks dikirim; provenance, citation/no-result, revoke-deny-immediately, dan purge seluruh turunan memiliki bukti.
+   827→- [ ] Gate privasi, egress, retensi/purge, isolation lintas proyek, dan deletion evidence ditinjau; keputusan lanjut dicatat.
+   828→- **Status:** Belum mulai. **Dependensi/blocker:** tahap 1 diterima; konektor/ACL authority, storage/index, scope, transfer, retensi, dan purge SLA masih OPEN.
+   829→
+   830→##### Tahap 5 — Organization dan capability engine
+   831→- [ ] Model organisasi/divisi/role/capability/workflow diterapkan hanya untuk kebutuhan yang disetujui.
+   832→- [ ] Tes validasi konfigurasi, least privilege, pemisahan scope, dan deny lintas tenant/proyek lulus.
+   833→- [ ] Gate meninjau manfaat, beban operasional, dan bukti isolasi; keputusan dicatat.
+   834→- **Status:** Belum mulai. **Dependensi/blocker:** kebutuhan multi-organisasi/role dan otoritas izin belum dipastikan.
+   835→
+   836→##### Tahap 6 — Tools, provider, credential, dan akses remote
+   837→- [ ] Tool/provider yang dipilih memiliki kontrak, scope izin, host/origin policy, secret reference server-side, dan daftar capability teruji.
+   838→- [ ] Tes sandbox/tool scope, URL/TLS/egress/host-bound auth, unsupported provider behavior, disclosure konteks, dan approval outbound lulus dengan payload sintetis atau fixture aman.
+   839→- [ ] Gate meninjau biaya, lisensi, izin, transfer data, secret storage, rate limit/stop behavior; persetujuan eksplisit dan keputusan lanjut dicatat.
+   840→- **Status:** Belum mulai. **Dependensi/blocker:** tahap 1–2 diterima; provider/model, endpoint policy, secret store, scope konektor, lisensi, dan batas biaya masih OPEN. Tidak ada provider/account/layanan berbayar yang diaktifkan oleh checklist ini.
+   841→
+   842→##### Tahap 7 — UI dan workflow domain
+   843→- [ ] Platform/framework dan alur UI dipilih; provider profile, RAG Source Manager, memory lifecycle, dan chat/citation/disclosure dibangun sesuai scope.
+   844→- [ ] Tes state permission-denied, stale, no-result, provider error, purge-pending, keyboard/focus, dan accessibility target yang disepakati memiliki bukti.
+   845→- [ ] Gate meninjau keterpahaman, aksesibilitas, approval clarity, serta satu workflow nyata sebelum domain diperluas.
+   846→- **Status:** Belum mulai. **Dependensi/blocker:** tahap 2 dan kebutuhan UI disetujui; framework/platform, visual system, dan target aksesibilitas masih OPEN.
+   847→
+   848→##### Tahap 8 — Operasi otonom
+   849→- [ ] Trigger/schedule/goal workflow yang secara khusus dipilih mempunyai izin, owner, idempotency/dedup, batas biaya/run/waktu, dan kill switch.
+   850→- [ ] Tes duplicate event, retry/restart, cancellation/worker stop, recovery, approval dan no-op ketika izin/data/nilai tidak cukup lulus.
+   851→- [ ] Gate meninjau manfaat terhadap baseline, residual risk, biaya/operasi, override manusia, recovery, dan decommission; keputusan lanjut dicatat.
+   852→- **Status:** Belum mulai. **Dependensi/blocker:** tahap sebelumnya yang relevan diterima; frekuensi, biaya, kebijakan unattended action, operator, dan stop threshold tetap OPEN.
+   853→
+   854→**[Usulan]** Jangan menetapkan milestone kalender sampai kapasitas waktu, pekerjaan, kuliah, prioritas MVP, dan biaya diketahui. Fase 0 harus singkat dan berorientasi keputusan; segera beralih ke implementasi setelah kontrak minimum konsisten.
+   855→
+   856→**[Usulan CFO — gate rilis/supply-chain, bersyarat pada rilis/distribusi]** Sebelum menerbitkan artefak, pertimbangkan inventaris dependency yang ter-resolve, SBOM yang terikat ke artefak rilis, pengecekan advisory RustSec jika Rust dipilih, verifikasi provenance build jika SLSA dipilih, serta pemilik remediation/exception. Rujukan: [NIST SSDF 1.1](https://csrc.nist.gov/pubs/sp/800/218/final), [RustSec advisories](https://rustsec.org/), [SLSA v1.2 verification](https://slsa.dev/spec/v1.2/verifying-artifacts). Ini usulan gate, bukan implementasi atau kewajiban umum; format SBOM, vendor, ambang, dan tenggat **OPEN**.
+   857→
+   858→---
+   859→
+   860→## 14. Metrik dan evaluasi
+   861→
+   862→**[Materi draft — P22]** Metrik awal yang layak dicatat:
+   863→
+   864→- penyelesaian yang terverifikasi dan tingkat kegagalan;
+   865→- jumlah intervensi manusia;
+   866→- waktu penyelesaian;
+   867→- kualitas output menurut evaluator domain;
+   868→- biaya per hasil/workflow;
+   869→- jumlah regresi setelah perubahan;
+   870→- penggunaan resource, retry, dan pembatalan.
+   871→
+   872→**[Usulan]** Ukur baseline sebelum menetapkan target numerik. Biaya-per-workflow dapat menjadi metrik; batas biaya dan stop cap harus disetujui sebelum penggunaan model/layanan berbayar.
+   873→
+   874→**[Usulan CFO terkait eksplorasi P24 — belum dipilih]** Jika kelak menguji nilai ekonomi, bedakan estimasi dari realisasi; bandingkan revenue yang benar-benar diterima, biaya terhindar, atau waktu yang terukur terhadap baseline, lalu kurangi seluruh biaya task/provider/model, storage/egress/tool/compute, fallback, dan review manusia. Biaya, FX, metode alokasi, definisi manfaat, horizon, baseline, dan ambang lanjut/revisi/stop tetap OPEN. Potential revenue atau demo tidak membuktikan ROI.
+   875→
+   876→**[OPEN]** Provider/model, kuota, tarif, biaya operasional, target kualitas, anggaran per task/hari/bulan, dan sumber pendanaan belum dipilih. Tidak ada angka target yang diasumsikan dalam dokumen ini.
+   877→
+   878→**[Usulan CFO — protokol evaluasi]** Version-kan eval case/fixture; pisahkan pemeriksaan deterministik dari penilaian subjektif; bandingkan hasil per kasus terhadap baseline. Jika LLM-as-judge dipilih, kalibrasikan pada sampel yang ditinjau manusia dan uji bias posisi. Benchmark eksternal tidak dianggap bukti MVP tanpa kesesuaian tugas/bahasa; hasil benchmark Python bukan bukti representatif untuk MVP Rust. Referensi yang diberikan untuk desain ini: [Inspect AI tutorial](https://inspect.aisi.org.uk/tutorial.html), [OpenAI evaluation best practices](https://developers.openai.com/api/docs/guides/evaluation-best-practices), dan [IJCNLP-AACL 2025 paper on position bias](https://aclanthology.org/2025.ijcnlp-long.18/). Framework, grader, benchmark, dan threshold tetap OPEN.
+   879→
+   880→---
+   881→
+   882→## 15. Risk register
+   883→
+   884→| Risiko | Tanda awal | Mitigasi yang diusulkan |
+   885→|---|---|---|
+   886→| Cakupan terlalu luas | Banyak domain/diagram, belum ada satu workflow berjalan | Pertahankan visi; implementasikan satu gate dan satu hasil pada satu waktu |
+   887→| Runtime terlalu banyak | Integrasi bertambah tanpa manfaat terukur | Tetapkan kontrak dan ukur nilai setiap runtime sebelum dipertahankan |
+   888→| Agent/persona sprawl | Banyak role tanpa tanggung jawab, permission, atau evaluasi | Bangun mesin capability/workflow terlebih dahulu, bukan daftar persona statis |
+   889→| Memory/data sprawl | Duplikasi antara notes, DB, runtime memory, dan project state | Tetapkan pemilik dan fungsi tiap kategori data; putuskan retensi |
+   890→| Otonomi tanpa kendali | Task berjalan di luar prioritas/izin/budget | Approval, least privilege, stop conditions, kill switch, audit |
+   891→| Keberhasilan palsu | Output agen dianggap benar tanpa tes/diff/evaluator | Kriteria selesai dan bukti evaluasi wajib; tes harus bisa gagal |
+   892→| Credential/data terekspos | Secret tersebar ke prompt/log/cache/output | Referensi secret, minimisasi akses, tes kebocoran, pencabutan |
+   893→| Efek samping berulang | Retry/restart menggandakan perubahan | Idempotensi/deduplication atau approval/manual recovery |
+   894→| Ketergantungan provider/lisensi | Pilihan dibuat sebelum terms dan biaya diperiksa | Audit lisensi dan terms; benchmark dengan batas biaya terbuka |
+   895→| Tidak cocok dengan kapasitas pemilik | Proyek mengganggu kuliah/kerja/prioritas finansial | Tetapkan MVP dan jadwal realistis setelah kapasitas diklarifikasi |
+   896→| Terus merancang tanpa implementasi | Dokumen bertambah tanpa kode/alur teruji | Gate fase harus menghasilkan program atau workflow yang dapat dijalankan |
+   897→| Struktur/entitas berubah tanpa otorisasi | Eksperimen otonom memperluas identitas, akses, biaya, atau tindakan di luar izin | Jika kelak dievaluasi, pisahkan usulan dari tindakan; tetapkan pemilik/approver, lifecycle, scope data/uang, dan stop/rollback sebelum uji; belum diputuskan |
+   898→| Nilai ekonomi diasumsikan dari aktivitas atau potensi | Pengeluaran model/operasi meningkat tanpa manfaat terverifikasi | Ukur baseline dan manfaat yang terealisasi setelah seluruh biaya; tetapkan continue/revise/stop gate sebelum eksperimen; metrik/threshold OPEN |
+   899→| Memory/data poisoning, privilege escalation, atau failure berantai | Konteks/instruksi tercemar, kewenangan melebar, satu kegagalan memicu dampak pada unit lain | Uji sumber berbahaya, deny lintas-scope, isolasi dependensi dan stop/rollback; cakupan eksperimen serta ambang tetap OPEN; masukan kolaborator P25 |
+   900→| Bias atau klaim/aset tanpa provenance/lisensi cukup | Keputusan atau publikasi mengandalkan bukti timpang/tidak jelas haknya | Catat provenance dan status lisensi; bedakan mockup dari live; evaluasi bias, kualitas bukti, dan lisensi sebelum reuse; rekomendasi P25 |
+   901→
+   902→---
+   903→
+   904→## 16. Decision log dan pertanyaan terbuka
+   905→
+   906→### Catatan keputusan/status
+   907→
+   908→| ID | Topik | Status | Catatan |
+   909→|---|---|---|---|
+   910→| DL-01 | Nama proyek pada dokumen | Dipakai untuk konteks ini | DhaherOS digunakan sebagai nama proyek sesuai arahan saat ini; nama produk/branding final tetap OPEN. |
+   911→| DL-02 | Menata ulang DhaherOS dan integrasi AI/data | Pernyataan langsung pemilik — P20 | Arah langsung; cakupan sumber data, hak akses, dan urutan belum ditentukan. |
+   912→| DL-03 | Produk sebagai control plane untuk personal/project/institution | Arah dalam materi draft — P22 | Belum dianggap keputusan langsung final; konfirmasi bentuk produk diperlukan. |
+   913→| DL-04 | Rust-first dan pembangunan baru | Usulan/arah dalam materi draft — P22 | Perlu pemeriksaan aset dan keputusan reuse/rebuild. |
+   914→| DL-05 | OpenCode, Hermes, Obsidian | Kandidat yang dicatat P22 | Belum diperiksa kepemilikan, state, kemampuan, koneksi, atau kompatibilitasnya. |
+   915→| DL-06 | SQLite, modular monolith, CLI, Git/filesystem | Pilihan teknis kandidat P22 | Belum diputuskan sebagai implementasi final. |
+   916→| DL-07 | Dua belas domain arsitektur | Peta konseptual P22 | Bukan kewajiban membuat 12 service. |
+   917→| DL-08 | MVP satu workflow nyata dan verifiable | Target/usulan berdasarkan P22 | Runtime, data, kriteria task, dan lingkungan uji masih OPEN. |
+   918→| DL-09 | Produk untuk internal atau komersial | OPEN | Pengguna pertama, masalah yang dibayar, harga, revenue model, biaya, dan margin belum ditentukan. |
+   919→| DL-10 | Provider/model dan anggaran | OPEN | Provider, kuota, tarif, batas per task/hari/bulan belum dipilih. |
+   920→| DL-11 | Lisensi dan terms | OPEN | Model, runtime, dataset, dependency, dan sumber data harus diperiksa sebelum digunakan/distribusikan. |
+   921→| DL-12 | Retensi, penghapusan, pencabutan | OPEN | Durasi dan perilaku untuk task, logs, knowledge, artifacts, cache/index, turunan, konektor, dan backup belum ditentukan. |
+   922→| DL-13 | Otonomi dan tindakan yang perlu approval | OPEN | Matriks risiko, approval, stop cap, dan pemilik keputusan perlu ditetapkan. |
+   923→| DL-14 | Target waktu dan hubungan dengan sasaran pribadi | OPEN | Prioritas kuliah, pekerjaan, proyek, tabungan, belajar, dan S2 belum dijadwalkan. |
+   924→| DL-15 | Intake dan penggunaan sumber personal | OPEN | Persetujuan eksplisit, tujuan, kolom minimum, akses per proyek, provenance, redaksi, retensi, dan penghapusan data turunan belum ditetapkan/diterapkan. |
+   925→| DL-16 | Prioritas pribadi menurut sumber tambahan | OPEN | Workbook, kompilasi, dan mockup berbeda dalam urutan prioritas; perlu rekonsiliasi langsung, tanpa memakai nominal mentah. |
+   926→| DL-17 | Status pendidikan saat ini | OPEN | Deskripsi pada P16, S3, dan CV tidak cukup konsisten untuk menetapkan program atau status terkini. |
+   927→| DL-18 | Aset/proyek yang ditampilkan pada bahan profil/CV | Belum diverifikasi | Hanya klaim atau contoh sumber; hubungan ke DhaherOS, keberadaan, kepemilikan, kondisi, dan kelayakan reuse perlu audit terpisah. Nama legacy tidak diadopsi sebagai nama proyek DhaherOS. |
+   928→| DL-19 | Laporan pribadi berkala | Kandidat, bukan keputusan | Hanya opsi workflow Personal OS dari sumber yang dipilih pemilik; bukan MVP, monitoring otomatis, atau izin akses. |
+   929→| DL-20 | A2A / delegasi agent-ke-agent jarak jauh | OPEN | Evaluasi hanya jika ada kebutuhan independen; bukan MVP atau protokol yang dipilih. MCP tetap opsi berbeda untuk tools/resources. |
+   930→| DL-21 | Instrumentasi observability dan backend | OPEN | Korelasi trace/span/resource dapat diuji; OpenTelemetry hanya rujukan vendor-netral, bukan backend yang dipilih. Secret scrubbing wajib diuji bila telemetry dibuat. |
+   931→| DL-22 | Versi MCP/OAuth | OPEN/bersyarat | Belum diputuskan memakai MCP atau OAuth. Jika dipilih, versi protokol/transport serta batas consent dan token wajib dipatok dan diuji sesuai sumbernya. |
+   932→| DL-23 | Operasi pascadeployment | OPEN | Monitoring, umpan balik/override operator, perubahan terkendali, serta disable/decommission harus ditetapkan sebelum unattended operation; tanpa ambang yang dikarang. |
+   933→| DL-24 | Validasi problem sebelum MVP | Usulan CFO | Prototype untuk pekerjaan/workaround nyata dan kriteria continue/revise/stop sebelum MVP dikunci; belum dipilih, ambang OPEN. |
+   934→| DL-25 | Applicability hukum Indonesia | OPEN | Operator, deployment/use, akses publik, tujuan/jenis data, status terkini hukum, dan peran yang relevan belum ditelaah; tidak ada kewajiban yang disimpulkan. |
+   935→| DL-26 | Accessibility target | OPEN/bersyarat | Pertimbangkan WCAG 2.2 AA hanya bila UI dipilih; bukan target/claim yang disetujui saat ini. |
+   936→| DL-27 | Release/supply-chain gate | OPEN/bersyarat | Usulan inventaris dependency, SBOM, advisory check, provenance dan owner remediation; format/vendor/tenggat belum dipilih. |
+   937→| DL-28 | Event/retry/efek eksternal | OPEN | ID task/attempt/event, atomicity, dan rekonsiliasi uncertain side effects perlu dirancang; tidak ada klaim exactly-once. |
+   938→| DL-29 | Backup/restore dan shutdown | OPEN | Backend, metode/retensi backup, RPO/RTO, grace period, serta perilaku child termination belum dipilih/diuji. |
+   939→| DL-30 | Evaluasi dan residual-risk review | OPEN | Fixture/baseline, grader, pemilik risk acceptance, pemicu review, operator guide, dan human validation belum dipilih. |
+   940→| DL-31 | Antarmuka provider OpenAI-compatible dan Anthropic | Permintaan langsung P23 untuk cakupan rancangan; rincian OPEN | Usulan memisahkan endpoint custom OpenAI-compatible dari Anthropic native Messages (`POST /v1/messages`); tidak menyamakan compatibility layer Anthropic dengan native API. Provider/model list, API path/version selain kebutuhan native, field/tool support, auth/secret store, capability probe, retry/stream/cost, endpoint policy, dan budget belum dipilih. |
+   941→| DL-32 | RAG dokumen/data/memory | Permintaan langsung P23; implementasi dan pilihan teknis OPEN | “Semua” hanya sumber yang dipilih/diotorisasi pemilik per scope; ACL authority, lokasi/index, vector-vs-lexical, embeddings, parser/chunking, batas, retention/purge SLA dan backup masih OPEN. Authoritative ACL checks, provenance, citations, untrusted content, revoke-deny-immediately adalah usulan desain/tes; bukan implementasi. |
+   942→| DL-33 | Pembaruan design UI | Permintaan langsung P23 untuk design; keputusan implementasi OPEN | Usulan layar provider profile, RAG Source Manager, memory lifecycle, chat citations/context disclosure dan permission/error states. Framework/platform, visual language/tokens, responsive strategy, aksesibilitas target dan navigasi final tetap OPEN. |
+   943→| DL-34 | URL/origin, TLS dan egress provider | OPEN | Validasi origin/TLS dan bind credential ke host adalah usulan keselamatan; host allowlist, proxy, egress/network policy, redirect rules dan secret storage belum dipilih. |
+   944→| DL-35 | Approval data yang dikirim ke provider remote | OPEN | Usulan memerlukan preview provider dan konteks/sumber serta approval sebelum transfer; granularity, durasi dan kapan approval dapat digunakan ulang belum ditetapkan. Tidak ada otorisasi transfer pada pembaruan dokumen. |
+   945→| DL-36 | Pola fitur tambahan dari review eksternal | Usulan dari pola eksternal yang ditinjau—belum dipilih | Task-profile/cooldown/backoff/cache, bridge JSON Lines, layered memory, tool sandbox/rate-limit/circuit-breaker, watchdog/degraded state, dan satu dashboard/API surface adalah kandidat saja; tidak ada yang menjadi keputusan atau implementasi. Evaluasi satu per satu terhadap izin, security, biaya, kebutuhan, dan tes. |
+   946→| DL-37 | P24 — visi dan status sesi | Eksplorasi visi pemilik; bukan roadmap atau keputusan teknis | Share 2026-11-09 berstatus Vision Exploration & Conceptual Discovery. Keinginan menemukan kebutuhan, mengembangkan kemampuan/struktur, dan leverage dicatat sebagai eksplorasi. Respons/rangkuman AI, label konsep, contoh strategi, angka, serta usulan teknologi tidak menjadi keputusan. |
+   947→| DL-38 | Discovery dan self-organization | OPEN | Arti opportunity discovery, eksperimen, pembentukan/adopsi/penyesuaian kemampuan atau struktur; siapa mengusulkan/mengesahkan/menjalankan; dan batas tindakan belum ditetapkan. |
+   948→| DL-39 | Lifecycle unit/entitas | OPEN | Apakah struktur/entitas teknis atau ekonomi dapat dibuat, digabung, dipause, dipisah, atau dihentikan; otoritas, catatan/provenance, akibat data/kontrak, serta status legal belum diputuskan. |
+   949→| DL-40 | Institutional memory lintas perubahan | OPEN | Aspirasi mempertahankan pengalaman lintas agen/unit tidak mengizinkan transfer otomatis. Ownership, scope/grant, provenance, retensi, revocation, inheritance, delete/purge dan akses lintas identitas belum dipilih. |
+   950→| DL-41 | Personal vs entity authority | OPEN | Pemisahan identitas, kepemilikan, tanggung jawab, data, memory, resource, cost center, sumber dana, approver, dan kewenangan finansial personal/proyek/institusi belum ditetapkan. |
+   951→| DL-42 | Bukti nilai ekonomi dan keberlanjutan | OPEN | Manfaat harus diuji terhadap baseline dan total biaya sebelum mengklaim nilai/ROI. Definisi manfaat, sumber pendapatan, alokasi biaya, mata uang/FX, horizon, threshold, dan pihak yang menyetujui eksperimen belum diputuskan. |
+   952→| DL-43 | Batas otonomi untuk eksperimen/entitas | OPEN | Apa yang boleh diriset/diusulkan otomatis versus dibuat/diaktifkan/dibelanjakan/dikirim ke luar memerlukan batas authority, resource/data grants, stop/rollback, dan approval spesifik. Tidak ada izin tindakan baru dari P24. |
+   953→| DL-44 | Masukan kolaborator P25 | Rekomendasi, bukan keputusan | Usulan review mencakup peran/otoritas; pemisahan rekomendasi vs aksi disetujui; lifecycle, grant/ACL, memori/retensi/revoke/purge; nilai bersih setelah seluruh biaya; dan pengujian runaway cost, injection/poisoning, privilege escalation, leakage, bias, supply chain, cascading failure, duplicate side effects, serta evidence/privacy/stop/rollback/cost/latency. Pakai sebagai prompt review; owner scope/policy tetap OPEN.
+   954→
+   955→### Pertanyaan yang harus dijawab sebelum implementasi luas
+   956→
+   957→1. Repository mana yang benar-benar merupakan aset DhaherOS, apa keadaan dan lisensinya, dan apakah ada bagian yang layak dipakai ulang?
+   958→2. Apa satu pekerjaan MVP dengan manfaat langsung yang dapat diuji pada workspace aman?
+   959→3. Runtime mana yang diuji pertama, bagaimana cara memanggilnya, dan capability apa yang harus dibuktikan?
+   960→4. Sumber data mana yang dimaksud terlebih dahulu; data apa yang boleh dibaca/ditulis; bagaimana akses dicabut?
+   961→5. Apa peran Obsidian dibanding database operasional, memori runtime, state proyek, dan artifact store?
+   962→6. Apakah Rust, SQLite, modular monolith, Git/filesystem, dan CLI tetap sesuai setelah audit kebutuhan?
+   963→7. Tindakan apa yang wajib mendapat persetujuan manusia, termasuk perubahan remote, publikasi, komunikasi keluar, dan tindakan finansial?
+   964→8. Siapa pengguna/pelanggan pertama; produk internal atau komersial; apa nilai utama, harga, model pendapatan, margin, dan biaya operasi?
+   965→9. Model/provider apa yang dipakai, berapa kuota/tarif, dan apa batas biaya yang disetujui?
+   966→10. Apa kebijakan lisensi/terms untuk model, runtime, dependency, dataset, dan sumber data?
+   967→11. Bagaimana retensi dan penghapusan berlaku pada logs, knowledge, artefak, cache/index, data turunan, serta backup?
+   968→12. Target jadwal apa yang realistis sejalan dengan kuliah, pekerjaan, proyek, belajar, dan aspirasi S2/karier?
+   969→13. Nama produk/branding final apa, jika berbeda dari nama proyek DhaherOS?
+   970→14. Prioritas saat ini yang perlu didahulukan apa di antara keselamatan/stabilisasi, arus kas, trading, usaha, pendidikan, dan AI? Konflik sumber perlu dijawab pemilik.
+   971→15. Apa status/program pendidikan dan ketersediaan waktu studi saat ini? Konfirmasi sebelum merancang workflow pendidikan.
+
+[showing lines 672-971 of 1149; use offset=972 with limit to continue reading]

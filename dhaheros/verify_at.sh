@@ -629,8 +629,10 @@ RTN=$(get_field "$AT41_NODE_ID" task_created runtime)
 GRB=$(grep -c "runtime=bun version=$RVB" "$ROOT/artifacts/$AT41_BUN_ID/stdout.txt" 2>/dev/null || true)
 GRN=$(grep -c "runtime=node version=$RVN" "$ROOT/artifacts/$AT41_NODE_ID/stdout.txt" 2>/dev/null || true)
 # AT-41b: runtime di luar whitelist → 400 + event task_denied(invalid_runtime), tanpa task dibuat
+# (run-33 Track 1: runtime contoh diganti python3 → ruby karena python3 kini di whitelist
+#  blackhornet runtime layer; intent test tetap: runtime tak dikenal → 400 + event.)
 RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
-  -d '{"goal":"AT-41 invalid runtime","workspace":"'"$ROOT"'/workspaces/ws-at21","command":"echo x","timeout_sec":5,"runtime":"python3"}')
+  -d '{"goal":"AT-41 invalid runtime","workspace":"'"$ROOT"'/workspaces/ws-at21","command":"echo x","timeout_sec":5,"runtime":"ruby"}')
 split_resp
 C41B=$RESP_CODE
 DEN41B=$(ev_count "type='task_denied' AND payload LIKE '%invalid_runtime%'")
@@ -642,7 +644,7 @@ if [ "$ST41B" = "succeeded" ] && [ "$ST41N" = "succeeded" ] \
    && [ "$RTB" = "bun" ] && [ "$RTN" = "node" ] \
    && [ "${GRB:-0}" -ge 1 ] && [ "${GRN:-0}" -ge 1 ] \
    && [ "$C41B" = "400" ] && [ "$DEN41B" -ge 1 ] && [ "${NT41:-1}" = "0" ]; then
-  record "AT-41" "PASS" "task identik via 2 runtime → keduanya succeeded: bun (task_started.runtime_version=$RVB, stdout 'runtime=bun version=$RVB') & node ($RVN, stdout 'runtime=node'); GET/task_created runtime=bun/node; runtime=python3 → http=400 + event task_denied(invalid_runtime) count=$DEN41B, 0 task dibuat"
+  record "AT-41" "PASS" "task identik via 2 runtime → keduanya succeeded: bun (task_started.runtime_version=$RVB, stdout 'runtime=bun version=$RVB') & node ($RVN, stdout 'runtime=node'); GET/task_created runtime=bun/node; runtime=ruby (invalid) → http=400 + event task_denied(invalid_runtime) count=$DEN41B, 0 task dibuat (run-33 Track 1: runtime contoh diganti python3→ruby karena python3 kini di whitelist blackhornet)"
 else
   record "AT-41" "FAIL" "bun=$ST41B node=$ST41N rv_bun=$RVB rv_node=$RVN rt=$RTB/$RTN grep=$GRB/$GRN code41b=$C41B denied=$DEN41B rows=$NT41"
 fi
@@ -1411,6 +1413,493 @@ fi
 kill_service_hard; sleep 0.4
 start_service
 
+# ---------- Provider remote contracts (AT-PR) — run-33 Track 2 (P23 direct request) ----------
+# Dua jalur provider terpisah (Tahap 6 §10): openai-compatible v1 (Authorization: Bearer)
+# dan anthropic-messages v1 (x-api-key + anthropic-version: 2023-06-01). ZERO egress eksternal:
+# mock lokal 127.0.0.1 saja; provider nyata (api.openai.com / api.anthropic.com) TETAP OPEN (DL-34).
+# Mock-A=:4521 (mock_openai), peer=http://127.0.0.1:4522/callback (mock_anthropic).
+# Mock-B=:4522 (mock_anthropic), peer=http://127.0.0.1:4521/callback (mock_openai).
+# Callback respons universal (OpenAI + Anthropic shape) agar validator protokol mana pun lulus.
+bun "$ROOT/src/mock_openai.ts"    4521 "http://127.0.0.1:4522/callback" > "$ROOT/logs/mock-oai.log"  2>&1 &
+MOCK_OAI_PID=$!
+bun "$ROOT/src/mock_anthropic.ts" 4522 "http://127.0.0.1:4521/callback" > "$ROOT/logs/mock-anth.log" 2>&1 &
+MOCK_ANTH_PID=$!
+MOCK_PR_OK=0
+for i in $(seq 1 20); do
+  if curl -sf -m 2 http://127.0.0.1:4521/health >/dev/null 2>&1 && curl -sf -m 2 http://127.0.0.1:4522/health >/dev/null 2>&1; then MOCK_PR_OK=1; break; fi
+  sleep 0.25
+done
+
+OAI_SECRET="dhos-oai-mock-sec-7f3k9"   # dummy AT-PR (hanya utk grep; TIDAK ditulis ke EVIDENCE)
+: > "$ROOT/logs/atpr-resp.txt"
+
+# Set secret server-side (nilai TIDAK di-echo balik — AT-09/AT-30)
+RPRS=$(api -X POST "$BASE/api/secrets" -H 'content-type: application/json' \
+  -d "{\"name\":\"oai-test-secret\",\"value\":\"$OAI_SECRET\"}")
+CPRS=$(printf '%s' "$RPRS" | tail -n1); printf '%s\n' "$RPRS" >> "$ROOT/logs/atpr-resp.txt"
+
+# ----- AT-PR-01: openai-compatible provider created with LOCAL mock endpoint → 201, capabilities recorded -----
+RPR01=$(api -X POST "$BASE/api/providers" -H 'content-type: application/json' \
+  -d '{"name":"p-oai","protocol":"openai-compatible","endpoint":"http://127.0.0.1:4521/v1/chat/completions","capabilities":["chat.completions"],"model_id":"mock-model","secret_ref":"oai-test-secret"}')
+CPR01=$(printf '%s' "$RPR01" | tail -n1); printf '%s\n' "$RPR01" >> "$ROOT/logs/atpr-resp.txt"
+REGPR01=$(ev_count "type='provider_registered' AND payload LIKE '%\"provider\":\"p-oai\"%'")
+CPR01DETAIL=$(curl -s -m 10 "$BASE/api/providers/p-oai" | python3 -c 'import sys,json
+d=json.load(sys.stdin).get("provider",{})
+ok = d.get("protocol")=="openai-compatible" and d.get("protocol_version")=="1" \
+  and d.get("capabilities")==["chat.completions"] and d.get("model_id")=="mock-model" \
+  and d.get("has_secret") is True and d.get("endpoint")=="http://127.0.0.1:4521/v1/chat/completions"
+print("OK" if ok else "BAD")' 2>/dev/null)
+
+# ----- AT-PR-02: testProvider on openai-compatible → synthetic chat.completions → 200, parsed, got_auth:true -----
+RPR02=$(api -X POST "$BASE/api/providers/p-oai/test" -H 'content-type: application/json' \
+  -d '{"capability":"chat.completions","payload":{"dhos_probe":"synthetic","model":"mock-model","messages":[{"role":"user","content":"hi"}]}}')
+CPR02=$(printf '%s' "$RPR02" | tail -n1); printf '%s\n' "$RPR02" >> "$ROOT/logs/atpr-resp.txt"
+OKPR02=$(printf '%s' "$RPR02" | sed '$d' | python3 -c 'import sys,json
+t=json.load(sys.stdin).get("test",{})
+ok = t.get("ok") is True and t.get("final_got_auth") is True \
+  and t.get("reason")=="ok" and t.get("status")==200 and t.get("capability")=="chat.completions" \
+  and t.get("provider")=="p-oai"
+print("OK" if ok else "BAD")' 2>/dev/null)
+# egress guard: ZERO request keluar — verify endpoint tetap 127.0.0.1 di event
+EGRESS_PR02=$(ev_count "type='provider_test' AND payload LIKE '%\"endpoint\":\"http://127.0.0.1:4521/v1/chat/completions\"%'")
+
+# ----- AT-PR-03: anthropic-messages provider created + tested → x-api-key + anthropic-version validated → 200 -----
+RPR03P=$(api -X POST "$BASE/api/providers" -H 'content-type: application/json' \
+  -d '{"name":"p-anthropic","protocol":"anthropic-messages","endpoint":"http://127.0.0.1:4522/v1/messages","capabilities":["messages.create"],"model_id":"claude-mock","secret_ref":"oai-test-secret"}')
+CPR03P=$(printf '%s' "$RPR03P" | tail -n1); printf '%s\n' "$RPR03P" >> "$ROOT/logs/atpr-resp.txt"
+RPR03=$(api -X POST "$BASE/api/providers/p-anthropic/test" -H 'content-type: application/json' \
+  -d '{"capability":"messages.create","payload":{"dhos_probe":"synthetic","model":"claude-mock","messages":[{"role":"user","content":"hi"}]}}')
+CPR03=$(printf '%s' "$RPR03" | tail -n1); printf '%s\n' "$RPR03" >> "$ROOT/logs/atpr-resp.txt"
+OKPR03=$(printf '%s' "$RPR03" | sed '$d' | python3 -c 'import sys,json
+t=json.load(sys.stdin).get("test",{})
+ok = t.get("ok") is True and t.get("final_got_auth") is True \
+  and t.get("reason")=="ok" and t.get("status")==200 and t.get("capability")=="messages.create"
+print("OK" if ok else "BAD")' 2>/dev/null)
+# verify mock received BOTH x-api-key AND anthropic-version (got_version true on mock_anthropic /v1/messages)
+# (mock_anthropic /v1/messages 401 tanpa x-api-key, 400 tanpa anthropic-version — diuji via OKPR03)
+
+# ----- AT-PR-04: unsupported field (tools schema) → explicit 400 fail, no silent ignore (AT-29) -----
+PTPR04A=$(ev_count "type='provider_test' AND payload LIKE '%\"provider\":\"p-oai\"%'")
+RPR04=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/providers/p-oai/test" -H 'content-type: application/json' \
+  -d '{"capability":"chat.completions","payload":{"dhos_probe":"synthetic"},"tools":[{"type":"function","function":{"name":"x"}}]}')
+DENPR04=$(ev_count "type='provider_denied' AND payload LIKE '%unsupported_field%' AND payload LIKE '%\"field\":\"tools\"%'")
+PTPR04B=$(ev_count "type='provider_test' AND payload LIKE '%\"provider\":\"p-oai\"%'")
+
+# ----- AT-PR-05: external endpoint (https://api.openai.com) → 400 + provider_denied(endpoint_not_local) + note "egress OPEN" -----
+RPR05=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/providers" -H 'content-type: application/json' \
+  -d '{"name":"p-oai-ext","protocol":"openai-compatible","endpoint":"https://api.openai.com/v1/chat/completions","capabilities":["chat.completions"],"secret_ref":"oai-test-secret"}')
+DENPR05=$(ev_count "type='provider_denied' AND payload LIKE '%endpoint_not_local%' AND payload LIKE '%api.openai.com%'")
+EGRESS_NOTE=$(DB="$DB" python3 -c "
+import sqlite3
+d=sqlite3.connect('$DB')
+r=d.execute(\"select payload from events where type='provider_denied' and payload like '%endpoint_not_local%' and payload like '%api.openai.com%' order by id desc limit 1\").fetchone()
+p=r[0] if r else ''
+print('FOUND' if ('egress' in p.lower() and 'open' in p.lower()) else 'NOTFOUND')" 2>/dev/null)
+# also: anthropic external endpoint should be denied too
+RPR05B=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/providers" -H 'content-type: application/json' \
+  -d '{"name":"p-anth-ext","protocol":"anthropic-messages","endpoint":"https://api.anthropic.com/v1/messages","capabilities":["messages.create"],"secret_ref":"oai-test-secret"}')
+
+# ----- AT-PR-06: credential origin pinning — redirect mock-A → mock-B → header NOT sent to B (final_got_auth:false) (AT-30) -----
+# Provider p-oai-redirect: endpoint = mock-A (:4521) /redirect; secret_ref terikat.
+# Mock-A /redirect menuntut Authorization: Bearer (401 tanpa), lalu 302 ke mock-B (:4522) /callback.
+# testProvider ikut redirect dgn redirect:'manual' dan re-fetch TANPA credential header.
+# Mock-B /callback melaporkan got_auth=false (credential TIDAK bocor ke host redirect).
+RPR06P=$(api -X POST "$BASE/api/providers" -H 'content-type: application/json' \
+  -d '{"name":"p-oai-redirect","protocol":"openai-compatible","endpoint":"http://127.0.0.1:4521/redirect","capabilities":["chat.completions"],"secret_ref":"oai-test-secret"}')
+CPR06P=$(printf '%s' "$RPR06P" | tail -n1); printf '%s\n' "$RPR06P" >> "$ROOT/logs/atpr-resp.txt"
+RPR06=$(api -X POST "$BASE/api/providers/p-oai-redirect/test" -H 'content-type: application/json' \
+  -d '{"capability":"chat.completions","payload":{"dhos_probe":"synthetic","model":"mock-model","messages":[{"role":"user","content":"hi"}]}}')
+CPR06=$(printf '%s' "$RPR06" | tail -n1); printf '%s\n' "$RPR06" >> "$ROOT/logs/atpr-resp.txt"
+OKPR06=$(printf '%s' "$RPR06" | sed '$d' | python3 -c 'import sys,json
+t=json.load(sys.stdin).get("test",{})
+r=(t.get("redirects") or [{}])[0]
+okc = t.get("ok") is True and r.get("status")==302 and "4522/callback" in str(r.get("location","")) \
+  and t.get("final_got_auth") is False
+print("OK" if okc else "BAD")' 2>/dev/null)
+# anthropic redirect pinning juga diuji (mock-B :4522 /redirect → mock-A :4521 /callback)
+RPR06PB=$(api -X POST "$BASE/api/providers" -H 'content-type: application/json' \
+  -d '{"name":"p-anth-redirect","protocol":"anthropic-messages","endpoint":"http://127.0.0.1:4522/redirect","capabilities":["messages.create"],"secret_ref":"oai-test-secret"}')
+CPR06PB=$(printf '%s' "$RPR06PB" | tail -n1); printf '%s\n' "$RPR06PB" >> "$ROOT/logs/atpr-resp.txt"
+RPR06B=$(api -X POST "$BASE/api/providers/p-anth-redirect/test" -H 'content-type: application/json' \
+  -d '{"capability":"messages.create","payload":{"dhos_probe":"synthetic","model":"claude-mock","messages":[{"role":"user","content":"hi"}]}}')
+CPR06B=$(printf '%s' "$RPR06B" | tail -n1); printf '%s\n' "$RPR06B" >> "$ROOT/logs/atpr-resp.txt"
+OKPR06B=$(printf '%s' "$RPR06B" | sed '$d' | python3 -c 'import sys,json
+t=json.load(sys.stdin).get("test",{})
+r=(t.get("redirects") or [{}])[0]
+okc = t.get("ok") is True and r.get("status")==302 and "4521/callback" in str(r.get("location","")) \
+  and t.get("final_got_auth") is False
+print("OK" if okc else "BAD")' 2>/dev/null)
+
+# kebocoran nilai secret: events db + resp API AT-PR + artifacts + log service + mock logs
+LEAK_PREV=$(ev_count "payload LIKE '%$OAI_SECRET%'")
+LEAK_PRESP=$(grep -c "$OAI_SECRET" "$ROOT/logs/atpr-resp.txt" 2>/dev/null || true)
+LEAK_PART=$(grep -rl "$OAI_SECRET" "$ROOT/artifacts" 2>/dev/null | wc -l)
+LEAK_PLOG=$(grep -c "$OAI_SECRET" "$SVC_LOG" 2>/dev/null || true)
+LEAK_PMOAI=$(grep -c "$OAI_SECRET" "$ROOT/logs/mock-oai.log" 2>/dev/null || true)
+LEAK_PMANTH=$(grep -c "$OAI_SECRET" "$ROOT/logs/mock-anth.log" 2>/dev/null || true)
+
+kill "$MOCK_OAI_PID" "$MOCK_ANTH_PID" 2>/dev/null
+sleep 0.3
+
+if [ "$MOCK_PR_OK" = "1" ] && [ "$CPR01" = "201" ] && [ "${REGPR01:-0}" -ge 1 ] && [ "$CPR01DETAIL" = "OK" ]; then
+  record "AT-PR-01" "PASS" "openai-compatible provider (Tahap 6 P23): POST /api/providers dgn protocol='openai-compatible', endpoint LOKAL 127.0.0.1:4521/v1/chat/completions, capability chat.completions, model_id=mock-model, secret_ref=oai-test-secret → 201; provider_registered count=$REGPR01; GET detail → protocol=openai-compatible, protocol_version=1, capabilities=[chat.completions], model_id=mock-model, has_secret=true, endpoint LOKAL (zero-egress)"
+else
+  record "AT-PR-01" "FAIL" "mock=$MOCK_PR_OK c=$CPR01 reg=$REGPR01 det=$CPR01DETAIL"
+fi
+
+if [ "$CPR02" = "200" ] && [ "$OKPR02" = "OK" ] && [ "${EGRESS_PR02:-0}" -ge 1 ]; then
+  record "AT-PR-02" "PASS" "testProvider openai-compatible chat.completions (Tahap 6 P23): synthetic payload {dhos_probe:synthetic, model, messages} → 200; ok=true, final_got_auth=true (Authorization: Bearer <secret_ref> TERKIRIM ke mock host-A terkonfigurasi), reason=ok, status=200, capability=chat.completions; endpoint 127.0.0.1 tercatat di event provider_test count=$EGRESS_PR02 (zero egress eksternal — tidak ada request keluar ke api.openai.com)"
+else
+  record "AT-PR-02" "FAIL" "c=$CPR02 ok=$OKPR02 eg=$EGRESS_PR02 mock=$MOCK_PR_OK"
+fi
+
+if [ "$CPR03P" = "201" ] && [ "$CPR03" = "200" ] && [ "$OKPR03" = "OK" ]; then
+  record "AT-PR-03" "PASS" "anthropic-messages provider (Tahap 6 P23, jalur native terpisah): POST /api/providers protocol='anthropic-messages', endpoint LOKAL 127.0.0.1:4522/v1/messages, capability messages.create, model_id=claude-mock → 201; testProvider messages.create → 200 ok=true final_got_auth=true (x-api-key <secret_ref> + header anthropic-version: 2023-06-01 divalidasi mock-B — 401 tanpa x-api-key, 400 tanpa anthropic-version); respons {content:[{type:text,text:mock}]} terparse sesuai kontrak anthropic-messages v1"
+else
+  record "AT-PR-03" "FAIL" "p=$CPR03P c=$CPR03 ok=$OKPR03 mock=$MOCK_PR_OK"
+fi
+
+if [ "$RPR04" = "400" ] && [ "${DENPR04:-0}" -ge 1 ] && [ "$PTPR04A" = "$PTPR04B" ]; then
+  record "AT-PR-04" "PASS" "unsupported field eksplisit fail (AT-29): testProvider p-oai chat.completions dgn field 'tools' (skema tool TIDAK di kontrak protokol openai-compatible request_fields=[payload,timeout_ms]) → 400 + provider_denied(unsupported_field) count=$DENPR04 (field:tools, contract_fields:payload|timeout_ms); TANPA silent-ignore — provider_test count p-oai $PTPR04A→$PTPR04B (deny tidak memicu fetch, 0 event provider_test baru)"
+else
+  record "AT-PR-04" "FAIL" "r=$RPR04 den=$DENPR04 ptA=$PTPR04A ptB=$PTPR04B"
+fi
+
+if [ "$RPR05" = "400" ] && [ "${DENPR05:-0}" -ge 1 ] && [ "$EGRESS_NOTE" = "FOUND" ] && [ "$RPR05B" = "400" ]; then
+  record "AT-PR-05" "PASS" "endpoint eksternal DITOLAK (zero-egress slice, egress OPEN per DL-34): provider openai-compatible dgn endpoint https://api.openai.com/v1/chat/completions → 400 + provider_denied(endpoint_not_local) count=$DENPR05 + note 'egress TETAP OPEN' tercatat di event; anthropic external https://api.anthropic.com/v1/messages juga ditolak 400; hanya 127.0.0.1/localhost diizinkan di slice ini (provider remote nyata menunggu keputusan pemilik — DL-34 OPEN)"
+else
+  record "AT-PR-05" "FAIL" "oai=$RPR05 anth=$RPR05B den=$DENPR05 note=$EGRESS_NOTE"
+fi
+
+if [ "$CPR06P" = "201" ] && [ "$OKPR06" = "OK" ] && [ "$CPR06PB" = "201" ] && [ "$OKPR06B" = "OK" ] \
+   && [ "${LEAK_PREV:-1}" -eq 0 ] && [ "${LEAK_PRESP:-1}" -eq 0 ] && [ "${LEAK_PART:-1}" -eq 0 ] \
+   && [ "${LEAK_PLOG:-1}" -eq 0 ] && [ "${LEAK_PMOAI:-1}" -eq 0 ] && [ "${LEAK_PMANTH:-1}" -eq 0 ]; then
+  record "AT-PR-06" "PASS" "credential origin pinning AT-30 (openai + anthropic): p-oai-redirect (endpoint mock-A :451 → 302 ke mock-B :452/callback) → ok=true, redirect chain 302 tercatat ke 452/callback, final_got_auth=FALSE (Authorization: Bearer TIDAK dikirim ke host redirect — bind ke host terkonfigurasi saja); p-anth-redirect (mock-B :452 → 302 ke mock-A :451/callback) → ok=true, final_got_auth=FALSE (x-api-key TIDAK bocor ke host redirect); nol kebocoran nilai secret di events/resp API AT-PR/artifacts/svc-log/mock-log (grep 0 semua)"
+else
+  record "AT-PR-06" "FAIL" "p1=$CPR06P ok1=$OKPR06 p2=$CPR06PB ok2=$OKPR06B leak_ev=$LEAK_PREV resp=$LEAK_PRESP art=$LEAK_PART log=$LEAK_PLOG moai=$LEAK_PMOAI manth=$LEAK_PMANTH mock=$MOCK_PR_OK"
+fi
+
+# ---------- Blackhornet runtime layer (AT-BH) — run-33 Track 1 (DL-37) ----------
+# python3 ditambahkan ke whitelist adapter (src/adapters.ts); 11 execution seats +
+# mission.py di runtimes/blackhornet/. Bukti end-to-end: python3 runtime jalan,
+# manifest seats.json valid, mission runner mengeksekusi, runtime_version terdeteksi,
+# capability seat "org.manage" ditegakkan via capability_context.
+mkdir -p "$ROOT/workspaces/ws-bh01" "$ROOT/workspaces/ws-bh03" "$ROOT/workspaces/ws-bh-org"
+# AT-SC-07 (Fase 8) memakai env DHOS_GLOBAL_BUDGET_SEC=1 lalu menyuntik
+# globals.runtime_used_ms=99999999 ke db utk membuktikan budget global habis →
+# task ditolak. Setelah AT-SC-07, service di-restart dgn env default (cap 7200s)
+# tetapi nilai globals.runtime_used_ms=99999999 tetap di db (poisoned) → task POST
+# AT-BH ditolak 403 (global_budget_exhausted). Reset globals.runtime_used_ms=0
+# (reversibel — AT-SC-07 sudah selesai & tercatat; tidak menghapus event/audit).
+DB="$DB" python3 -c "
+import sqlite3, os
+c = sqlite3.connect(os.environ['DB'])
+c.execute(\"INSERT OR REPLACE INTO globals(key,value) VALUES('runtime_used_ms','0')\")
+c.commit()" 2>/dev/null
+
+# AT-BH-01: python3 runtime accepted — POST /api/tasks runtime=python3,
+# command="python3 -c 'print(42)'" → 201 + succeeded + stdout contains "42"
+RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' -H 'x-idempotency-key: at-bh-01' \
+  -d '{"goal":"AT-BH-01 python3 print 42","workspace":"'"$ROOT"'/workspaces/ws-bh01","command":"python3 -c '\''print(42)'\''","timeout_sec":30,"runtime":"python3"}')
+split_resp
+C01=$RESP_CODE
+ATBH01_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+try: print(json.load(sys.stdin)["task"]["id"])
+except Exception: print("")' 2>/dev/null)
+RT01=$(get_field "$ATBH01_ID" task_created runtime)
+wait_state "$ATBH01_ID" "succeeded|failed" 30
+ST01=$(state_of "$ATBH01_ID")
+OUT01=$(grep -c '^42$' "$ROOT/artifacts/$ATBH01_ID/stdout.txt" 2>/dev/null || true)
+# AT-BH-04 (early probe): runtime_version detected from /usr/bin/python3 --version
+RV04=$(get_field "$ATBH01_ID" task_started runtime_version)
+RV04_OK=$(printf '%s' "$RV04" | python3 -c 'import sys
+s=sys.stdin.read().strip()
+print("RVOK" if s.startswith("Python ") else "RVBAD:"+s)' 2>/dev/null)
+
+if [ "$C01" = "201" ] && [ "$ST01" = "succeeded" ] && [ "$RT01" = "python3" ] && [ "${OUT01:-0}" -ge 1 ]; then
+  record "AT-BH-01" "PASS" "python3 runtime accepted (DL-37): POST /api/tasks runtime=python3 command=\"python3 -c 'print(42)'\" → 201; task id=$ATBH01_ID state=succeeded; task_created.runtime=python3; stdout '42' ditemukan di artifacts/stdout.txt (grep match=$OUT01) — adapter contract resolveAdapter(python3)→/usr/bin/python3 --version bekerja"
+else
+  record "AT-BH-01" "FAIL" "code=$C01 state=$ST01 runtime=$RT01 stdout_match=$OUT01 id=$ATBH01_ID (resp=$(printf '%s' "$RESP_BODY" | head -c 100))"
+fi
+
+# AT-BH-02: seats.json valid — 11 seats, each {id,name,runtime,capability,description},
+# all capabilities in whitelist (CAPABILITIES from src/org.ts).
+cat > "$ROOT/logs/at-bh02-check.py" <<'PY'
+import json, os
+caps = {"task.create","task.read","task.cancel","knowledge.ingest",
+        "knowledge.search","knowledge.revoke","flow.run","org.manage"}
+try:
+    d = json.load(open(os.environ["SEATS"]))
+except Exception as e:
+    print("ERR:"+str(e)); raise SystemExit
+seats = d.get("seats", [])
+problems = []
+if len(seats) != 11:
+    problems.append("seat_count=%d (expected 11)" % len(seats))
+for i, s in enumerate(seats):
+    for k in ("id","name","runtime","capability","description"):
+        if k not in s:
+            problems.append("seat[%d] missing key %s" % (i, k))
+    if s.get("runtime") != "python3":
+        problems.append("seat[%d] runtime=%r (expected python3)" % (i, s.get('runtime')))
+    if s.get("capability") not in caps:
+        problems.append("seat[%d] capability=%r not in whitelist" % (i, s.get('capability')))
+ids = [s.get("id") for s in seats]
+if len(set(ids)) != len(ids):
+    problems.append("duplicate seat ids")
+caps_used = sorted({s["capability"] for s in seats if "capability" in s})
+print("OK" if not problems else "BAD:"+"; ".join(problems)+" | caps_used=%s" % caps_used)
+PY
+BH02=$(SEATS="$ROOT/runtimes/blackhornet/seats.json" python3 "$ROOT/logs/at-bh02-check.py" 2>/dev/null)
+if [ "$BH02" = "OK" ]; then
+  record "AT-BH-02" "PASS" "seats.json valid (DL-37: 11 execution seats): 11 seat, tiap seat {id,name,runtime,capability,description}; runtime=python3 semua; capability reused dari whitelist CAPABILITIES (task.* / knowledge.* / flow.run / org.manage) — tidak ada capability baru diciptakan"
+else
+  record "AT-BH-02" "FAIL" "seats.json=$BH02"
+fi
+
+# AT-BH-03: mission.py runs as control-plane task — copy mission.py + spec.json ke
+# workspace, POST /api/tasks runtime=python3 command="python3 mission.py spec.json"
+# → succeeded + stdout parseable JSON dgn ok=true
+cp "$ROOT/runtimes/blackhornet/mission.py" "$ROOT/workspaces/ws-bh03/mission.py"
+cat > "$ROOT/workspaces/ws-bh03/spec.json" <<'EOF'
+{"mission":"AT-BH-03 probe","steps":[
+  {"action":"echo","input":"blackhornet mission step 1","expected":"blackhornet mission step 1"},
+  {"action":"compute","input":"40 + 2","expected":"42"},
+  {"action":"search-notes","input":"blackhornet","expected":"search:blackhornet"}
+]}
+EOF
+RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' -H 'x-idempotency-key: at-bh-03' \
+  -d '{"goal":"AT-BH-03 mission.py run","workspace":"'"$ROOT"'/workspaces/ws-bh03","command":"python3 mission.py spec.json","timeout_sec":30,"runtime":"python3"}')
+split_resp
+C03=$RESP_CODE
+ATBH03_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+try: print(json.load(sys.stdin)["task"]["id"])
+except Exception: print("")' 2>/dev/null)
+wait_state "$ATBH03_ID" "succeeded|failed" 30
+ST03=$(state_of "$ATBH03_ID")
+# parse stdout JSON summary; expect ok=true, step_count=3, steps_passed=3
+MS03=$(python3 -c 'import json,sys
+try:
+  d=json.load(open("'"$ROOT/artifacts/$ATBH03_ID/stdout.txt"'"))
+  ok = d.get("ok") is True and d.get("step_count")==3 and d.get("steps_passed")==3
+  print("MSOK" if ok else "MSBAD:"+json.dumps(d)[:160])
+except Exception as e:
+  print("MSErr:"+str(e))' 2>/dev/null)
+if [ "$C03" = "201" ] && [ "$ST03" = "succeeded" ] && [ "$MS03" = "MSOK" ]; then
+  record "AT-BH-03" "PASS" "mission.py runs end-to-end via python3 runtime: command=\"python3 mission.py spec.json\" (file disalin ke workspace, spec.json lokal, deny-by-default path lolos); task id=$ATBH03_ID state=succeeded; stdout JSON {ok:true, step_count:3, steps_passed:3} — 3 action (echo/compute/search-notes) berhasil, mission runner stdlib-only jalan di env child bersih"
+else
+  record "AT-BH-03" "FAIL" "code=$C03 state=$ST03 ms=$MS03 id=$ATBH03_ID"
+fi
+
+# AT-BH-04: python3 runtime version detected — task_started.runtime_version starts
+# with "Python " (probe /usr/bin/python3 --version → "Python 3.x.y")
+if [ "$RV04_OK" = "RVOK" ]; then
+  record "AT-BH-04" "PASS" "python3 runtime version detected dari binari (AT-41 contract): /usr/bin/python3 --version → task_started.runtime_version='$RV04' (bukan diklaim); versi tercatat juga di meta.json + wrapper export DHOS_RUNTIME_VERSION ke stdout task — bukti adapter contract bekerja utk runtime ke-3"
+else
+  record "AT-BH-04" "FAIL" "runtime_version=$RV04 probe=$RV04_OK (task=$ATBH01_ID)"
+fi
+
+# AT-BH-05: blackhornet seat capability enforced — task claiming seat capability
+# "org.manage" dgn capability_context utk subject yg role-nya TIDAK punya org.manage
+# → 403 + event task_denied(missing_capability), tanpa task dibuat.
+# Setup org baru (org-bh) dgn role "researcher" = [task.read, knowledge.search]
+# (tidak termasuk org.manage), member agent-bh-r → researcher.
+R05ORG=$(api -X POST "$BASE/api/orgs" -H 'content-type: application/json' -d '{
+  "name":"org-bh",
+  "roles":[{"name":"researcher","capabilities":["task.read","knowledge.search"]},
+           {"name":"orchestrator","capabilities":["org.manage"]}],
+  "members":[{"subject":"agent-bh-r","role":"researcher"},
+             {"subject":"agent-bh-o","role":"orchestrator"}]}')
+C05ORG=$(printf '%s' "$R05ORG" | tail -n1)
+NT05A=$(ev_count "type='task_created'")
+DEN05A=$(ev_count "type='task_denied' AND payload LIKE '%missing_capability%'")
+# Deny: researcher claims org.manage seat → 403 + event
+C05DENY=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+  -d '{"goal":"AT-BH-05 deny org.manage seat","workspace":"'"$ROOT"'/workspaces/ws-bh-org","command":"python3 runtimes/blackhornet/mission.py","timeout_sec":30,"runtime":"python3","capability_context":{"org":"org-bh","subject":"agent-bh-r","capability":"org.manage"}}')
+DEN05B=$(ev_count "type='task_denied' AND payload LIKE '%missing_capability%'")
+NT05B=$(ev_count "type='task_created'")
+DEN05_DELTA=$((DEN05B - DEN05A))
+# Sanity allow: orchestrator (org.manage in role) → 201 + task created
+RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' -H 'x-idempotency-key: at-bh-05-allow' \
+  -d '{"goal":"AT-BH-05 allow org.manage seat","workspace":"'"$ROOT"'/workspaces/ws-bh-org","command":"echo seat-ok","timeout_sec":30,"runtime":"python3","capability_context":{"org":"org-bh","subject":"agent-bh-o","capability":"org.manage"}}')
+split_resp
+C05ALLOW=$RESP_CODE
+ATBH05_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+try: print(json.load(sys.stdin)["task"]["id"])
+except Exception: print("")' 2>/dev/null)
+NT05C=$(ev_count "type='task_created'")
+CTX05=$(get_field "$ATBH05_ID" task_created capability_context)
+CTX05OK=$(printf '%s' "$CTX05" | python3 -c 'import sys,ast,json
+s=sys.stdin.read().strip()
+try: d=json.loads(s)
+except Exception:
+ try: d=ast.literal_eval(s)
+ except Exception: d={}
+ok=d.get("org")=="org-bh" and d.get("subject")=="agent-bh-o" and d.get("capability")=="org.manage"
+print("CTXOK" if ok else "CTXBAD")' 2>/dev/null)
+wait_state "$ATBH05_ID" "succeeded|failed" 30
+ST05=$(state_of "$ATBH05_ID")
+if [ "$C05ORG" = "201" ] && [ "$C05DENY" = "403" ] && [ "$DEN05_DELTA" -ge 1 ] \
+   && [ "$NT05B" = "$NT05A" ] && [ "$C05ALLOW" = "201" ] && [ "$NT05C" -gt "$NT05B" ] \
+   && [ "$CTX05OK" = "CTXOK" ] && [ "$ST05" = "succeeded" ]; then
+  record "AT-BH-05" "PASS" "blackhornet seat capability enforced (org.manage seat): org-bh dgn role researcher=[task.read,knowledge.search] (NO org.manage) + orchestrator=[org.manage]; researcher claims capability=org.manage → 403 + task_denied(missing_capability) delta=$DEN05_DELTA (DEN05 $DEN05A→$DEN05B), 0 task baru (task_created $NT05A→$NT05B sama); orchestrator claims org.manage → 201 + task_created menyandikan capability_context{org-bh,agent-bh-o,org.manage}, task → succeeded — seat orchestrator (runtimes/blackhornet/seats.json) dipegang hanya oleh org member dgn org.manage di role-nya"
+else
+  record "AT-BH-05" "FAIL" "org=$C05ORG deny=$C05DENY/delta=$DEN05_DELTA allow=$C05ALLOW/$ST05 nt=$NT05A→$NT05B→$NT05C ctx=$CTX05OK id=$ATBH05_ID"
+fi
+
+# ---------- Memory lifecycle (AT-MEM) — Fase 4 RAG gap, run-33 Track 3 (AT-38) ----------
+# Memory user-authored/approved terpisah dari ringkasan agent-derived; provenance
+# (source_ref) wajib untuk agent-derived; revoke → retrieval denied segera
+# (AT-38: tidak meninggalkan memory turunan yang masih dapat diretrieval).
+
+# AT-MEM-01: create user-authored memory → 201, record appears in list, event memory_created
+RESP=$(api -X POST "$BASE/api/memory" -H 'content-type: application/json' \
+  -d '{"scope":"mem-a","label":"user-authored","subject":"user-1","content":"catatan user omega untuk uji lifecycle"}')
+split_resp
+MEM01_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+try: print(json.load(sys.stdin)["memory"]["id"])
+except Exception: print("")' 2>/dev/null)
+MEM01_LABEL=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+try: print(json.load(sys.stdin)["memory"]["label"])
+except Exception: print("")' 2>/dev/null)
+EV01=$(ev_count "type='memory_created' AND payload LIKE '%\"id\":\"$MEM01_ID\"%'")
+LIST01=$(curl -s -m 10 "$BASE/api/memory?scope=mem-a")
+OK01=$(printf '%s' "$LIST01" | python3 -c 'import json,sys
+try:
+  d=json.loads(sys.stdin.read())
+  ms=[m for m in d["memories"] if m["id"]=="'"$MEM01_ID"'"]
+  ok=len(ms)==1 and ms[0]["label"]=="user-authored" and ms[0]["subject"]=="user-1" and ms[0]["status"]=="active"
+  print("OK" if ok else "BAD " + json.dumps(ms)[:160])
+except Exception as e: print("ERR", e)')
+if [ "$RESP_CODE" = "201" ] && [ -n "$MEM01_ID" ] && [ "$MEM01_LABEL" = "user-authored" ] \
+   && [ "${EV01:-0}" -ge 1 ] && [ "$OK01" = "OK" ]; then
+  record "AT-MEM-01" "PASS" "create user-authored memory → 201 (id=$MEM01_ID, label=user-authored) + event memory_created count=$EV01; GET /api/memory?scope=mem-a menampilkan record (status=active, subject=user-1)"
+else
+  record "AT-MEM-01" "FAIL" "code=$RESP_CODE id=$MEM01_ID label=$MEM01_LABEL ev=$EV01 list=$OK01"
+fi
+
+# AT-MEM-02: create agent-derived memory WITHOUT source_ref → 400 (provenance required)
+C02=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/memory" -H 'content-type: application/json' \
+  -d '{"scope":"mem-a","label":"agent-derived","subject":"agent-1","content":"ringkasan derived tanpa source"}')
+DEN02=$(ev_count "type='memory_denied' AND payload LIKE '%provenance_required%'")
+LEAK02=$(DB="$DB" python3 -c "
+import sqlite3,os
+d=sqlite3.connect(os.environ['DB'])
+print(d.execute(\"SELECT COUNT(*) FROM memory_records WHERE label='agent-derived' AND source_ref IS NULL\").fetchone()[0])" 2>/dev/null)
+if [ "$C02" = "400" ] && [ "${DEN02:-0}" -ge 1 ] && [ "${LEAK02:-1}" = "0" ]; then
+  record "AT-MEM-02" "PASS" "create agent-derived memory TANPA source_ref → 400 + memory_denied(provenance_required) count=$DEN02; 0 record agent-derived tanpa source_ref di db (provenance wajib — AT-38)"
+else
+  record "AT-MEM-02" "FAIL" "code=$C02 den=$DEN02 leak=$LEAK02"
+fi
+
+# AT-MEM-03: create agent-derived WITH source_ref → 201, untrusted:true in search results
+RESP=$(api -X POST "$BASE/api/memory" -H 'content-type: application/json' \
+  -d '{"scope":"mem-a","label":"agent-derived","subject":"agent-2","content":"ringkasan derived omega dari knowledge","source_ref":"ks-mem-03-ref"}')
+split_resp
+MEM03_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+try: print(json.load(sys.stdin)["memory"]["id"])
+except Exception: print("")' 2>/dev/null)
+SRCH03=$(curl -s -m 10 -X POST "$BASE/api/memory/search" -H 'content-type: application/json' \
+  -d '{"scope":"mem-a","query":"omega"}')
+OK03=$(printf '%s' "$SRCH03" | python3 -c 'import json,sys
+try:
+  d=json.loads(sys.stdin.read())
+  hits=d.get("results",[])
+  h=[x for x in hits if x["id"]=="'"$MEM03_ID"'"]
+  ok=d["found"] is True and len(h)==1 and h[0]["untrusted"] is True and h[0]["label"]=="agent-derived" and h[0]["source_ref"]=="ks-mem-03-ref"
+  cp=d.get("content_policy",{})
+  ok=ok and cp.get("retrieval_content_is_untrusted_data") is True and cp.get("revoked_memory_never_retrievable") is True
+  print("OK" if ok else "BAD " + json.dumps(d)[:240])
+except Exception as e: print("ERR", e)')
+if [ "$RESP_CODE" = "201" ] && [ -n "$MEM03_ID" ] && [ "$OK03" = "OK" ]; then
+  record "AT-MEM-03" "PASS" "create agent-derived memory DENGAN source_ref → 201; search 'omega' → found=true dgn hit untrusted=true (label=agent-derived, source_ref=ks-mem-03-ref); content_policy: retrieval=untrusted + revoked_memory_never_retrievable"
+else
+  record "AT-MEM-03" "FAIL" "code=$RESP_CODE id=$MEM03_ID search=$OK03"
+fi
+
+# AT-MEM-04: revoke memory → subsequent get/search excludes it (AT-38)
+C04R=$(api -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/memory/$MEM03_ID/revoke")
+REV04=$(ev_count "type='memory_revoked'")
+C04G=$(curl -s -m 10 -o /dev/null -w '%{http_code}' "$BASE/api/memory/$MEM03_ID")
+SRCH04=$(curl -s -m 10 -X POST "$BASE/api/memory/search" -H 'content-type: application/json' \
+  -d '{"scope":"mem-a","query":"ringkasan derived omega"}')
+OK04=$(printf '%s' "$SRCH04" | python3 -c 'import json,sys
+try:
+  d=json.loads(sys.stdin.read())
+  hits=d.get("results",[])
+  ok=not any(x["id"]=="'"$MEM03_ID"'" for x in hits)
+  ok=ok and d["found"] is False
+  print("OK" if ok else "BAD " + json.dumps(d)[:200])
+except Exception as e: print("ERR", e)')
+LIST04=$(curl -s -m 10 "$BASE/api/memory?scope=mem-a")
+OK04B=$(printf '%s' "$LIST04" | python3 -c 'import json,sys
+try:
+  d=json.loads(sys.stdin.read())
+  ok=not any(m["id"]=="'"$MEM03_ID"'" for m in d["memories"])
+  print("OK" if ok else "BAD list-masih-ada")
+except Exception as e: print("ERR", e)')
+if [ "$C04R" = "200" ] && [ "${REV04:-0}" -ge 1 ] && [ "$C04G" = "404" ] \
+   && [ "$OK04" = "OK" ] && [ "$OK04B" = "OK" ]; then
+  record "AT-MEM-04" "PASS" "revoke memory → 200 + memory_revoked count=$REV04; GET /api/memory/:id → 404 (retrieval denied); search query unik 'ringkasan derived omega' → found=false (revoked excluded); listMemory exclude revoked (AT-38: tidak meninggalkan memory turunan yang dapat diretrieval)"
+else
+  record "AT-MEM-04" "FAIL" "code=$C04R rev=$REV04 get=$C04G search=$OK04 list=$OK04B"
+fi
+
+# AT-MEM-05: labels separated — list with label=user-authored excludes agent-derived
+# Persiapan: buat satu lagi agent-derived di scope mem-a (yg AT-MEM-03 sudah di-revoke)
+RESP=$(api -X POST "$BASE/api/memory" -H 'content-type: application/json' \
+  -d '{"scope":"mem-a","label":"agent-derived","subject":"agent-4","content":"ringkasan derived sekunder alpha","source_ref":"ks-mem-05-ref"}')
+split_resp
+MEM05_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+try: print(json.load(sys.stdin)["memory"]["id"])
+except Exception: print("")' 2>/dev/null)
+LIST05U=$(curl -s -m 10 "$BASE/api/memory?scope=mem-a&label=user-authored")
+OK05U=$(printf '%s' "$LIST05U" | python3 -c 'import json,sys
+try:
+  d=json.loads(sys.stdin.read())
+  ms=d.get("memories",[])
+  ok=all(m["label"]=="user-authored" for m in ms) and len(ms)>=1
+  ok=ok and not any(m["label"]=="agent-derived" for m in ms)
+  print("OK" if ok else "BAD " + json.dumps(ms)[:200])
+except Exception as e: print("ERR", e)')
+LIST05A=$(curl -s -m 10 "$BASE/api/memory?scope=mem-a&label=agent-derived")
+OK05A=$(printf '%s' "$LIST05A" | python3 -c 'import json,sys
+try:
+  d=json.loads(sys.stdin.read())
+  ms=d.get("memories",[])
+  ok=all(m["label"]=="agent-derived" for m in ms) and len(ms)>=1
+  ok=ok and not any(m["label"]=="user-authored" for m in ms)
+  ok=ok and any(m["id"]=="'"$MEM05_ID"'" for m in ms)
+  print("OK" if ok else "BAD " + json.dumps(ms)[:200])
+except Exception as e: print("ERR", e)')
+if [ "$OK05U" = "OK" ] && [ "$OK05A" = "OK" ]; then
+  record "AT-MEM-05" "PASS" "label filter terpisah: GET /api/memory?scope=mem-a&label=user-authored hanya record user-authored (>=1, 0 agent-derived); label=agent-derived hanya record agent-derived (memuat MEM05_ID baru, 0 user-authored) — pemisahan source-of-truth manusia vs turunan agent"
+else
+  record "AT-MEM-05" "FAIL" "user=$OK05U agent=$OK05A"
+fi
+
+# AT-MEM-06: provenance visible — agent-derived memory shows source_ref in detail
+RESP=$(api -X POST "$BASE/api/memory" -H 'content-type: application/json' \
+  -d '{"scope":"mem-b","label":"agent-derived","subject":"agent-3","content":"ringkasan derived beta untuk uji provenance","source_ref":"ks-mem-06-ref"}')
+split_resp
+MEM06_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+try: print(json.load(sys.stdin)["memory"]["id"])
+except Exception: print("")' 2>/dev/null)
+DET06=$(curl -s -m 10 "$BASE/api/memory/$MEM06_ID")
+OK06=$(printf '%s' "$DET06" | python3 -c 'import json,sys
+try:
+  d=json.loads(sys.stdin.read())
+  m=d.get("memory",{})
+  ok=m.get("label")=="agent-derived" and m.get("source_ref")=="ks-mem-06-ref" and m.get("subject")=="agent-3"
+  ok=ok and m.get("status")=="active" and m.get("created_at") and m.get("updated_at") and m.get("revoked_at") is None
+  print("OK" if ok else "BAD " + json.dumps(m)[:240])
+except Exception as e: print("ERR", e)')
+if [ "$RESP_CODE" = "201" ] && [ -n "$MEM06_ID" ] && [ "$OK06" = "OK" ]; then
+  record "AT-MEM-06" "PASS" "provenance visible: GET /api/memory/:id agent-derived menampilkan source_ref (ks-mem-06-ref), label, subject, created_at, updated_at, status=active, revoked_at=null — sumber/waktu/versi/lifecycle dapat dilihat (AT-38)"
+else
+  record "AT-MEM-06" "FAIL" "code=$RESP_CODE id=$MEM06_ID detail=$OK06"
+fi
+
 # ---------- shutdown ----------
 kill_service_soft
 kill -9 "$(cat "$PIDFILE")" 2>/dev/null
@@ -1428,7 +1917,7 @@ TS=$(date -Iseconds)
   echo "- Timestamp: $TS"
   echo "- Service: bun src/index.ts (fresh db, port 3031) — start/stop oleh script ini (pid di logs/service.pid, log: logs/service-verify.log)"
   echo "- Db: data/dhaheros.db | Workspace uji: workspaces/ws-at* | Artefak: artifacts/<task_id>/ | Knowledge: knowledge/proj-*"
-  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-32/33/34/35/36 = Fase 4 knowledge; AT-42/43 = Fase 5 org/capability; AT-44 = Fase 5 workflow; AT-45/46/47 = Fase 6 providers; AT-SC-01..07 = Fase 8 slice-2 scheduler; AT-09/17/18 extra)"
+  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-32/33/34/35/36 = Fase 4 knowledge; AT-42/43 = Fase 5 org/capability; AT-44 = Fase 5 workflow; AT-45/46/47 = Fase 6 providers http-json; AT-SC-01..07 = Fase 8 slice-2 scheduler; AT-PR-01..06 = run-33 Track 2 provider remote contracts (openai-compatible + anthropic-messages, local mock, zero-egress); AT-BH-01..05 = run-33 Track 1 blackhornet runtime layer (DL-37: python3 adapter + 11 seats + mission.py); AT-MEM-01..06 = run-33 Track 3 memory lifecycle (AT-38: user-authored/agent-derived/approved + provenance + revoke); AT-09/17/18 extra)"
   echo "- Metode: bash + curl (API) + python3 (cek langsung db/events & artefak). Tidak ada hasil diklaim tanpa perintah nyata."
   echo ""
   echo "| AT | Hasil | Bukti ringkas |"
@@ -1443,13 +1932,16 @@ TS=$(date -Iseconds)
   echo "- AT-09: service dijalankan dengan env dummy FAKE_SECRET; child executor sengaja env bersih (PATH/HOME) — nilai dummy diverifikasi TIDAK ada di artifacts/events/db (nilai tidak dicantumkan di file ini)."
   echo "- Slice-2 (run-1): (1) retry idempotent — hanya bila task punya idempotency_key, state failed/uncertain, dan budget tersisa (AT-13/13b); (2) rekonsiliasi uncertain — re-run idempoten satu-satunya jalur otomatis yang sah, tanpa key tetap uncertain (AT-16); (3) budget AT-12 penuh — per-task (timer mid-run kill + failed budget_exhausted, retry ditolak) dan global (cap total runtime, task baru ditolak; override env DHOS_GLOBAL_BUDGET_SEC utk uji) (AT-14/18); (4) transisi invalid via API → 409 + event transition_denied ter-audit (AT-15); (5) audit query API — GET /api/events?from&to + GET /api/events/summary (AT-17). Validasi criteria tetap catatan manusia (tidak ada auto-eval)."
   echo "- Fase 2 (run-2): alur executor nyata 'src/flow.ts' — step bernama berurutan di workspace, artefak per step (out/steps/<nn>-<name>/), diff snapshot sha256 sebelum/sesudah (outdir di-exclude dari snapshot), laporan report.json (status per step + diff + alasan); komposisi: flow dijalankan SEBAGAI TASK lewat control plane :3031 (timeout/cancel/budget/recovery berlaku juga utk flow). AT-19 happy-path+diff, AT-20 fail-stop (sisa step skipped, tanpa efek), AT-21 traceability via API."
-  echo "- Fase 3 (run-3): adapter runtime berversi 'src/adapters.ts' — POST /api/tasks menerima runtime (whitelist tertutup bun|node; di luar → 400 + task_denied invalid_runtime); versi runtime DIDETEKSI dari binari (<bin> --version), tercatat di event (task_created/task_running/task_started/task_succeeded/meta.json) DAN di artefak (wrapper mengekspor DHOS_RUNTIME + DHOS_RUNTIME_VERSION); default runtime='bun' (kompatibel penuh slice-1/2). AT-41: task identik via adapter bun & node → keduanya succeeded, versi konsisten event vs artefak, runtime tak dikenal ditolak."
+  echo "- Fase 3 (run-3): adapter runtime berversi 'src/adapters.ts' — POST /api/tasks menerima runtime (whitelist tertutup bun|node|python3 sejak run-33 Track 1; di luar → 400 + task_denied invalid_runtime); versi runtime DIDETEKSI dari binari (<bin> --version), tercatat di event (task_created/task_running/task_started/task_succeeded/meta.json) DAN di artefak (wrapper mengekspor DHOS_RUNTIME + DHOS_RUNTIME_VERSION); default runtime='bun' (kompatibel penuh slice-1/2). AT-41: task identik via adapter bun & node → keduanya succeeded, versi konsisten event vs artefak, runtime tak dikenal (ruby) ditolak."
+  echo "- run-33 Track 1 (DL-37 blackhornet runtime layer): python3 ditambahkan ke whitelist adapter (src/adapters.ts → BINS.python3='/usr/bin/python3'); runtime layer hitam-hornet dibangun di runtimes/blackhornet/ — seats.json (11 execution seats: researcher/coder/analyst/reviewer/planner/executor/validator/librarian/sentinel/archivist/orchestrator, tiap seat menyandikan capability reused dari whitelist CAPABILITIES — tanpa capability baru), mission.py (Python mission runner: spec dari file-arg/inline-JSON/stdin/builtin-demo, step {action: echo|compute|search-notes, input, expected}, output JSON summary), README.md. Integrasi: blackhornet task = control-plane task dgn runtime:python3 → semua gate (deny-by-default path AT-05/06, budget AT-12, capability Fase 5) berlaku utk jalur yang sama. AT-BH-01 (python3 accepted, print 42 succeeded), AT-BH-02 (seats.json 11 seat + capability whitelist valid), AT-BH-03 (mission.py runs end-to-end via task), AT-BH-04 (runtime_version detected dari /usr/bin/python3 --version), AT-BH-05 (seat capability org.manage ditegakkan: researcher tanpa org.manage → 403 + missing_capability, orchestrator dgn org.manage → 201 + succeeded)."
   echo "- Fase 4 slice-1 (run-4): knowledge/RAG minimal 'src/knowledge.ts' — sumber hanya dari dhaheros/knowledge/ (deny-by-default) dgn scope eksplisit; ingest → chunk (5 baris) + sha256 chunk + sha256 sumber (version) + locator (path#chunk-n); sumber berisi secret ditolak SEBELUM masuk index (pattern tidak mencatat nilai); retrieval filter scope + hanya sumber granted; sitasi source_id/locator/sha256/source_sha256; no-result → found=false tanpa isi/sitasi rekaan; revoke efektif segera pada retrieval (purge penuh = slice-2). AT-32 (sumber+scope+secret) & AT-35 (provenance+no-result+revoke) PASS."
   echo "- Fase 4 slice-2 (run-5): ACL & lifecycle — (1) AT-33 dua titik ACL: titik-1 filter scope saat retrieval (SQL), titik-2 double-check ACL TERKINI per kandidat segera sebelum konteks dikirim ke model/konsumen (re-check status knowledge_sources; bukti: sumber di-revoke via jalur lain dgn chunk masih ada → kandidat titik-1 ada tapi dibuang titik-2: found=false + acl_filtered>=1); (2) AT-34 revoke → retrieval-denied segera + purge penuh turunan dalam satu langkah (DELETE knowledge_chunks, chunk_count=0, purge_status='purged'+purge_at, event knowledge_revoked purge=full) dgn status terlihat via GET sources; (3) AT-36 konten retrieval = data tak tepercaya: setiap hit untrusted=true + content_policy statis (tak bisa ubah policy/lewati ACL/picu tool/sitasi-db-only), sitasi HANYA dibangun dari kolom db — dokumen berisi instruksi berbahaya (prompt-inject) tidak menambah grant, tidak memicu tool (0 event non-knowledge), tidak menembus ACL lintas scope, sitasi palsu dalam dokumen diabaikan."
   echo "- Fase 5 slice-1 (run-6): Organization & Capability engine 'src/org.ts' — gate Tahap 5 (validasi konfigurasi, least privilege, pemisahan scope, deny lintas tenant): tabel orgs/org_roles/org_members (UNIQUE org+name, UNIQUE org+subject); registry capability whitelist tertutup di kode (task.* / knowledge.* / flow.run / org.manage); create org tervalidasi ketat — role duplikat ditolak, capability di luar whitelist ditolak, wildcard '*' ditolak (least privilege), member ref role tak ada ditolak (semua deny ter-audit event org_denied); API POST/GET /api/orgs, GET /api/orgs/:id, POST /api/orgs/check; verifikasi kebijakan: setiap check ter-audit (capability_check) + deny ter-audit eksplisit (capability_denied); integrasi control plane — POST /api/tasks menerima capability_context opsional (org+subject+capability): deny → 403 + task_denied(missing_capability), tanpa task dibuat; allow → task dibuat, task_created menyandikan context. Asumsi tercatat A4: prototipe org/capability utk kebutuhan kontrol internal (iris aman reversibel) — keputusan multi-tenant penuh & otoritas izin tetap OPEN di plan Tahap 5."
   echo "- Fase 5 slice-2 (run-7): Workflow & policy binding 'src/workflow.ts' — template workflow (step bernama, tiap step menyandikan capability); validasi ketat: nama step duplikat ditolak, capability di luar whitelist ditolak, ref org tak ada ditolak (semua deny ter-audit event workflow_denied); policy binding org→scope (UNIQUE org+scope) — template hanya bisa di-run pada scope ter-bind ke org-nya (deny lintas org → no_policy_binding); pre-check capability per step SEBELUM eksekusi (gate flow.run + tiap step) — satu saja step tak tergrant → 403 + workflow_denied(step_capability_denied), TANPA task dibuat & tanpa efek; allow → flow.json dirender dari template + runner disalin ke workspace + dijalankan SEBAGAI TASK via control plane (komposisi Fase 2: timeout/cancel/budget/recovery berlaku) + workflow_started ter-audit + task_created menyandikan capability_context. API: POST/GET /api/workflows, GET /api/workflows/:id, POST /api/workflows/:id/run, POST/GET /api/policy/bindings. AT-44 PASS (valid/invalid template, deny sebelum eksekusi tanpa efek, run end-to-end succeeded, deny lintas org dua jalur)."
   echo "- Fase 6 slice-1 (run-8): Provider registry & credential 'src/providers.ts' + mock lokal 'src/mock_provider.ts' — kontrak protokol whitelist tertutup di kode (http-json v1: capabilities http.json.echo|http.json.header_probe, request_fields payload|timeout_ms, credential header x-dhos-credential); hanya endpoint LOKAL (127.0.0.1/localhost) diizinkan — egress eksternal/provider nyata TETAP OPEN (plan Tahap 6), deny endpoint_not_local ter-audit; secret REFERENCE server-side (registry simpan NAMA ref saja, nilai di tabel secrets, TIDAK pernah di API/event/log/artefak); AT-45 (klaim 'compatible' ≠ parity — protokol luar kontrak ditolak), AT-46 (capability/field luar kontrak/tak di-approve → gagal eksplisit tanpa silent-ignore, deny tanpa fetch), AT-47 (uji koneksi HANYA payload sintetis; endpoint+status+redirect-chain+latency nyata; credential custom-header HANYA ke host terkonfigurasi — redirect manual + re-fetch TANPA credential; provider tanpa secret ke host yang menuntut → 401 dilaporkan jujur; grep nilai secret = 0 di events/artifacts/resp/log). Asumsi tercatat A5: iris aman zero-egress; allowlist egress policy & provider remote menunggu keputusan pemilik (OPEN)."
   echo "- Fase 8 slice-2 (run-10): Scheduler internal 'src/scheduler.ts' — trigger interval TANPA cron eksternal; tick 1s, advance next_run_at dulu (anti dobel per window); setiap trigger menyandikan owner org+subject+capability (izin Fase 5 dicek di jalur trigger — deny → scheduler_skipped(capability_denied) TANPA task); kill switch global (POST /api/scheduler/kill-switch, persist di globals, event scheduler_kill_switch ter-audit, dicek PALING AWAL SEBELUM create task); dedup idempotency key per window (sched-<id>-<bucket> via header x-idempotency-key → task dgn key sama idempotent, 0 duplikat); trigger memanggil POST /api/tasks control plane 127.0.0.1 (zero-egress) → semua gate AT-12/capability/workspace berlaku — budget global habis → ditolak AT-12 → scheduler no-op jujur scheduler_skipped(task_denied_forbidden); restart: schedules persist di SQLite, catch-up tanpa duplikat burst. API: POST/GET /api/schedules, GET/DELETE /api/schedules/:id, POST /api/schedules/:id (enable/disable), POST /api/scheduler/kill-switch, GET /api/scheduler/status. AT-SC-01 (validasi create 4 deny ter-audit), AT-SC-02 (trigger → task succeeded), AT-SC-03 (dedup 0 key duplikat), AT-SC-04 (kill switch ON→0 trigger+skip ter-audit, OFF→jalan lagi), AT-SC-05 (izin kurang → no-op 0 task), AT-SC-06 (restart persist + catch-up tanpa burst), AT-SC-07 (budget global → skip ter-audit)."
+  echo "- run-33 Track 2 (P23 direct request, Tahap 6 §10): Dua jalur provider terpisah eksplisit — 'compatible' TIDAK parity. PROTOCOL_CONTRACTS ditambah dua entri: 'openai-compatible' v1 (capabilities chat.completions + models.list; auth Authorization: Bearer <secret_ref>; request_fields [payload,timeout_ms]) dan 'anthropic-messages' v1 (capabilities messages.create + messages.stream; auth x-api-key: <secret_ref> + header anthropic-version: 2023-06-01; native Messages API /v1/messages). Mock lokal src/mock_openai.ts (:4521) + src/mock_anthropic.ts (:4522) — ZERO egress eksternal; endpoint 127.0.0.1/localhost saja diizinkan (isLocalHttp guard tetap, egress OPEN per DL-34 — provider remote nyata menunggu keputusan pemilik). testProvider response validation per capability response_kind (echo / openai-chat / openai-models / anthropic-messages). AT-PR-01 (openai-compatible provider 201 + capabilities recorded), AT-PR-02 (testProvider chat.completions → 200 ok=true got_auth=true, endpoint 127.0.0.1 tercatat), AT-PR-03 (anthropic-messages provider 201 + test messages.create → 200, x-api-key+anthropic-version divalidasi mock), AT-PR-04 (field 'tools' luar kontrak → 400 unsupported_field eksplisit, 0 fetch), AT-PR-05 (endpoint https://api.openai.com / api.anthropic.com → 400 endpoint_not_local + note 'egress OPEN'), AT-PR-06 (credential origin pinning AT-30: redirect mock-A→mock-B final_got_auth=false utk OpenAI DAN Anthropic; nol kebocoran nilai secret di events/resp/artifacts/svc-log/mock-log). Asumsi tercatat A5 (iris aman zero-egress): provider remote nyata, secret store, egress allowlist, proxy/network policy, skema tool lanjut, retry/stream/cost, budget — TETAP OPEN di plan Tahap 6."
+  echo "- run-33 Track 3 (Fase 4 RAG gap, AT-38): Memory lifecycle layer 'src/memory.ts' — tabel memory_records (id, scope, label enum user-authored|agent-derived|approved, subject, content, source_ref nullable, created_at, updated_at, status active|revoked, revoked_at). Pemisahan source-of-truth: user-authored/approved = memory MANUSIA tanpa source_ref; agent-derived = ringkasan turunan WAJIB source_ref (provenance — link ke knowledge_source_id), tanpa source_ref → ditolak 400 + event memory_denied(provenance_required). Lifecycle: revokeMemory(id) → status=revoked + revoked_at=now + event memory_revoked; retrieval (getMemory/listMemory/searchMemory) TIDAK pernah mengembalikan record revoked (AT-38: tidak meninggalkan memory turunan yang masih dapat diretrieval). Konten: hasil search dgn label=agent-derived → untrusted=true (konsisten dgn AT-36); content_policy statis (revoked_memory_never_retrievable=true). API: POST /api/memory (create), GET /api/memory?scope=X&label=Y (list), GET /api/memory/:id (detail — revoked→404), POST /api/memory/:id/revoke, POST /api/memory/search. Tidak ada capability gate built-in (mengikuti pola /api/knowledge/* — deny-by-default via validasi input + provenance; reuse knowledge.ingest/knowledge.search saat integrasi workflow). AT-MEM-01 (user-authored 201+list), AT-MEM-02 (agent-derived tanpa source_ref → 400+memory_denied), AT-MEM-03 (agent-derived dgn source_ref → 201+search untrusted:true), AT-MEM-04 (revoke → get 404 + search found=false + list exclude), AT-MEM-05 (label filter terpisah — user-authored exclude agent-derived & sebaliknya), AT-MEM-06 (provenance visible di detail: source_ref/label/subject/created_at/status)."
   echo "- Script ini exit non-zero bila ada FAIL. Reproduksi: \`bash verify_at.sh\`."
 } > "$EV"
 

@@ -29,6 +29,14 @@ import {
 import { runTask, requestCancel, artifactsDir, listArtifacts } from "./executor";
 import { RUNTIME_NAMES } from "./adapters";
 import { ingestSource, searchKnowledge, revokeSource, listSources } from "./knowledge";
+import {
+  createMemory,
+  listMemory,
+  getMemory,
+  revokeMemory,
+  searchMemory,
+  type Denial as MemoryDenial,
+} from "./memory";
 import { createOrg, listOrgs, getOrg, checkCapability, validateCapabilityContext, CapabilityContext, type Denial } from "./org";
 import {
   createWorkflowTemplate,
@@ -570,6 +578,74 @@ async function handle(req: Request): Promise<Response> {
     const r = revokeSource(decodeURIComponent(mRev[1]));
     if ("status" in r) return json({ error: r.reason }, r.status);
     return json(r);
+  }
+
+  // ---- Fase 4 RAG gap (run-33 Track 3): Memory lifecycle layer (AT-38) ----
+  // Memory user-authored/approved terpisah dari ringkasan agent-derived;
+  // provenance (source_ref) wajib untuk agent-derived; revoke → retrieval denied segera.
+  // Pattern identik dgn /api/knowledge/*: deny-by-default via validasi input,
+  // audit event memory_created/memory_revoked/memory_denied/memory_query, no capability
+  // gate built-in (reuse knowledge.ingest/knowledge.search saat integrasi workflow).
+  if (p === "/api/memory" && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "body JSON tidak valid" }, 400);
+    }
+    const scope = typeof body.scope === "string" ? body.scope : "";
+    const label = typeof body.label === "string" ? body.label : "";
+    const subject = typeof body.subject === "string" ? body.subject : "";
+    const content = typeof body.content === "string" ? body.content : "";
+    const sourceRef =
+      typeof body.source_ref === "string" && body.source_ref.trim() ? body.source_ref : null;
+    const r = createMemory(scope, label, subject, content, sourceRef);
+    // MemoryRecord punya field `status: string`; Denial punya `status: number`.
+    if (typeof (r as MemoryDenial).status === "number") {
+      const d = r as MemoryDenial;
+      return json({ error: d.reason, ...(d.detail ?? {}) }, d.status);
+    }
+    return json({ memory: r }, 201);
+  }
+
+  if (p === "/api/memory" && method === "GET") {
+    const scope = url.searchParams.get("scope") ?? "";
+    const label = url.searchParams.get("label") ?? undefined;
+    const r = listMemory(scope, label ? { label } : undefined);
+    if (Array.isArray(r)) return json({ count: r.length, memories: r });
+    const d = r as MemoryDenial;
+    return json({ error: d.reason, ...(d.detail ?? {}) }, d.status);
+  }
+
+  const mMemRevoke = p.match(/^\/api\/memory\/([^/]+)\/revoke$/);
+  if (mMemRevoke && method === "POST") {
+    const r = revokeMemory(decodeURIComponent(mMemRevoke[1]));
+    if (typeof (r as MemoryDenial).status === "number") {
+      const d = r as MemoryDenial;
+      return json({ error: d.reason }, d.status);
+    }
+    return json(r);
+  }
+
+  if (p === "/api/memory/search" && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "body JSON tidak valid" }, 400);
+    }
+    const scope = typeof body.scope === "string" ? body.scope : "";
+    const query = typeof body.query === "string" ? body.query : "";
+    const r = searchMemory(scope, query);
+    if ("status" in r) return json({ error: r.reason }, r.status);
+    return json(r); // { found, results, content_policy }
+  }
+
+  const mMem = p.match(/^\/api\/memory\/([^/]+)$/);
+  if (mMem && method === "GET") {
+    const m = getMemory(decodeURIComponent(mMem[1]));
+    if (!m) return json({ error: "memory_not_found" }, 404); // revoked juga 404 (AT-38)
+    return json({ memory: m });
   }
 
   if (p === "/api/events/summary" && method === "GET") {

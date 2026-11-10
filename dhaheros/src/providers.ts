@@ -14,6 +14,14 @@
 //   - Origin pinning (AT-30): credential custom-header HANYA dikirim ke request pertama
 //     (host terkonfigurasi); redirect diikuti dengan redirect:'manual' dan re-fetch ke
 //     location TANPA credential header — redirect host lain tidak membocorkan credential.
+//
+// run-33 Track 2 (P23 direct request, Tahap 6 §10): dua jalur provider terpisah eksplisit —
+// klaim "compatible" TIDAK parity:
+//   - openai-compatible v1: endpoint custom /v1/chat/completions + /v1/models,
+//     auth "Authorization: Bearer <secret_ref>".
+//   - anthropic-messages v1: native Messages API /v1/messages,
+//     auth "x-api-key: <secret_ref>" + header "anthropic-version: 2023-06-01".
+// Mock lokal 127.0.0.1 saja di slice ini; egress eksternal TETAP OPEN (plan DL-34).
 import { db, insertEvent } from "./db";
 
 export interface ProtocolContract {
@@ -21,7 +29,32 @@ export interface ProtocolContract {
   capabilities: readonly string[];
   request_fields: readonly string[];
   credential_header: string;
+  // P23 (run-33 Track 2): utk openai-compatible, nilai header = "Bearer <secret>".
+  credential_value_prefix?: string;
+  // P23 (run-33 Track 2): utk anthropic-messages, header tambahan "anthropic-version: 2023-06-01"
+  // dikirim pada hop pertama (bind ke host terkonfigurasi — AT-30 origin pinning).
+  extra_headers?: Record<string, string>;
+  // P23 (run-33 Track 2): true → secret_ref WAJIB utk SEMUA capability (openai/anthropic).
+  // http-json: false (capability http.json.header_probe punya cek khusus eksplisit).
+  credential_required: boolean;
 }
+
+// Per-capability response validation kind — bagaimana body respons diuji.
+//   echo             : body.echo === payload (mock http-json AT-47).
+//   openai-chat      : body.choices[0].message.content (string).
+//   openai-models    : body.data (array).
+//   anthropic-messages: body.content[0].text (string).
+export const CAPABILITY_RESPONSE_KINDS: Record<
+  string,
+  "echo" | "openai-chat" | "openai-models" | "anthropic-messages"
+> = {
+  "http.json.echo": "echo",
+  "http.json.header_probe": "echo",
+  "chat.completions": "openai-chat",
+  "models.list": "openai-models",
+  "messages.create": "anthropic-messages",
+  "messages.stream": "anthropic-messages",
+};
 
 // Whitelist tertutup di kode — satu-satunya sumber kebenaran capability TERUJI.
 // Menambah protokol/capability = mengubah kontrak ini lewat perubahan kode + uji nyata.
@@ -31,6 +64,23 @@ export const PROTOCOL_CONTRACTS: Record<string, ProtocolContract> = {
     capabilities: ["http.json.echo", "http.json.header_probe"],
     request_fields: ["payload", "timeout_ms"],
     credential_header: "x-dhos-credential",
+    credential_required: false,
+  },
+  "openai-compatible": {
+    version: "1",
+    capabilities: ["chat.completions", "models.list"],
+    request_fields: ["payload", "timeout_ms"],
+    credential_header: "authorization",
+    credential_value_prefix: "Bearer ",
+    credential_required: true,
+  },
+  "anthropic-messages": {
+    version: "1",
+    capabilities: ["messages.create", "messages.stream"],
+    request_fields: ["payload", "timeout_ms"],
+    credential_header: "x-api-key",
+    extra_headers: { "anthropic-version": "2023-06-01" },
+    credential_required: true,
   },
 };
 
@@ -293,6 +343,16 @@ export async function testProvider(
   if (capability === "http.json.header_probe" && !row.secret_ref) {
     return deny(400, "header_probe_requires_secret", { capability, provider: name });
   }
+  // P23 (run-33 Track 2): protokol openai-compatible & anthropic-messages MENUNTUT secret_ref
+  // utk SEMUA capability (chat.completions / models.list / messages.create / messages.stream).
+  if (contract.credential_required && !row.secret_ref) {
+    return deny(400, "credential_required_for_protocol", {
+      capability,
+      provider: name,
+      protocol: row.protocol,
+      note: "protokol ini menuntut secret_ref utk semua capability (auth header wajib)",
+    });
+  }
   if (row.secret_ref) {
     const s = db.query("SELECT value FROM secrets WHERE name = ?").get(row.secret_ref) as { value: string } | undefined;
     if (!s) return deny(400, "secret_ref_missing", { secret_ref: row.secret_ref });
@@ -312,15 +372,33 @@ export async function testProvider(
   try {
     for (;;) {
       // AT-30 origin pinning: credential header HANYA di hop pertama (host terkonfigurasi).
+      // P23 (run-33 Track 2): utk openai-compatible, nilai = "Bearer <secret>"; utk
+      // anthropic-messages, header "anthropic-version: 2023-06-01" juga dikirim (hanya hop-1).
       const headers: Record<string, string> = { "content-type": "application/json" };
-      if (redirects.length === 0 && credential) headers[contract.credential_header] = credential;
-      resp = await fetch(currentUrl, {
+      if (redirects.length === 0 && credential) {
+        const credValue = contract.credential_value_prefix
+          ? `${contract.credential_value_prefix}${credential}`
+          : credential;
+        headers[contract.credential_header] = credValue;
+        if (contract.extra_headers) {
+          for (const [k, v] of Object.entries(contract.extra_headers)) {
+            headers[k] = v;
+          }
+        }
+      }
+      const fetchOpts: RequestInit & { redirect: RequestRedirect } = {
         method: "POST",
         headers,
         body: payloadStr,
         redirect: "manual",
         signal: AbortSignal.timeout(timeout_ms),
-      });
+      };
+      // models.list pada openai-compatible = GET (kontrak publik OpenAI); body tidak dikirim.
+      if (capability === "models.list") {
+        delete (fetchOpts as { body?: string }).body;
+        fetchOpts.method = "GET";
+      }
+      resp = await fetch(currentUrl, fetchOpts);
       if ([301, 302, 303, 307, 308].includes(resp.status)) {
         const loc = resp.headers.get("location") ?? "";
         if (!loc) {
@@ -349,11 +427,42 @@ export async function testProvider(
     return finish(false, "invalid_response_json", status);
   }
   const body = (raw ?? {}) as Record<string, unknown>;
-  if (JSON.stringify(body.echo) !== JSON.stringify(payload)) {
-    return finish(false, "echo_mismatch", status);
+  // P23 (run-33 Track 2): validasi respons per capability response_kind.
+  //   echo             : body.echo === payload (mock http-json AT-47).
+  //   openai-chat      : body.choices[0].message.content (string).
+  //   openai-models    : body.data (array).
+  //   anthropic-messages: body.content[0].text (string).
+  const responseKind = CAPABILITY_RESPONSE_KINDS[capability] ?? "echo";
+  let validResp = false;
+  if (responseKind === "echo") {
+    if (JSON.stringify(body.echo) === JSON.stringify(payload)) validResp = true;
+  } else if (responseKind === "openai-chat") {
+    const choices = body.choices;
+    if (Array.isArray(choices) && choices.length > 0) {
+      const first = choices[0] as Record<string, unknown> | undefined;
+      const msg = first?.message as Record<string, unknown> | undefined;
+      if (msg && typeof msg.content === "string") validResp = true;
+    }
+  } else if (responseKind === "openai-models") {
+    if (Array.isArray(body.data)) validResp = true;
+  } else if (responseKind === "anthropic-messages") {
+    const content = body.content;
+    if (Array.isArray(content) && content.length > 0) {
+      const first = content[0] as Record<string, unknown> | undefined;
+      if (first && typeof first.text === "string") validResp = true;
+    }
+  }
+  if (!validResp) {
+    return finish(false, "response_shape_invalid", status);
   }
   const gotAuth = typeof body.got_auth === "boolean" ? body.got_auth : null;
   if (capability === "http.json.header_probe" && gotAuth !== true) {
+    return finish(false, "credential_header_not_received", status);
+  }
+  // P23 (run-33 Track 2): utk protokol dgn credential_required=true, header auth WAJIB
+  // diterima host pertama. Bila ada redirect, credential SUDAH divalidasi mock-A (yg
+  // menolak 401 tanpa header) sebelum 302 — maka cek gotAuth HANYA pada kasus no-redirect.
+  if (redirects.length === 0 && contract.credential_required && gotAuth !== true) {
     return finish(false, "credential_header_not_received", status);
   }
   return finish(true, "ok", status, undefined, gotAuth);

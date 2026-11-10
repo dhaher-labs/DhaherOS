@@ -4,8 +4,12 @@
 //   (2) di artefak — executor mengekspor DHOS_RUNTIME + DHOS_RUNTIME_VERSION
 //       ke wrapper shell sehingga command task bisa menuliskannya ke stdout.
 // Whitelist tertutup: runtime lain ditolak API (task_denied invalid_runtime).
+//
+// run-33 Track 1 (DL-37): runtime layer blackhornet — python3 ditambahkan ke
+// whitelist agar mission.py (dan seat blackhornet lain) dapat dijalankan sebagai
+// task control plane. Kontrak adapter tetap sama: resolveAdapter → `<bin> --version`.
 export interface RuntimeAdapter {
-  name: string; // "bun" | "node"
+  name: string; // "bun" | "node" | "python3"
   bin: string; // path absolut binari (env child bersih → path absolut wajib)
   version: string; // hasil `<bin> --version`
 }
@@ -13,6 +17,7 @@ export interface RuntimeAdapter {
 const BINS: Record<string, string> = {
   bun: "/usr/local/bin/bun",
   node: "/usr/bin/node",
+  python3: "/usr/bin/python3",
 };
 
 export const RUNTIME_NAMES = Object.keys(BINS);
