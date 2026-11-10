@@ -1,0 +1,609 @@
+     1→"use client";
+     2→
+     3→import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+     4→import { buildReply } from "@/lib/chat-replies.js";
+     5→import { deriveEnvelope, filterCampuses } from "@/lib/catalog-utils.js";
+     6→import { flattenCatalog } from "@/lib/catalog-data.js";
+     7→import { clearMessages, readMessages, saveMessage } from "@/lib/chat-store";
+     8→import type { Campus, CatalogData, ChatMessage, ChatReply } from "@/lib/types";
+     9→
+    10→const WHATSAPP_NUMBER = "6281190034131";
+    11→const DISCLAIMER = "Informasi program dapat berubah. Untuk pertanyaan lebih lanjut, hubungi Faisal melalui WhatsApp.";
+    12→const CONSULTATION_URL = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent("Halo Faisal, saya ingin berkonsultasi tentang pilihan kampus.")}`;
+    13→const WELCOME_MESSAGE: ChatMessage = {
+    14→  id: "welcome",
+    15→  role: "assistant",
+    16→  text: "Halo, saya bisa membantu mencari kampus atau program studi dan membandingkan pilihan. Apa yang sedang Anda cari?",
+    17→  sourceIds: [],
+    18→  createdAt: 0
+    19→};
+    20→
+    21→type ShareStep = "idle" | "consent" | "preview";
+    22→
+    23→function createId() {
+    24→  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    25→    ? crypto.randomUUID()
+    26→    : `${Date.now()}-${Math.floor(Math.random() * 1000000)}`;
+    27→}
+    28→
+    29→function localSummary(messages: ChatMessage[], selected: Campus[]) {
+    30→  const questions = messages.filter((message) => message.role === "user").slice(-8);
+    31→  const lines = [
+    32→    "Halo Faisal, saya ingin berkonsultasi tentang pilihan kampus.",
+    33→    "",
+    34→    "Ringkasan untuk admin:"
+    35→  ];
+    36→
+    37→  if (selected.length) lines.push(`Kampus yang ingin saya tanyakan: ${selected.map((campus) => campus.name).join(", ")}.`);
+    38→  if (questions.length) {
+    39→    lines.push("Pertanyaan saya:");
+    40→    questions.forEach((message) => lines.push(`- ${message.text}`));
+    41→  } else {
+    42→    lines.push("Saya ingin dibantu mencari pilihan kampus dan program studi.");
+    43→  }
+    44→
+    45→  lines.push("", DISCLAIMER);
+    46→  return lines.join("\n");
+    47→}
+    48→
+    49→function downloadText(text: string) {
+    50→  const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    51→  const url = URL.createObjectURL(blob);
+    52→  const anchor = document.createElement("a");
+    53→  anchor.href = url;
+    54→  anchor.download = "ringkasan-konsultasi-kampus.txt";
+    55→  anchor.click();
+    56→  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    57→}
+    58→
+    59→export default function HomePage() {
+    60→  const [campuses, setCampuses] = useState<Campus[]>([]);
+    61→  const [dataState, setDataState] = useState<"loading" | "ready" | "error">("loading");
+    62→  const [search, setSearch] = useState("");
+    63→  const [region, setRegion] = useState("");
+    64→  const [level, setLevel] = useState("");
+    65→  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    66→  const [messages, setMessages] = useState<ChatMessage[]>([WELCOME_MESSAGE]);
+    67→  const [storageState, setStorageState] = useState<"loading" | "saved" | "memory">("loading");
+    68→  const [chatOpen, setChatOpen] = useState(false);
+    69→  const [chatPending, setChatPending] = useState(false);
+    70→  const [chatDraft, setChatDraft] = useState("");
+    71→  const [chatStatus, setChatStatus] = useState("");
+    72→  const [modelTurn, setModelTurn] = useState(0);
+    73→  const [shareStep, setShareStep] = useState<ShareStep>("idle");
+    74→  const [consentGiven, setConsentGiven] = useState(false);
+    75→  const [consentError, setConsentError] = useState("");
+    76→  const [summaryText, setSummaryText] = useState("");
+    77→  const chatInput = useRef<HTMLInputElement>(null);
+    78→  const chatLauncher = useRef<HTMLButtonElement>(null);
+    79→  const transcriptEnd = useRef<HTMLLIElement>(null);
+    80→  const consentCheckbox = useRef<HTMLInputElement>(null);
+    81→  const summaryEditor = useRef<HTMLTextAreaElement>(null);
+    82→
+    83→  useEffect(() => {
+    84→    let active = true;
+    85→    fetch("/data/campuses.json", { cache: "no-store" })
+    86→      .then((response) => {
+    87→        if (!response.ok) throw new Error("Katalog tidak dapat dimuat.");
+    88→        return response.json();
+    89→      })
+    90→      .then((catalog: CatalogData) => {
+    91→        if (!active) return;
+    92→        setCampuses(flattenCatalog(catalog) as Campus[]);
+    93→        setDataState("ready");
+    94→      })
+    95→      .catch(() => {
+    96→        if (active) setDataState("error");
+    97→      });
+    98→
+    99→    readMessages()
+   100→      .then((saved) => {
+   101→        if (!active) return;
+   102→        setMessages(saved.length ? saved : [WELCOME_MESSAGE]);
+   103→        setStorageState("saved");
+   104→      })
+   105→      .catch(() => {
+   106→        if (!active) return;
+   107→        setMessages([WELCOME_MESSAGE]);
+   108→        setStorageState("memory");
+   109→      });
+   110→
+   111→    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+   112→    return () => { active = false; };
+   113→  }, []);
+   114→
+   115→  useEffect(() => {
+   116→    if (!chatOpen) return;
+   117→    const frame = window.requestAnimationFrame(() => {
+   118→      chatInput.current?.focus();
+   119→      chatInput.current?.scrollIntoView({ block: "nearest" });
+   120→      transcriptEnd.current?.scrollIntoView({ block: "end" });
+   121→    });
+   122→    const handleKeyDown = (event: KeyboardEvent) => {
+   123→      if (event.key !== "Escape") return;
+   124→      setChatOpen(false);
+   125→      window.requestAnimationFrame(() => chatLauncher.current?.focus());
+   126→    };
+   127→    window.addEventListener("keydown", handleKeyDown);
+   128→    return () => {
+   129→      window.cancelAnimationFrame(frame);
+   130→      window.removeEventListener("keydown", handleKeyDown);
+   131→    };
+   132→  }, [chatOpen]);
+   133→
+   134→  useEffect(() => {
+   135→    if (chatOpen) transcriptEnd.current?.scrollIntoView({ block: "end" });
+   136→  }, [messages, chatPending, chatOpen]);
+   137→
+   138→  const regions = useMemo(
+   139→    () => [...new Set(campuses.map((campus) => campus.region).filter(Boolean))].sort((a, b) => a.localeCompare(b, "id")),
+   140→    [campuses]
+   141→  );
+   142→  const levels = useMemo(
+   143→    () => [...new Set(campuses.flatMap((campus) => campus.programs.map((program) => program.level)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "id")),
+   144→    [campuses]
+   145→  );
+   146→  const filtered = useMemo(
+   147→    () => filterCampuses(campuses, search, region, level) as Campus[],
+   148→    [campuses, search, region, level]
+   149→  );
+   150→  const selected = useMemo(
+   151→    () => campuses.filter((campus) => selectedIds.includes(campus.id)),
+   152→    [campuses, selectedIds]
+   153→  );
+   154→  const programCount = useMemo(
+   155→    () => campuses.reduce((sum, campus) => sum + campus.programs.length, 0),
+   156→    [campuses]
+   157→  );
+   158→
+   159→  async function appendMessage(message: ChatMessage) {
+   160→    setMessages((current) => [...current, message]);
+   161→    try {
+   162→      await saveMessage(message);
+   163→      setStorageState("saved");
+   164→    } catch {
+   165→      setStorageState("memory");
+   166→    }
+   167→  }
+   168→
+   169→  function openChat(prefill = "") {
+   170→    if (prefill) setChatDraft(prefill);
+   171→    setChatOpen(true);
+   172→  }
+   173→
+   174→  function closeChat() {
+   175→    setChatOpen(false);
+   176→    window.requestAnimationFrame(() => chatLauncher.current?.focus());
+   177→  }
+   178→
+   179→  function toggleSelected(id: string) {
+   180→    setSelectedIds((current) => {
+   181→      if (current.includes(id)) return current.filter((item) => item !== id);
+   182→      if (current.length >= 4) return current;
+   183→      return [...current, id];
+   184→    });
+   185→  }
+   186→
+   187→  function resetFilters() {
+   188→    setSearch("");
+   189→    setRegion("");
+   190→    setLevel("");
+   191→  }
+   192→
+   193→  async function resolveClarification(messageId: string, option?: string) {
+   194→    const message = messages.find((item) => item.id === messageId);
+   195→    if (!message?.clarification) return;
+   196→    const updated = { ...message, clarification: undefined };
+   197→    setMessages((current) => current.map((item) => item.id === messageId ? updated : item));
+   198→    try {
+   199→      await saveMessage(updated);
+   200→    } catch {
+   201→      setStorageState("memory");
+   202→    }
+   203→    setChatDraft(option ? `${option}: ` : "");
+   204→    setChatStatus(option ? `Baik, cari berdasarkan ${option.toLowerCase()}. Tulis kata kunci yang Anda inginkan.` : "Silakan tulis pertanyaan Anda.");
+   205→    window.requestAnimationFrame(() => chatInput.current?.focus());
+   206→  }
+   207→
+   208→  async function sendQuestion(event: FormEvent<HTMLFormElement>) {
+   209→    event.preventDefault();
+   210→    const question = chatDraft.trim();
+   211→    if (!question || chatPending || dataState !== "ready") return;
+   212→
+   213→    const userMessage: ChatMessage = {
+   214→      id: createId(),
+   215→      role: "user",
+   216→      text: question,
+   217→      sourceIds: [],
+   218→      createdAt: Date.now()
+   219→    };
+   220→    setChatDraft("");
+   221→    await appendMessage(userMessage);
+   222→
+   223→    const envelope = deriveEnvelope(question, campuses, selectedIds, modelTurn);
+   224→    setModelTurn((value) => value + 1);
+   225→    setChatPending(true);
+   226→    setChatStatus("Sedang mencari pilihan untuk Anda.");
+   227→
+   228→    let reply: ChatReply;
+   229→    try {
+   230→      const response = await fetch("/api/chat", {
+   231→        method: "POST",
+   232→        headers: { "Content-Type": "application/json" },
+   233→        body: JSON.stringify(envelope),
+   234→        cache: "no-store"
+   235→      });
+   236→      if (!response.ok) throw new Error("Asisten tidak tersedia.");
+   237→      const result = await response.json() as {
+   238→        text?: string;
+   239→        sourceIds?: string[];
+   240→        mode?: "kilo" | "local";
+   241→        clarification?: ChatReply["clarification"];
+   242→      };
+   243→      if (typeof result.text !== "string") throw new Error("Jawaban tidak valid.");
+   244→      reply = {
+   245→        text: result.text,
+   246→        sourceIds: Array.isArray(result.sourceIds) ? result.sourceIds : [],
+   247→        mode: result.mode === "kilo" ? "kilo" : "local",
+   248→        clarification: result.clarification
+   249→      };
+   250→    } catch {
+   251→      reply = { ...buildReply(campuses, envelope), mode: "local" };
+   252→    }
+   253→
+   254→    const assistantMessage: ChatMessage = {
+   255→      id: createId(),
+   256→      role: "assistant",
+   257→      text: reply.text,
+   258→      sourceIds: reply.sourceIds,
+   259→      createdAt: Date.now(),
+   260→      clarification: reply.clarification
+   261→    };
+   262→    await appendMessage(assistantMessage);
+   263→    setChatStatus("");
+   264→    setChatPending(false);
+   265→  }
+   266→
+   267→  async function deleteConversation() {
+   268→    if (!window.confirm("Hapus percakapan yang tersimpan di browser ini?")) return;
+   269→    try {
+   270→      await clearMessages();
+   271→      setStorageState("saved");
+   272→    } catch {
+   273→      setStorageState("memory");
+   274→    }
+   275→    setMessages([WELCOME_MESSAGE]);
+   276→    setSummaryText("");
+   277→    setShareStep("idle");
+   278→    setChatStatus("Percakapan sudah dihapus.");
+   279→  }
+   280→
+   281→  function openShareFlow() {
+   282→    setConsentGiven(false);
+   283→    setConsentError("");
+   284→    setSummaryText("");
+   285→    setShareStep("consent");
+   286→    window.requestAnimationFrame(() => consentCheckbox.current?.focus());
+   287→  }
+   288→
+   289→  function prepareSummary(event: FormEvent<HTMLFormElement>) {
+   290→    event.preventDefault();
+   291→    if (!consentGiven) {
+   292→      setConsentError("Silakan setujui dulu sebelum membuat draf WhatsApp.");
+   293→      return;
+   294→    }
+   295→    setSummaryText(localSummary(messages, selected));
+   296→    setShareStep("preview");
+   297→    setConsentError("");
+   298→    window.requestAnimationFrame(() => summaryEditor.current?.focus());
+   299→  }
+   300→
+   301→  const waUrl = summaryText.trim()
+   302→    ? `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(summaryText)}`
+   303→    : "";
+   304→
+   305→  return (
+   306→    <>
+   307→      <a className="skip-link" href="#main">Langsung ke isi halaman</a>
+   308→      <header className="site-header">
+   309→        <div className="header-inner">
+   310→          <a className="wordmark" href="#top" aria-label="Katalog Kampus, ke bagian atas">Katalog Kampus</a>
+   311→          <nav className="main-nav" aria-label="Navigasi utama">
+   312→            <a href="#katalog">Cari kampus</a>
+   313→            <a href="#perbandingan">Bandingkan</a>
+   314→          </nav>
+   315→        </div>
+   316→      </header>
+   317→
+   318→      <main id="main" className="page-shell">
+   319→        <section className="intro" id="top" aria-labelledby="page-title">
+   320→          <div className="intro-copy">
+   321→            <p className="eyebrow">Katalog kampus</p>
+   322→            <h1 id="page-title">Cari kampus dan program studi.</h1>
+   323→            <p className="intro-lede">Cari berdasarkan nama, program, wilayah, atau jenjang. Buka detail kampus dan pilih beberapa opsi tanpa meninggalkan halaman ini.</p>
+   324→            <div className="intro-actions">
+   325→              <a className="button button-teal" href="#katalog">Mulai mencari</a>
+   326→              <a className="text-link" href="#konsultasi">Butuh bantuan memilih?</a>
+   327→            </div>
+   328→          </div>
+   329→          <div className="catalog-totals" aria-label="Jumlah pilihan dalam katalog">
+   330→            <div className="total-item">
+   331→              <strong>{dataState === "ready" ? campuses.length : "…"}</strong>
+   332→              <span>kampus</span>
+   333→            </div>
+   334→            <div className="total-item">
+   335→              <strong>{dataState === "ready" ? programCount : "…"}</strong>
+   336→              <span>program studi</span>
+   337→            </div>
+   338→            <p>Pilih kampus untuk membandingkan, atau tanyakan detailnya kepada Faisal lewat WhatsApp.</p>
+   339→          </div>
+   340→        </section>
+   341→
+   342→        <section className="catalog-section" id="katalog" aria-labelledby="catalog-title">
+   343→          <div className="section-heading">
+   344→            <div>
+   345→              <p className="eyebrow">Mulai dari yang Anda cari</p>
+   346→              <h2 id="catalog-title">Temukan kampus</h2>
+   347→            </div>
+   348→            <p className="section-side-note">{DISCLAIMER}</p>
+   349→          </div>
+   350→
+   351→          <div className="filter-panel">
+   352→            <div className="filter-field search-field">
+   353→              <label htmlFor="catalog-search">Nama kampus, program, atau lokasi</label>
+   354→              <input id="catalog-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Misalnya: Sistem Informasi" autoComplete="off" />
+   355→            </div>
+   356→            <div className="filter-field">
+   357→              <label htmlFor="region-filter">Wilayah</label>
+   358→              <select id="region-filter" value={region} onChange={(event) => setRegion(event.target.value)}>
+   359→                <option value="">Semua wilayah</option>
+   360→                {regions.map((item) => <option key={item} value={item}>{item}</option>)}
+   361→              </select>
+   362→            </div>
+   363→            <div className="filter-field">
+   364→              <label htmlFor="level-filter">Jenjang</label>
+   365→              <select id="level-filter" value={level} onChange={(event) => setLevel(event.target.value)}>
+   366→                <option value="">Semua jenjang</option>
+   367→                {levels.map((item) => <option key={item} value={item}>{item}</option>)}
+   368→              </select>
+   369→            </div>
+   370→            <button className="button button-plain reset-button" type="button" onClick={resetFilters}>Atur ulang</button>
+   371→          </div>
+   372→
+   373→          <details className="compare-panel" id="perbandingan" open={selected.length > 0}>
+   374→            <summary>
+   375→              <span className="compare-title">Bandingkan pilihan</span>
+   376→              <span className="compare-count">{selected.length} dari 4 kampus</span>
+   377→            </summary>
+   378→            <div className="compare-body">
+   379→              {selected.length === 0 ? (
+   380→                <p className="compare-empty">Pilih tombol “Bandingkan” pada kampus yang ingin Anda lihat berdampingan.</p>
+   381→              ) : (
+   382→                <ul className="compare-list">
+   383→                  {selected.map((campus) => (
+   384→                    <li key={campus.id}>
+   385→                      <div>
+   386→                        <strong>{campus.name}</strong>
+   387→                        <span>{campus.region || "Lokasi belum dicantumkan"}</span>
+   388→                        <span>{campus.programs.length} program studi dalam daftar</span>
+   389→                      </div>
+   390→                      <button className="remove-choice" type="button" aria-label={`Hapus ${campus.name} dari perbandingan`} onClick={() => toggleSelected(campus.id)}>Hapus</button>
+   391→                    </li>
+   392→                  ))}
+   393→                </ul>
+   394→              )}
+   395→              <div className="compare-actions">
+   396→                <p>{selected.length === 4 ? "Anda sudah memilih empat kampus." : "Anda dapat memilih hingga empat kampus."}</p>
+   397→                <button className="button button-plain" type="button" disabled={selected.length === 0} onClick={() => openChat("Bandingkan kampus yang saya pilih")}>Minta asisten membandingkan</button>
+   398→                {selected.length > 0 && <button className="text-button" type="button" onClick={() => setSelectedIds([])}>Kosongkan pilihan</button>}
+   399→              </div>
+   400→            </div>
+   401→          </details>
+   402→
+   403→          {dataState === "loading" && <div className="state-panel" role="status"><p>Daftar kampus sedang dimuat.</p></div>}
+   404→          {dataState === "error" && (
+   405→            <div className="state-panel state-error" role="alert">
+   406→              <h3>Daftar kampus belum dapat dibuka</h3>
+   407→              <p>Periksa koneksi internet, lalu muat ulang halaman.</p>
+   408→              <button className="button button-teal" type="button" onClick={() => window.location.reload()}>Muat ulang</button>
+   409→            </div>
+   410→          )}
+   411→
+   412→          {dataState === "ready" && (
+   413→            <div className="results-section">
+   414→              <div className="results-heading">
+   415→                <h3>Hasil pencarian</h3>
+   416→                <p aria-live="polite">{filtered.length} dari {campuses.length} kampus</p>
+   417→              </div>
+   418→              {filtered.length === 0 ? (
+   419→                <div className="state-panel empty-state">
+   420→                  <h3>Belum ada kampus yang cocok</h3>
+   421→                  <p>Coba kata kunci lain atau atur ulang filter untuk melihat pilihan lainnya.</p>
+   422→                  <button className="button button-plain" type="button" onClick={resetFilters}>Tampilkan semua kampus</button>
+   423→                </div>
+   424→              ) : (
+   425→                <ul className="campus-grid" aria-label="Hasil pencarian kampus">
+   426→                  {filtered.map((campus) => {
+   427→                    const isSelected = selectedIds.includes(campus.id);
+   428→                    return (
+   429→                      <li key={campus.id}>
+   430→                        <article className="campus-card">
+   431→                          <div className="campus-card-header">
+   432→                            <div>
+   433→                              <h3 className="campus-name">{campus.name}</h3>
+   434→                              {campus.shortName && <p className="campus-short-name">{campus.shortName}</p>}
+   435→                            </div>
+   436→                            <button
+   437→                              className={`compare-button${isSelected ? " is-selected" : ""}`}
+   438→                              type="button"
+   439→                              aria-pressed={isSelected}
+   440→                              disabled={!isSelected && selectedIds.length >= 4}
+   441→                              onClick={() => toggleSelected(campus.id)}
+   442→                            >
+   443→                              {isSelected ? "Dipilih" : "Bandingkan"}
+   444→                            </button>
+   445→                          </div>
+   446→                          <p className="campus-meta">{campus.region || "Lokasi belum dicantumkan"}</p>
+   447→                          <p className="program-count">{campus.programs.length} program studi dalam daftar</p>
+   448→                          <details className="program-details">
+   449→                            <summary>Lihat program studi</summary>
+   450→                            {campus.programs.length ? (
+   451→                              <ul className="program-list">
+   452→                                {campus.programs.map((program) => (
+   453→                                  <li className="program-item" key={program.id}>
+   454→                                    <span className="program-level">{program.level}</span>
+   455→                                    <span className="program-name">{program.name}</span>
+   456→                                    {program.programTypes.length > 0 && <span className="program-types">{program.programTypes.join(" / ")}</span>}
+   457→                                  </li>
+   458→                                ))}
+   459→                              </ul>
+   460→                            ) : <p className="program-empty">Informasi program belum tersedia untuk kampus ini.</p>}
+   461→                            <p className="detail-disclaimer">{DISCLAIMER}</p>
+   462→                          </details>
+   463→                        </article>
+   464→                      </li>
+   465→                    );
+   466→                  })}
+   467→                </ul>
+   468→              )}
+   469→            </div>
+   470→          )}
+   471→        </section>
+   472→
+   473→        <section className="consultation-section" id="konsultasi" aria-labelledby="consultation-title">
+   474→          <div className="consultation-copy">
+   475→            <p className="eyebrow">Konsultasi</p>
+   476→            <h2 id="consultation-title">Ingin bertanya langsung?</h2>
+   477→            <p>Untuk pertanyaan tentang pilihan kampus atau program studi, hubungi Faisal melalui WhatsApp.</p>
+   478→            <p className="consultation-contact"><strong>Faisal</strong><span>+62 811 9003 4131</span></p>
+   479→          </div>
+   480→          <a className="button button-teal consultation-button" href={CONSULTATION_URL} target="_blank" rel="noopener noreferrer">Konsultasi lewat WhatsApp</a>
+   481→        </section>
+   482→
+   483→        <section className="privacy-section" id="privasi" aria-labelledby="privacy-title">
+   484→          <div>
+   485→            <p className="eyebrow">Privasi percakapan</p>
+   486→            <h2 id="privacy-title">Percakapan tersimpan di browser Anda.</h2>
+   487→          </div>
+   488→          <div className="privacy-copy">
+   489→            <p>Teks pesan tidak dikirim ke server. Untuk membantu pencarian, sistem hanya mengirim kategori pertanyaan dan ID kampus yang cocok.</p>
+   490→            <p>Jika Anda meminta bantuan melalui WhatsApp dari chatbot, kami menyiapkan draf setelah Anda setuju. Anda dapat mengeditnya sebelum membuka WhatsApp.</p>
+   491→            <button className="button button-plain privacy-chat" type="button" onClick={() => openChat()}>Buka asisten kampus</button>
+   492→          </div>
+   493→        </section>
+   494→      </main>
+   495→
+   496→      <footer className="site-footer">
+   497→        <div className="footer-inner">
+   498→          <p className="footer-brand">Katalog Kampus</p>
+   499→          <p className="footer-note">{DISCLAIMER}</p>
+   500→          <a href="#top">Kembali ke atas</a>
+   501→        </div>
+   502→      </footer>
+   503→
+   504→      <button
+   505→        ref={chatLauncher}
+   506→        className="chat-launcher"
+   507→        type="button"
+   508→        aria-expanded={chatOpen}
+   509→        onClick={() => chatOpen ? closeChat() : openChat()}
+   510→      >
+   511→        {chatOpen ? "Tutup chat" : "Tanya asisten"}
+   512→      </button>
+   513→
+   514→      {chatOpen && (
+   515→        <section className="chat-panel" id="chat-widget" role="dialog" aria-modal="false" aria-labelledby="chat-title">
+   516→          <header className="chat-header">
+   517→            <div>
+   518→              <h2 id="chat-title">Asisten Katalog</h2>
+   519→              <p>Asisten AI untuk mencari dan membandingkan kampus.</p>
+   520→            </div>
+   521→            <button className="chat-close" type="button" onClick={closeChat} aria-label="Tutup percakapan">Tutup</button>
+   522→          </header>
+   523→
+   524→          <p className="chat-privacy-note">Percakapan tersimpan di browser ini. Hindari menulis nomor telepon, email, atau data pribadi.</p>
+   525→
+   526→          <ol className="chat-transcript" role="log" aria-label="Percakapan dengan asisten" aria-live="polite" aria-relevant="additions text">
+   527→            {messages.map((message) => (
+   528→              <li className={`chat-message ${message.role}`} key={message.id}>
+   529→                <span className="sr-only">{message.role === "user" ? "Anda: " : "Asisten: "}</span>
+   530→                <p className="message-text">{message.text}</p>
+   531→                {message.clarification && (
+   532→                  <div className="clarification-box">
+   533→                    <p>{message.clarification.question}</p>
+   534→                    <div className="clarification-options">
+   535→                      {message.clarification.options.map((option) => (
+   536→                        <button className="button button-plain" key={option} type="button" onClick={() => resolveClarification(message.id, option)}>{option}</button>
+   537→                      ))}
+   538→                      {message.clarification.allowSkip && <button className="text-button skip-clarification" type="button" onClick={() => resolveClarification(message.id)}>Lewati</button>}
+   539→                    </div>
+   540→                  </div>
+   541→                )}
+   542→              </li>
+   543→            ))}
+   544→            {chatPending && <li className="chat-message assistant" role="status"><p className="message-text">Sedang mencari pilihan untuk Anda.</p></li>}
+   545→            <li className="transcript-end" ref={transcriptEnd} aria-hidden="true" />
+   546→          </ol>
+   547→
+   548→          <p className="chat-status" role="status" aria-live="polite">{chatStatus || (dataState === "loading" ? "Daftar kampus sedang dimuat." : dataState === "error" ? "Asisten belum siap. Muat ulang halaman untuk mencoba lagi." : "")}</p>
+   549→          <label className="chat-input-label" htmlFor="chat-question">Pesan Anda</label>
+   550→          <form className="chat-form" onSubmit={sendQuestion}>
+   551→            <input
+   552→              id="chat-question"
+   553→              ref={chatInput}
+   554→              type="text"
+   555→              value={chatDraft}
+   556→              onChange={(event) => setChatDraft(event.target.value)}
+   557→              maxLength={1200}
+   558→              placeholder="Tulis pertanyaan Anda"
+   559→              autoComplete="off"
+   560→              disabled={dataState !== "ready" || chatPending}
+   561→            />
+   562→            <button className="button button-teal send-button" type="submit" disabled={chatPending || !chatDraft.trim() || dataState !== "ready"}>Kirim</button>
+   563→          </form>
+   564→          <div className="chat-tools">
+   565→            <p className="storage-note">{storageState === "saved" ? "Tersimpan di browser Anda." : storageState === "memory" ? "Riwayat hanya tersimpan selama halaman terbuka." : "Menyiapkan percakapan."}</p>
+   566→            <button className="text-button delete-chat" type="button" onClick={deleteConversation}>Hapus percakapan</button>
+   567→          </div>
+   568→
+   569→          {shareStep === "idle" && (
+   570→            <button className="chat-whatsapp-button" type="button" onClick={openShareFlow}>Tanya Faisal lewat WhatsApp</button>
+   571→          )}
+   572→
+   573→          {shareStep === "consent" && (
+   574→            <section className="share-panel" aria-labelledby="share-title">
+   575→              <h3 id="share-title">Siapkan pesan untuk WhatsApp</h3>
+   576→              <p>Draf akan memuat pertanyaan yang Anda tulis dan kampus yang dipilih. Anda dapat meninjau dan mengeditnya sebelum membuka WhatsApp. Situs tidak mengirim pesan untuk Anda.</p>
+   577→              <form onSubmit={prepareSummary}>
+   578→                <label className="consent-check">
+   579→                  <input ref={consentCheckbox} type="checkbox" checked={consentGiven} onChange={(event) => setConsentGiven(event.target.checked)} aria-describedby="consent-error" />
+   580→                  <span>Saya setuju menyiapkan draf percakapan ini di perangkat saya.</span>
+   581→                </label>
+   582→                <p className="consent-error" id="consent-error" role="alert">{consentError}</p>
+   583→                <div className="share-actions">
+   584→                  <button className="button button-plain" type="button" onClick={() => setShareStep("idle")}>Batal</button>
+   585→                  <button className="button button-teal" type="submit">Siapkan draf</button>
+   586→                </div>
+   587→              </form>
+   588→            </section>
+   589→          )}
+   590→
+   591→          {shareStep === "preview" && (
+   592→            <section className="share-panel summary-preview" aria-labelledby="summary-title">
+   593→              <h3 id="summary-title">Tinjau pesan Anda</h3>
+   594→              <label className="summary-label" htmlFor="summary-editor">Pesan untuk Faisal</label>
+   595→              <textarea ref={summaryEditor} id="summary-editor" rows={7} value={summaryText} onChange={(event) => setSummaryText(event.target.value)} />
+   596→              <p>Periksa kembali sebelum membagikan. WhatsApp hanya akan terbuka jika Anda memilih tombolnya.</p>
+   597→              <div className="share-actions summary-actions">
+   598→                <button className="button button-plain" type="button" disabled={!summaryText.trim()} onClick={() => downloadText(summaryText)}>Unduh TXT</button>
+   599→                {summaryText.trim() && <a className="button button-teal" href={waUrl} target="_blank" rel="noopener noreferrer">Buka WhatsApp</a>}
+   600→              </div>
+   601→              <button className="text-button" type="button" onClick={() => setShareStep("idle")}>Tutup pratinjau</button>
+   602→            </section>
+   603→          )}
+   604→        </section>
+   605→      )}
+   606→    </>
+   607→  );
+   608→}
+   609→

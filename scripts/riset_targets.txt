@@ -1,0 +1,39 @@
+logo|ima|Institut Miftahul Huda Al-Azhar Banjar logo
+logo|itbu|Institut Teknologi Budi Utomo ITBU logo
+logo|stai-al-hidayah-tasikmalaya|STAI Al-Hidayah Tasikmalaya logo
+logo|stba-lia-yogyakarta|STBA Lia Yogyakarta logo
+logo|stie-gici-depok|STIE GICI Business School Depok logo
+logo|stie-widya-darma|STIE Widya Darma Surabaya logo
+logo|stt-bt|STT Bina Tunggal Bekasi logo
+logo|unlip-sukabumi|Universitas Linggabuana PGRI Sukabumi logo
+logo|unas|Universitas Nasional Unas Jakarta logo
+logo|universitas-teknologi-bandung|Universitas Teknologi Bandung UTB logo
+logo|uui|Universitas Ubudiyah Indonesia logo
+logo|universitas-yuppentek-indonesia|Universitas Yuppentek Indonesia Tangerang logo
+photo|fkm-umj|FKM UMJ kampus Ciputat Tangerang Selatan gedung
+photo|itb-stikom-bali|Institut Teknologi dan Bisnis STIKOM Bali kampus Renon Denpasar
+photo|polnas|Politeknik Nasional Denpasar POLNAS kampus gedung
+photo|stie-abi|STIE Artha Bodhi Iswara Surabaya kampus
+photo|stie-hidayatullah|STIE Hidayatullah Depok kampus
+photo|stie-indocakti|STIE Indocakti Malang kampus gedung
+photo|stie-pasim-sukabumi|STIE PASIM Sukabumi kampus gedung
+photo|stie-widya-darma|STIE Widya Darma Surabaya gedung kampus
+photo|stih-gunung-jati-tangerang|STIH Gunung Jati Tangerang kampus gedung
+photo|stih-litigasi-jakarta|STIH Litigasi Jakarta kampus gedung
+photo|stih-prof-gayus-lumbuun|STIH Prof Gayus Lumbuun Jakarta kampus
+photo|stmik-im|STMIK IM Bandung kampus gedung
+photo|stt-bt|STT Bina Tunggal Bekasi kampus gedung
+photo|tau|Tanri Abeng University Jakarta kampus gedung
+photo|unaki|Universitas AKI Semarang kampus gedung
+photo|uhamzah|Universitas Amir Hamzah Medan kampus gedung
+photo|ubhinus|Universitas Bhinneka Nusantara Malang kampus gedung
+photo|uby|Universitas Boyolali kampus gedung
+photo|undaris|Universitas Darul Ulum UNDARIS Ungaran Semarang kampus
+photo|uicm|Universitas Insan Cendekia Mandiri Bandung kampus
+photo|unsub|Universitas Subang kampus gedung
+photo|uui|Universitas Ubudiyah Indonesia Banda Aceh kampus
+photo|ima|Institut Miftahul Huda Al-Azhar Banjar kampus
+photo|itbu|Institut Teknologi Budi Utomo Jakarta kampus gedung
+photo|stai-al-hidayah-tasikmalaya|STAI Al-Hidayah Tasikmalaya kampus
+photo|stba-lia-yogyakarta|STBA Lia Yogyakarta kampus gedung
+photo|stie-gici-depok|STIE GICI Depok Citayam kampus
