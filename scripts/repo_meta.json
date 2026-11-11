@@ -1,9 +1,10 @@
 {
   "name": "DhaherOS",
-  "description": "DhaherOS — AI control & operations plane. Coordinates tasks, runtimes, knowledge, and capabilities across personal/project/institution scale. (Formerly BlackHornet — pivoted per DL-37 2026-11-06: blackhornet becomes the runtime layer inside DhaherOS.)",
+  "description": "DhaherOS — AI control & operations plane. Continuation of BlackHornet v7.0.0 (rebrand 2026-11-11 per DL-37).",
   "homepage": "",
   "version": "0.33.0",
   "topics": [
+    "dhaheros",
     "ai-control-plane",
     "task-orchestration",
     "agent-runtime",
@@ -16,7 +17,7 @@
   ],
   "changelog_anchor": "CHANGELOG.md",
   "canonical_ref": "main",
-  "release_tag": null,
+  "release_tag": "v8.0.0",
   "pivot_record": "DL-37 2026-11-06: BlackHornet → DhaherOS runtime layer",
   "canonical_source": "/home/z/my-project/upload/V2DhaherOS_Plan.md v1.6",
   "control_plane_port": 3031,
@@ -25,5 +26,12 @@
     "codeberg.org/mulkymalikuldhr/blackhornet.git",
     "github.com/mulkymalikuldhaher/blackhornet.git"
   ],
-  "legacy_note": "Remote mirrors above are LEGACY (BlackHornet-era). Original source is lost (bh.git corrupt, /home/z/blackhornet absent); blackhornet now lives as a runtime layer inside dhaheros/. Retained for historical reference only — do not clone expecting current code."
+  "legacy_note": "Legacy blackhornet repos DELETED from remotes 2026-11-11 (Track 56-d); heritage preserved in DhaherOS repo history (v7.0.0 tag).",
+  "remotes": [
+    "https://github.com/mulkymalikuldhaher/DhaherOS.git",
+    "https://github.com/dhaher-labs/DhaherOS.git",
+    "https://codeberg.org/mulkymalikuldhr/dhaheros.git",
+    "https://codeberg.org/Dhaher-Labs/dhaheros.git",
+    "https://gitlab.com/mulkymalikuldhr/dhaheros.git"
+  ]
 }

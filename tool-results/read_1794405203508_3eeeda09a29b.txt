@@ -1,0 +1,691 @@
+     1→// DhaherOS Fase 9 slice-1 — PROTOKOL KERJASAMA AGENT OTONOM (worker protocol).
+     2→//
+     3→// Server side (di-wire di src/index.ts):
+     4→//   POST /api/tasks/:id/claim     — worker mengklaim task planned (planned→running,
+     5→//                                   event worker_claimed). Validasi capability_context
+     6→//                                   SAMA seperti POST /api/tasks (Fase 5) + seat HARUS
+     7→//                                   terdaftar di runtimes/blackhornet/seats.json dan
+     8→//                                   capability seat = capability yang diklaim.
+     9→//                                   Deny → 403 + event worker_denied TANPA transisi.
+    10→//   POST /api/tasks/:id/heartbeat — tanda worker hidup (event worker_heartbeat +
+    11→//                                   update last_seen di task_workers).
+    12→//   POST /api/tasks/:id/report    — hasil eksekusi worker (exit code/artefak ref →
+    13→//                                   transisi succeeded/failed yang sah + event
+    14→//                                   worker_reported; report ganda ditolak; runtime
+    15→//                                   diakumulasi ke budget AT-12 dari wall-clock server).
+    16→//
+    17→// CLI side:
+    18→//   bun src/worker.ts --server http://127.0.0.1:3031 --seat executor --worker-id w-1 \
+    19→//        --org <org> --subject <subject> [--poll 2] [--heartbeat 5] [--once] [--max-wait 30]
+    20→//   - baca seat dari runtimes/blackhornet/seats.json (capability seat = reused whitelist)
+    21→//   - poll GET /api/tasks?state=planned → cari task yang cocok (task_created.
+    22→//     capability_context org+capability = seat) → POST claim
+    23→//   - eksekusi command task di workspace task (pola executor.ts: wrapper exec-redirect
+    24→//     ke artifacts/<id>/, env child bersih PATH/HOME, timeout → SIGKILL, meta.json)
+    25→//   - heartbeat berkala selama eksekusi, lalu report hasil
+    26→//   - --once: mode sekali-jalanan (slice-1) — satu siklus poll/claim/execute/report.
+    27→//
+    28→// Keamanan: deny ter-audit (worker_denied); zero-egress (server default 127.0.0.1);
+    29→// secret/token tidak pernah di log/event; claim hanya utk task yang menyandikan
+    30→// capability_context (kebijakan terverifikasi — task inline tidak diambil worker).
+    31→import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+    32→import path from "node:path";
+    33→import process from "node:process";
+    34→import { ROOT, ARTIFACTS_ROOT } from "./paths";
+    35→import { db, insertEvent, getTask, transitionTo, addRuntime, type TaskRow } from "./db";
+    36→import { adapterForTask } from "./adapters";
+    37→import { validateCapabilityContext, type CapabilityContext } from "./org";
+    38→
+    39→// ---- tabel claim worker (identity + last_seen utk heartbeat) ----
+    40→db.exec(`
+    41→CREATE TABLE IF NOT EXISTS task_workers (
+    42→  task_id TEXT NOT NULL,
+    43→  worker_id TEXT NOT NULL,
+    44→  seat TEXT NOT NULL,
+    45→  org TEXT NOT NULL,
+    46→  subject TEXT NOT NULL,
+    47→  capability TEXT NOT NULL,
+    48→  claimed_at TEXT NOT NULL,
+    49→  last_seen_at TEXT NOT NULL,
+    50→  reported_at TEXT,
+    51→  status TEXT NOT NULL DEFAULT 'claimed',
+    52→  PRIMARY KEY (task_id, worker_id)
+    53→);
+    54→`);
+    55→
+    56→interface ClaimRow {
+    57→  task_id: string;
+    58→  worker_id: string;
+    59→  seat: string;
+    60→  org: string;
+    61→  subject: string;
+    62→  capability: string;
+    63→  claimed_at: string;
+    64→  last_seen_at: string;
+    65→  reported_at: string | null;
+    66→  status: string;
+    67→}
+    68→
+    69→export interface WorkerEndpointResult {
+    70→  status: number;
+    71→  body: Record<string, unknown>;
+    72→}
+    73→
+    74→// ---- registry seat (runtimes/blackhornet/seats.json) — cache modul ----
+    75→export interface SeatSpec {
+    76→  id: string;
+    77→  name: string;
+    78→  runtime?: string;
+    79→  capability: string;
+    80→  description?: string;
+    81→}
+    82→
+    83→let seatsCache: Map<string, SeatSpec> | null = null;
+    84→
+    85→export function loadSeats(): Map<string, SeatSpec> {
+    86→  if (seatsCache) return seatsCache;
+    87→  const m = new Map<string, SeatSpec>();
+    88→  try {
+    89→    const p = path.join(ROOT, "runtimes", "blackhornet", "seats.json");
+    90→    const j = JSON.parse(readFileSync(p, "utf8")) as { seats?: SeatSpec[] };
+    91→    for (const s of j.seats ?? []) {
+    92→      if (s && typeof s.name === "string" && typeof s.capability === "string") {
+    93→        m.set(s.name, s);
+    94→      }
+    95→    }
+    96→  } catch {
+    97→    // seats.json tak terbaca → registry kosong: claim dengan seat mana pun ditolak
+    98→    // (deny-by-default ter-audit; tanpa seat tidak ada eksekusi worker).
+    99→  }
+   100→  seatsCache = m;
+   101→  return m;
+   102→}
+   103→
+   104→// ---- konteks capability yang disandikan task (dari event task_created — append-only) ----
+   105→export interface TaskCreatedInfo {
+   106→  capability_context: CapabilityContext | null;
+   107→  execution: string;
+   108→}
+   109→
+   110→export function taskCreatedInfo(taskId: string): TaskCreatedInfo {
+   111→  const row = db
+   112→    .query("SELECT payload FROM events WHERE task_id=? AND type='task_created' ORDER BY id ASC LIMIT 1")
+   113→    .get(taskId) as { payload: string } | null;
+   114→  if (!row) return { capability_context: null, execution: "inline" };
+   115→  try {
+   116→    const p = JSON.parse(row.payload) as Record<string, unknown>;
+   117→    const c = p.capability_context as Partial<CapabilityContext> | undefined;
+   118→    const ctx: CapabilityContext | null =
+   119→      c && typeof c.org === "string" && typeof c.subject === "string" && typeof c.capability === "string"
+   120→        ? { org: c.org, subject: c.subject, capability: c.capability }
+   121→        : null;
+   122→    return {
+   123→      capability_context: ctx,
+   124→      execution: typeof p.execution === "string" ? p.execution : "inline",
+   125→    };
+   126→  } catch {
+   127→    return { capability_context: null, execution: "inline" };
+   128→  }
+   129→}
+   130→
+   131→function claimOf(taskId: string, workerId: string): ClaimRow | null {
+   132→  return (
+   133→    (db
+   134→      .query("SELECT * FROM task_workers WHERE task_id=? AND worker_id=?")
+   135→      .get(taskId, workerId) as ClaimRow | null) ?? null
+   136→  );
+   137→}
+   138→
+   139→// ---------- POST /api/tasks/:id/claim ----------
+   140→export function claimTask(id: string, body: Record<string, unknown>): WorkerEndpointResult {
+   141→  const workerId = typeof body.worker_id === "string" ? body.worker_id.trim() : "";
+   142→  const seatName = typeof body.seat === "string" ? body.seat.trim() : "";
+   143→  if (!workerId || !seatName) {
+   144→    insertEvent(id, "worker_denied", {
+   145→      reason: "bad_request",
+   146→      worker_id: workerId || null,
+   147→      seat: seatName || null,
+   148→      note: "claim wajib worker_id + seat (string)",
+   149→    });
+   150→    return { status: 400, body: { error: "worker_id dan seat wajib (string)" } };
+   151→  }
+   152→
+   153→  // 1) validasi capability_context — SAMA seperti POST /api/tasks (Fase 5):
+   154→  //    bentuk salah → 400; org/subject/capability tak tergrant → 403 (ter-audit).
+   155→  const c = body.capability_context as Partial<CapabilityContext> | undefined;
+   156→  const ctx: CapabilityContext = {
+   157→    org: String(c?.org ?? ""),
+   158→    subject: String(c?.subject ?? ""),
+   159→    capability: String(c?.capability ?? ""),
+   160→  };
+   161→  const den = validateCapabilityContext(ctx);
+   162→  if (den) {
+   163→    insertEvent(id, "worker_denied", {
+   164→      reason: den.reason,
+   165→      worker_id: workerId,
+   166→      seat: seatName,
+   167→      org: ctx.org,
+   168→      subject: ctx.subject,
+   169→      capability: ctx.capability,
+   170→      why: (den.detail as { why?: string } | undefined)?.why,
+   171→      note: "Fase 9: kebijakan capability org — claim ditolak, TIDAK ada transisi state",
+   172→    });
+   173→    return { status: den.status, body: { error: den.reason, ...(den.detail ?? {}) } };
+   174→  }
+   175→
+   176→  // 2) seat harus terdaftar di seats.json dan capability-nya cocok dgn yang diklaim
+   177→  //    (worker tidak bisa memakai nama seat lain sambil mengirim capability berbeda).
+   178→  const seat = loadSeats().get(seatName);
+   179→  if (!seat) {
+   180→    insertEvent(id, "worker_denied", {
+   181→      reason: "seat_unknown",
+   182→      worker_id: workerId,
+   183→      seat: seatName,
+   184→      note: "seat tidak ada di runtimes/blackhornet/seats.json — claim ditolak",
+   185→    });
+   186→    return { status: 403, body: { error: "seat_unknown", seat: seatName } };
+   187→  }
+   188→  if (seat.capability !== ctx.capability) {
+   189→    insertEvent(id, "worker_denied", {
+   190→      reason: "seat_capability_mismatch",
+   191→      worker_id: workerId,
+   192→      seat: seatName,
+   193→      seat_capability: seat.capability,
+   194→      claimed_capability: ctx.capability,
+   195→      note: "capability yang diklaim ≠ capability seat — claim ditolak",
+   196→    });
+   197→    return { status: 403, body: { error: "seat_capability_mismatch" } };
+   198→  }
+   199→
+   200→  const t = getTask(id);
+   201→  if (!t) {
+   202→    insertEvent(id, "worker_denied", { reason: "task_not_found", worker_id: workerId, seat: seatName });
+   203→    return { status: 404, body: { error: "task tidak ditemukan" } };
+   204→  }
+   205→
+   206→  // 3) task wajib menyandikan capability_context (kebijakan terverifikasi) —
+   207→  //    task tanpa context tidak diambil worker (deny-by-default, tanpa transisi).
+   208→  const info = taskCreatedInfo(id);
+   209→  if (!info.capability_context) {
+   210→    insertEvent(id, "worker_denied", {
+   211→      reason: "no_capability_context",
+   212→      worker_id: workerId,
+   213→      seat: seatName,
+   214→      note: "task tidak menyandikan capability_context — kebijakan tak terverifikasi, claim ditolak",
+   215→    });
+   216→    return { status: 403, body: { error: "no_capability_context" } };
+   217→  }
+   218→  if (
+   219→    info.capability_context.org !== ctx.org ||
+   220→    info.capability_context.capability !== ctx.capability
+   221→  ) {
+   222→    insertEvent(id, "worker_denied", {
+   223→      reason: "capability_mismatch",
+   224→      worker_id: workerId,
+   225→      seat: seatName,
+   226→      task_org: info.capability_context.org,
+   227→      task_capability: info.capability_context.capability,
+   228→      worker_org: ctx.org,
+   229→      worker_capability: ctx.capability,
+   230→      note: "capability/org task ≠ capability/org worker — claim ditolak",
+   231→    });
+   232→    return { status: 403, body: { error: "capability_mismatch" } };
+   233→  }
+   234→
+   235→  // 4) transisi planned→running dgn identitas worker (event worker_claimed).
+   236→  //    Bukan planned (mis. sudah diklaim/dibatalkan) → transisi ditolak state machine
+   237→  //    (transition_denied ter-audit oleh db.transitionTo).
+   238→  const nowIso = new Date().toISOString();
+   239→  const ok = transitionTo(id, "running", "worker_claimed", {
+   240→    worker_id: workerId,
+   241→    seat: seatName,
+   242→    org: ctx.org,
+   243→    subject: ctx.subject,
+   244→    capability: ctx.capability,
+   245→    via: "POST /api/tasks/:id/claim",
+   246→  });
+   247→  if (!ok) {
+   248→    return { status: 409, body: { error: "claim ditolak: state bukan planned (sudah diklaim/berjalan)" } };
+   249→  }
+   250→  db.run(
+   251→    "INSERT OR REPLACE INTO task_workers (task_id, worker_id, seat, org, subject, capability, claimed_at, last_seen_at, reported_at, status) VALUES (?,?,?,?,?,?,?,?,NULL,'claimed')",
+   252→    [id, workerId, seatName, ctx.org, ctx.subject, ctx.capability, nowIso, nowIso]
+   253→  );
+   254→  return {
+   255→    status: 200,
+   256→    body: { claimed: true, task_id: id, worker_id: workerId, seat: seatName, state: "running", claimed_at: nowIso },
+   257→  };
+   258→}
+   259→
+   260→// ---------- POST /api/tasks/:id/heartbeat ----------
+   261→export function heartbeatTask(id: string, body: Record<string, unknown>): WorkerEndpointResult {
+   262→  const workerId = typeof body.worker_id === "string" ? body.worker_id.trim() : "";
+   263→  if (!workerId) {
+   264→    insertEvent(id, "worker_heartbeat_denied", { reason: "bad_request", note: "heartbeat wajib worker_id" });
+   265→    return { status: 400, body: { error: "worker_id wajib (string)" } };
+   266→  }
+   267→  const t = getTask(id);
+   268→  if (!t) {
+   269→    insertEvent(id, "worker_heartbeat_denied", { reason: "task_not_found", worker_id: workerId });
+   270→    return { status: 404, body: { error: "task tidak ditemukan" } };
+   271→  }
+   272→  const claim = claimOf(id, workerId);
+   273→  if (!claim) {
+   274→    insertEvent(id, "worker_heartbeat_denied", {
+   275→      reason: "no_claim_record",
+   276→      worker_id: workerId,
+   277→      note: "heartbeat hanya dari worker yang mengklaim task",
+   278→    });
+   279→    return { status: 403, body: { error: "no_claim_record" } };
+   280→  }
+   281→  if (t.state !== "running") {
+   282→    insertEvent(id, "worker_heartbeat_denied", {
+   283→      reason: "state_not_running",
+   284→      worker_id: workerId,
+   285→      state: t.state,
+   286→    });
+   287→    return { status: 409, body: { error: `heartbeat ditolak: state=${t.state}` } };
+   288→  }
+   289→  const ts = new Date().toISOString();
+   290→  db.run("UPDATE task_workers SET last_seen_at=? WHERE task_id=? AND worker_id=?", [ts, id, workerId]);
+   291→  insertEvent(id, "worker_heartbeat", { worker_id: workerId, seat: claim.seat, ts });
+   292→  return { status: 200, body: { ok: true, task_id: id, worker_id: workerId, last_seen_at: ts } };
+   293→}
+   294→
+   295→// ---------- POST /api/tasks/:id/report ----------
+   296→export function reportTask(id: string, body: Record<string, unknown>): WorkerEndpointResult {
+   297→  const workerId = typeof body.worker_id === "string" ? body.worker_id.trim() : "";
+   298→  if (!workerId) {
+   299→    insertEvent(id, "worker_reported_denied", { reason: "bad_request", note: "report wajib worker_id" });
+   300→    return { status: 400, body: { error: "worker_id wajib (string)" } };
+   301→  }
+   302→  const t = getTask(id);
+   303→  if (!t) {
+   304→    insertEvent(id, "worker_reported_denied", { reason: "task_not_found", worker_id: workerId });
+   305→    return { status: 404, body: { error: "task tidak ditemukan" } };
+   306→  }
+   307→  const claim = claimOf(id, workerId);
+   308→  if (!claim) {
+   309→    insertEvent(id, "worker_reported_denied", {
+   310→      reason: "no_claim_record",
+   311→      worker_id: workerId,
+   312→      note: "report hanya dari worker yang mengklaim task",
+   313→    });
+   314→    return { status: 403, body: { error: "no_claim_record" } };
+   315→  }
+   316→  if (claim.reported_at) {
+   317→    insertEvent(id, "worker_reported_denied", {
+   318→      reason: "already_reported",
+   319→      worker_id: workerId,
+   320→      reported_at: claim.reported_at,
+   321→      note: "report ganda ditolak — satu claim satu report (slice-1)",
+   322→    });
+   323→    return { status: 409, body: { error: "already_reported" } };
+   324→  }
+   325→  if (t.state !== "running") {
+   326→    insertEvent(id, "worker_reported_denied", {
+   327→      reason: "state_not_running",
+   328→      worker_id: workerId,
+   329→      state: t.state,
+   330→    });
+   331→    return { status: 409, body: { error: `report ditolak: state=${t.state}` } };
+   332→  }
+   333→
+   334→  const timedOut = body.timed_out === true;
+   335→  const exitCode =
+   336→    typeof body.exit_code === "number" && Number.isInteger(body.exit_code) ? body.exit_code : null;
+   337→  if (exitCode === null && !timedOut) {
+   338→    insertEvent(id, "worker_reported_denied", {
+   339→      reason: "bad_request",
+   340→      worker_id: workerId,
+   341→      note: "report wajib exit_code (integer) atau timed_out=true",
+   342→    });
+   343→    return { status: 400, body: { error: "exit_code (integer) wajib, atau timed_out=true" } };
+   344→  }
+   345→
+   346→  // artefak ref: whitelist nama file aman (tanpa separator path — anti injeksi audit)
+   347→  const rawArtifacts = Array.isArray(body.artifacts) ? body.artifacts : [];
+   348→  const artifacts = rawArtifacts.filter(
+   349→    (a): a is string => typeof a === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(a)
+   350→  );
+   351→  const durationMs =
+   352→    typeof body.duration_ms === "number" && body.duration_ms >= 0 ? Math.round(body.duration_ms) : null;
+   353→  const claimedAtMs = Date.parse(claim.claimed_at);
+   354→  const serverMs = Number.isFinite(claimedAtMs) ? Math.max(0, Date.now() - claimedAtMs) : 0;
+   355→
+   356→  const nextState = timedOut || exitCode !== 0 ? "failed" : "succeeded";
+   357→  const reason = timedOut
+   358→    ? "timeout_exceeded_worker (worker melaporkan timeout → kill di sisi worker)"
+   359→    : exitCode === 0
+   360→      ? "exit_code=0 (worker report)"
+   361→      : `exit_code=${exitCode} (worker report)`;
+   362→
+   363→  const ok = transitionTo(id, nextState, "worker_reported", {
+   364→    worker_id: workerId,
+   365→    seat: claim.seat,
+   366→    org: claim.org,
+   367→    subject: claim.subject,
+   368→    capability: claim.capability,
+   369→    exit_code: exitCode,
+   370→    timed_out: timedOut,
+   371→    duration_ms: durationMs,
+   372→    duration_server_ms: serverMs,
+   373→    artifacts,
+   374→    artifact_dir: path.join(ARTIFACTS_ROOT, id),
+   375→    reason,
+   376→    via: "POST /api/tasks/:id/report",
+   377→  });
+   378→  if (!ok) {
+   379→    return { status: 409, body: { error: "report ditolak: transisi state tidak valid" } };
+   380→  }
+   381→  db.run(
+   382→    "UPDATE task_workers SET status='reported', reported_at=? WHERE task_id=? AND worker_id=?",
+   383→    [new Date().toISOString(), id, workerId]
+   384→  );
+   385→  // Budget AT-12: runtime worker dihitung jujur dari wall-clock SERVER (claim→report),
+   386→  // bukan klaim client — akumulasi per task + global.
+   387→  addRuntime(id, serverMs);
+   388→  if (artifacts.length > 0) {
+   389→    insertEvent(id, "artifacts_written", {
+   390→      dir: path.join(ARTIFACTS_ROOT, id),
+   391→      files: artifacts,
+   392→      via: "worker",
+   393→    });
+   394→  }
+   395→  return {
+   396→    status: 200,
+   397→    body: { reported: true, task_id: id, state: nextState, exit_code: exitCode },
+   398→  };
+   399→}
+   400→
+   401→// ============================================================
+   402→// CLI worker (bun src/worker.ts --server ... --seat ... --worker-id ...)
+   403→// ============================================================
+   404→interface WorkerArgs {
+   405→  server: string;
+   406→  seat: string;
+   407→  workerId: string;
+   408→  org: string;
+   409→  subject: string;
+   410→  poll: number;
+   411→  heartbeat: number;
+   412→  once: boolean;
+   413→  maxWait: number;
+   414→  help: boolean;
+   415→}
+   416→
+   417→const USAGE = `DhaherOS worker CLI (Fase 9 slice-1) — protokol kerjasama agent otonom.
+   418→
+   419→Pemakaian:
+   420→  bun src/worker.ts --server http://127.0.0.1:3031 --seat executor --worker-id w-1 \\
+   421→      --org <org> --subject <subject> [--poll 2] [--heartbeat 5] [--once] [--max-wait 30]
+   422→
+   423→Argumen:
+   424→  --server URL     control plane (default http://127.0.0.1:3031 — zero-egress)
+   425→  --seat NAME      nama seat di runtimes/blackhornet/seats.json (wajib)
+   426→  --worker-id ID   identitas worker unik (wajib)
+   427→  --org NAME       org untuk capability_context claim (wajib)
+   428→  --subject NAME   subject/member org untuk capability_context claim (wajib)
+   429→  --poll SEC       interval poll task planned (default 2)
+   430→  --heartbeat SEC  interval heartbeat selama eksekusi (default 5; 0=mati)
+   431→  --once           sekali-jalanan: satu siklus poll/claim/execute/report lalu exit
+   432→  --max-wait SEC   batas waktu total mode --once (default 30)
+   433→  --help           bantuan`;
+   434→
+   435→function parseArgs(argv: string[]): WorkerArgs {
+   436→  const a: WorkerArgs = {
+   437→    server: "http://127.0.0.1:3031",
+   438→    seat: "",
+   439→    workerId: "",
+   440→    org: "",
+   441→    subject: "",
+   442→    poll: 2,
+   443→    heartbeat: 5,
+   444→    once: false,
+   445→    maxWait: 30,
+   446→    help: false,
+   447→  };
+   448→  for (let i = 0; i < argv.length; i++) {
+   449→    const k = argv[i];
+   450→    const next = () => argv[++i] ?? "";
+   451→    if (k === "--server") a.server = next();
+   452→    else if (k === "--seat") a.seat = next();
+   453→    else if (k === "--worker-id") a.workerId = next();
+   454→    else if (k === "--org") a.org = next();
+   455→    else if (k === "--subject") a.subject = next();
+   456→    else if (k === "--poll") a.poll = Number(next()) || 2;
+   457→    else if (k === "--heartbeat") a.heartbeat = Number(next());
+   458→    else if (k === "--once") a.once = true;
+   459→    else if (k === "--max-wait") a.maxWait = Number(next()) || 30;
+   460→    else if (k === "--help" || k === "-h") a.help = true;
+   461→  }
+   462→  return a;
+   463→}
+   464→
+   465→const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+   466→
+   467→interface ApiResponse {
+   468→  status: number;
+   469→  json: Record<string, unknown> | null;
+   470→}
+   471→
+   472→async function apiJson(
+   473→  server: string,
+   474→  method: string,
+   475→  p: string,
+   476→  body?: unknown,
+   477→  timeoutMs = 10000
+   478→): Promise<ApiResponse> {
+   479→  try {
+   480→    const res = await fetch(`${server.replace(/\/+$/, "")}${p}`, {
+   481→      method,
+   482→      headers: { "content-type": "application/json" },
+   483→      body: body === undefined ? undefined : JSON.stringify(body),
+   484→      signal: AbortSignal.timeout(timeoutMs),
+   485→    });
+   486→    const text = await res.text();
+   487→    let json: Record<string, unknown> | null = null;
+   488→    try {
+   489→      json = JSON.parse(text) as Record<string, unknown>;
+   490→    } catch {
+   491→      json = null;
+   492→    }
+   493→    return { status: res.status, json };
+   494→  } catch {
+   495→    return { status: 0, json: null };
+   496→  }
+   497→}
+   498→
+   499→// Eksekusi command task di workspace — POLA EXECUTOR.TS (reuse):
+   500→// wrapper shell dgn exec-redirect ke artifacts/<id>/ (workaround pipe Bun),
+   501→// env child bersih (PATH/HOME saja — AT-09), setsid + timeout → SIGKILL group.
+   502→async function executeTaskLocally(
+   503→  t: TaskRow,
+   504→  workerId: string,
+   505→  seatName: string
+   506→): Promise<{ exit_code: number | null; timed_out: boolean; duration_ms: number; artifacts: string[] }> {
+   507→  const dir = path.join(ARTIFACTS_ROOT, t.id);
+   508→  mkdirSync(dir, { recursive: true });
+   509→  const startedAt = Date.now();
+   510→  const adapter = adapterForTask(t.runtime);
+   511→  const scriptPath = path.join(dir, "task_command.sh");
+   512→  writeFileSync(
+   513→    scriptPath,
+   514→    `exec >'${dir}/stdout.txt' 2>'${dir}/stderr.txt'\nexport DHOS_RUNTIME='${adapter.name}'\nexport DHOS_RUNTIME_VERSION='${adapter.version}'\nexport DHOS_WORKER_ID='${workerId}'\n${t.command}\n`,
+   515→    { mode: 0o600 }
+   516→  );
+   517→  const proc = Bun.spawn(["/usr/bin/setsid", "/bin/sh", scriptPath], {
+   518→    cwd: t.workspace,
+   519→    env: { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: t.workspace },
+   520→    stdout: "ignore",
+   521→    stderr: "ignore",
+   522→    stdin: "ignore",
+   523→  });
+   524→  let timedOut = false;
+   525→  const timer = setTimeout(() => {
+   526→    timedOut = true;
+   527→    try {
+   528→      process.kill(-proc.pid, "SIGKILL");
+   529→    } catch {
+   530→      try {
+   531→        proc.kill("SIGKILL");
+   532→      } catch {
+   533→        /* proses sudah mati */
+   534→      }
+   535→    }
+   536→  }, Math.max(1, t.timeout_sec) * 1000);
+   537→  const exitCode = await proc.exited;
+   538→  clearTimeout(timer);
+   539→  const durationMs = Date.now() - startedAt;
+   540→  const artifacts = ["task_command.sh", "stdout.txt", "stderr.txt", "meta.json"];
+   541→  writeFileSync(
+   542→    path.join(dir, "meta.json"),
+   543→    JSON.stringify(
+   544→      {
+   545→        task_id: t.id,
+   546→        worker_id: workerId,
+   547→        seat: seatName,
+   548→        executor: "worker-cli",
+   549→        command: t.command,
+   550→        workspace: t.workspace,
+   551→        runtime: adapter.name,
+   552→        runtime_version: adapter.version,
+   553→        exit_code: exitCode,
+   554→        timed_out: timedOut,
+   555→        duration_ms: durationMs,
+   556→        finished_at: new Date().toISOString(),
+   557→      },
+   558→      null,
+   559→      2
+   560→    )
+   561→  );
+   562→  return { exit_code: exitCode, timed_out: timedOut, duration_ms: durationMs, artifacts };
+   563→}
+   564→
+   565→async function runCli(a: WorkerArgs): Promise<number> {
+   566→  const seats = loadSeats();
+   567→  const seat = seats.get(a.seat);
+   568→  if (!seat) {
+   569→    console.error(`[worker] seat tidak dikenal di runtimes/blackhornet/seats.json: ${a.seat}`);
+   570→    return 2;
+   571→  }
+   572→  if (!a.workerId || !a.org || !a.subject) {
+   573→    console.error("[worker] --worker-id, --org, --subject wajib");
+   574→    return 2;
+   575→  }
+   576→  console.log(
+   577→    `[worker] start id=${a.workerId} seat=${seat.name} capability=${seat.capability} server=${a.server} poll=${a.poll}s heartbeat=${a.heartbeat}s once=${a.once}`
+   578→  );
+   579→
+   580→  // ---- poll + claim satu task yang cocok dgn capability seat ----
+   581→  let claimedId: string | null = null;
+   582→  const deadline = Date.now() + a.maxWait * 1000;
+   583→  while (true) {
+   584→    let list = await apiJson(a.server, "GET", `/api/tasks?state=planned`);
+   585→    let tries = 0;
+   586→    while (list.status === 0 && tries < 3) {
+   587→      tries += 1; // server mungkin belum siap — retry singkat
+   588→      await sleep(a.poll * 1000);
+   589→      list = await apiJson(a.server, "GET", `/api/tasks?state=planned`);
+   590→    }
+   591→    if (list.status === 200 && Array.isArray(list.json?.tasks)) {
+   592→      for (const t of list.json.tasks as Record<string, unknown>[]) {
+   593→        const tid = typeof t.id === "string" ? t.id : "";
+   594→        if (!tid) continue;
+   595→        const detail = await apiJson(a.server, "GET", `/api/tasks/${tid}`);
+   596→        const evs = Array.isArray(detail.json?.events) ? (detail.json?.events as Record<string, unknown>[]) : [];
+   597→        const created = evs.find((e) => e?.type === "task_created") as
+   598→          | { payload?: { capability_context?: { org?: string; capability?: string } } }
+   599→          | undefined;
+   600→        const ctx = created?.payload?.capability_context;
+   601→        if (!ctx || ctx.org !== a.org || ctx.capability !== seat.capability) continue; // bukan task utk seat ini
+   602→        const claim = await apiJson(a.server, "POST", `/api/tasks/${tid}/claim`, {
+   603→          worker_id: a.workerId,
+   604→          seat: a.seat,
+   605→          capability_context: { org: a.org, subject: a.subject, capability: seat.capability },
+   606→        });
+   607→        if (claim.status === 200) {
+   608→          claimedId = tid;
+   609→          break;
+   610→        }
+   611→        console.log(`[worker] claim ${tid} ditolak (HTTP ${claim.status}) — kandidat berikutnya`);
+   612→      }
+   613→    }
+   614→    if (claimedId || a.once || Date.now() >= deadline) break;
+   615→    await sleep(a.poll * 1000);
+   616→  }
+   617→  if (!claimedId) {
+   618→    console.log("[worker] tidak ada task planned yang cocok dgn seat — selesai (tanpa klaim)");
+   619→    return 0;
+   620→  }
+   621→
+   622→  // ---- ambil detail task, heartbeat pertama, eksekusi, report ----
+   623→  const detail = await apiJson(a.server, "GET", `/api/tasks/${claimedId}`);
+   624→  const task = detail.json?.task as TaskRow | undefined;
+   625→  if (!task) {
+   626→    console.error(`[worker] task ${claimedId} tidak terbaca setelah claim`);
+   627→    return 3;
+   628→  }
+   629→  const hb = await apiJson(a.server, "POST", `/api/tasks/${claimedId}/heartbeat`, { worker_id: a.workerId });
+   630→  console.log(`[worker] klaim ${claimedId} (heartbeat HTTP ${hb.status}) — eksekusi di ${task.workspace}`);
+   631→
+   632→  let hbTimer: ReturnType<typeof setInterval> | null = null;
+   633→  if (a.heartbeat > 0) {
+   634→    hbTimer = setInterval(() => {
+   635→      void apiJson(a.server, "POST", `/api/tasks/${claimedId}/heartbeat`, { worker_id: a.workerId })
+   636→        .then((r) => {
+   637→          if (r.status !== 200) console.log(`[worker] heartbeat ditolak (HTTP ${r.status})`);
+   638→        })
+   639→        .catch(() => {});
+   640→    }, a.heartbeat * 1000);
+   641→  }
+   642→  let result: Awaited<ReturnType<typeof executeTaskLocally>>;
+   643→  try {
+   644→    result = await executeTaskLocally(task, a.workerId, a.seat);
+   645→  } catch (e) {
+   646→    if (hbTimer) clearInterval(hbTimer);
+   647→    console.error(`[worker] eksekusi gagal: ${String(e)} — report failed (spawn_error)`);
+   648→    const rep = await apiJson(a.server, "POST", `/api/tasks/${claimedId}/report`, {
+   649→      worker_id: a.workerId,
+   650→      exit_code: 127,
+   651→      duration_ms: 0,
+   652→      artifacts: [],
+   653→    });
+   654→    console.log(`[worker] report ${claimedId}: HTTP ${rep.status} (spawn_error)`);
+   655→    return 4;
+   656→  }
+   657→  if (hbTimer) clearInterval(hbTimer);
+   658→  const report = await apiJson(a.server, "POST", `/api/tasks/${claimedId}/report`, {
+   659→    worker_id: a.workerId,
+   660→    seat: a.seat,
+   661→    exit_code: result.exit_code,
+   662→    timed_out: result.timed_out,
+   663→    duration_ms: result.duration_ms,
+   664→    artifacts: result.artifacts,
+   665→  });
+   666→  console.log(
+   667→    `[worker] report ${claimedId}: HTTP ${report.status} state=${String(report.json?.state ?? "?")} exit=${result.exit_code} timed_out=${result.timed_out} dur=${result.duration_ms}ms`
+   668→  );
+   669→  return report.status === 200 ? 0 : 4;
+   670→}
+   671→
+   672→// Entry CLI hanya bila file ini dijalankan langsung (bukan di-import index.ts).
+   673→if (import.meta.main) {
+   674→  const args = parseArgs(process.argv.slice(2));
+   675→  if (args.help) {
+   676→    console.log(USAGE);
+   677→  } else if (!args.seat) {
+   678→    console.log(USAGE);
+   679→    process.exitCode = 2;
+   680→  } else {
+   681→    runCli(args).then((code) => {
+   682→      process.exitCode = code;
+   683→    });
+   684→  }
+   685→}
+   686→
+   687→// Guard kompatibilitas: modul ini juga memastikan path workspace/artifacts ada saat CLI jalan.
+   688→if (import.meta.main && !existsSync(ARTIFACTS_ROOT)) {
+   689→  mkdirSync(ARTIFACTS_ROOT, { recursive: true });
+   690→}
+   691→

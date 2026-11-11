@@ -1,0 +1,202 @@
+  1896→  ok=m.get("label")=="agent-derived" and m.get("source_ref")=="ks-mem-06-ref" and m.get("subject")=="agent-3"
+  1897→  ok=ok and m.get("status")=="active" and m.get("created_at") and m.get("updated_at") and m.get("revoked_at") is None
+  1898→  print("OK" if ok else "BAD " + json.dumps(m)[:240])
+  1899→except Exception as e: print("ERR", e)')
+  1900→if [ "$RESP_CODE" = "201" ] && [ -n "$MEM06_ID" ] && [ "$OK06" = "OK" ]; then
+  1901→  record "AT-MEM-06" "PASS" "provenance visible: GET /api/memory/:id agent-derived menampilkan source_ref (ks-mem-06-ref), label, subject, created_at, updated_at, status=active, revoked_at=null — sumber/waktu/versi/lifecycle dapat dilihat (AT-38)"
+  1902→else
+  1903→  record "AT-MEM-06" "FAIL" "code=$RESP_CODE id=$MEM06_ID detail=$OK06"
+  1904→fi
+  1905→
+  1906→# ============================================================
+  1907→# Fase 9 slice-1 (run-36) — worker protocol (AT-WK) + gateway (AT-GW)
+  1908→# Protokol kerjasama agent otonom: claim/heartbeat/report + gateway zero-egress.
+  1909→# ============================================================
+  1910→mkdir -p "$ROOT/workspaces/ws-wk1" "$ROOT/workspaces/ws-wk2" "$ROOT/workspaces/ws-wk3" "$ROOT/logs"
+  1911→
+  1912→# setup org worker: seat-exec(flow.run) utk seat executor, seat-read(task.read) utk deny
+  1913→curl -s -m 10 -X POST "$BASE/api/orgs" -H 'content-type: application/json' \
+  1914→  -d '{"name":"fase9-workers","roles":[{"name":"seat-exec","capabilities":["flow.run"]},{"name":"seat-read","capabilities":["task.read"]}],"members":[{"subject":"w-exec","role":"seat-exec"},{"subject":"w-read","role":"seat-read"}]}' >/dev/null
+  1915→
+  1916→# AT-WK-01: claim valid — planned→running + worker_claimed ter-audit; lalu report penutup → succeeded
+  1917→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+  1918→  -d '{"goal":"AT-WK-01 claim task worker","workspace":"'"$ROOT"'/workspaces/ws-wk1","command":"echo wk-claim > out.txt","timeout_sec":30,"execution":"worker","capability_context":{"org":"fase9-workers","subject":"w-exec","capability":"flow.run"}}')
+  1919→split_resp
+  1920→WK1_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+  1921→try: print(json.load(sys.stdin)["task"]["id"])
+  1922→except Exception: print("")' 2>/dev/null)
+  1923→ST_PLANNED=$(state_of "$WK1_ID")
+  1924→CLAIM_CODE=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST "$BASE/api/tasks/$WK1_ID/claim" -H 'content-type: application/json' \
+  1925→  -d '{"worker_id":"w-at1","seat":"executor","capability_context":{"org":"fase9-workers","subject":"w-exec","capability":"flow.run"}}')
+  1926→ST_RUNNING=$(state_of "$WK1_ID")
+  1927→WC1=$(ev_count "task_id=? AND type='worker_claimed'" "$WK1_ID")
+  1928→WID1=$(get_field "$WK1_ID" "worker_claimed" "worker_id")
+  1929→WSEAT1=$(get_field "$WK1_ID" "worker_claimed" "seat")
+  1930→REP_CODE=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST "$BASE/api/tasks/$WK1_ID/report" -H 'content-type: application/json' \
+  1931→  -d '{"worker_id":"w-at1","exit_code":0,"artifacts":["stdout.txt"]}')
+  1932→ST_REP=$(state_of "$WK1_ID")
+  1933→if [ -n "$WK1_ID" ] && [ "$ST_PLANNED" = "planned" ] && [ "$CLAIM_CODE" = "200" ] && [ "$ST_RUNNING" = "running" ] \
+  1934→   && [ "$WC1" -ge 1 ] && [ "$WID1" = "w-at1" ] && [ "$WSEAT1" = "executor" ] \
+  1935→   && [ "$REP_CODE" = "200" ] && [ "$ST_REP" = "succeeded" ]; then
+  1936→  record "AT-WK-01" "PASS" "claim valid: task execution=worker tetap planned (tanpa auto-run); POST claim (worker_id=w-at1, seat=executor, capability flow.run divalidasi org fase9-workers — sama seperti POST /api/tasks) → 200; planned→running + event worker_claimed ter-audit; report exit_code=0 → succeeded"
+  1937→else
+  1938→  record "AT-WK-01" "FAIL" "id=$WK1_ID planned=$ST_PLANNED claim=$CLAIM_CODE running=$ST_RUNNING wc=$WC1 wid=$WID1 seat=$WSEAT1 rep=$REP_CODE st=$ST_REP"
+  1939→fi
+  1940→
+  1941→# AT-WK-02: worker CLI (seat executor) eksekusi task end-to-end → succeeded + artefak + worker_reported
+  1942→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+  1943→  -d '{"goal":"AT-WK-02 worker e2e","workspace":"'"$ROOT"'/workspaces/ws-wk2","command":"echo wk-e2e-ok > out.txt; sleep 1","timeout_sec":30,"execution":"worker","capability_context":{"org":"fase9-workers","subject":"w-exec","capability":"flow.run"}}')
+  1944→split_resp
+  1945→WK2_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+  1946→try: print(json.load(sys.stdin)["task"]["id"])
+  1947→except Exception: print("")' 2>/dev/null)
+  1948→( cd "$ROOT" && timeout 90 bun src/worker.ts --server "$BASE" --seat executor --worker-id w-at2 --org fase9-workers --subject w-exec --once --poll 1 --heartbeat 1 >> "$ROOT/logs/worker-at2.log" 2>&1 )
+  1949→WK2_EXIT=$?
+  1950→wait_state "$WK2_ID" "succeeded|failed|uncertain|planned" 30
+  1951→ST2=$(state_of "$WK2_ID")
+  1952→OUT2=$(tr -d '[:space:]' < "$ROOT/workspaces/ws-wk2/out.txt" 2>/dev/null)
+  1953→HB2=$(ev_count "task_id=? AND type='worker_heartbeat'" "$WK2_ID")
+  1954→WR2=$(ev_count "task_id=? AND type='worker_reported'" "$WK2_ID")
+  1955→WEX2=$(get_field "$WK2_ID" "worker_reported" "exit_code")
+  1956→ART_OK=$([ -f "$ROOT/artifacts/$WK2_ID/meta.json" ] && [ -f "$ROOT/artifacts/$WK2_ID/stdout.txt" ] && echo yes || echo no)
+  1957→if [ "$WK2_EXIT" = "0" ] && [ "$ST2" = "succeeded" ] && [ "$OUT2" = "wk-e2e-ok" ] && [ "$HB2" -ge 1 ] \
+  1958→   && [ "$WR2" -ge 1 ] && [ "$WEX2" = "0" ] && [ "$ART_OK" = "yes" ]; then
+  1959→  record "AT-WK-02" "PASS" "worker CLI seat executor end-to-end (--once): poll GET /api/tasks?state=planned → claim → heartbeat($HB2) → eksekusi command di workspace task (pola executor.ts, env child bersih) → report → succeeded; side-effect out.txt=wk-e2e-ok; artefak artifacts/$WK2_ID/{task_command.sh,stdout.txt,stderr.txt,meta.json} ada; worker_reported exit_code=0 (worker exit=$WK2_EXIT)"
+  1960→else
+  1961→  record "AT-WK-02" "FAIL" "worker_exit=$WK2_EXIT id=$WK2_ID state=$ST2 out='$OUT2' hb=$HB2 wr=$WR2 ex=$WEX2 art=$ART_OK"
+  1962→fi
+  1963→
+  1964→# AT-WK-03: seat tanpa capability → 403 worker_denied + 0 transisi (task tetap planned)
+  1965→RESP=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+  1966→  -d '{"goal":"AT-WK-03 claim ditolak","workspace":"'"$ROOT"'/workspaces/ws-wk3","command":"echo x","timeout_sec":30,"execution":"worker","capability_context":{"org":"fase9-workers","subject":"w-exec","capability":"flow.run"}}')
+  1967→split_resp
+  1968→WK3_ID=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+  1969→try: print(json.load(sys.stdin)["task"]["id"])
+  1970→except Exception: print("")' 2>/dev/null)
+  1971→D3A=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST "$BASE/api/tasks/$WK3_ID/claim" -H 'content-type: application/json' \
+  1972→  -d '{"worker_id":"w-at3","seat":"researcher","capability_context":{"org":"fase9-workers","subject":"w-exec","capability":"knowledge.search"}}')
+  1973→D3B=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST "$BASE/api/tasks/$WK3_ID/claim" -H 'content-type: application/json' \
+  1974→  -d '{"worker_id":"w-at3b","seat":"executor","capability_context":{"org":"fase9-workers","subject":"w-read","capability":"flow.run"}}')
+  1975→ST3=$(state_of "$WK3_ID")
+  1976→WD3=$(ev_count "task_id=? AND type='worker_denied'" "$WK3_ID")
+  1977→TR3=$(ev_count "task_id=? AND type='worker_claimed'" "$WK3_ID")
+  1978→RUN3=$(ev_count "task_id=? AND type='task_running'" "$WK3_ID")
+  1979→if [ "$D3A" = "403" ] && [ "$D3B" = "403" ] && [ "$ST3" = "planned" ] && [ "$WD3" -ge 2 ] && [ "$TR3" = "0" ] && [ "$RUN3" = "0" ]; then
+  1980→  record "AT-WK-03" "PASS" "seat tanpa capability ditolak: researcher(knowledge.search) atas task flow.run → 403; subject w-read (role task.read) claim flow.run → 403; worker_denied=$WD3 ter-audit; 0 transisi (task tetap planned, 0 worker_claimed, 0 task_running)"
+  1981→else
+  1982→  record "AT-WK-03" "FAIL" "id=$WK3_ID d3a=$D3A d3b=$D3B state=$ST3 wd=$WD3 claimed=$TR3 running=$RUN3"
+  1983→fi
+  1984→
+  1985→# ---------- Fase 9: gateway zero-egress (AT-GW) ----------
+  1986→GW="http://127.0.0.1:3032"
+  1987→GW_TOKEN="dhos-gw-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"  # tidak pernah dicetak/log/record
+  1988→SECCODE=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST "$BASE/api/secrets" -H 'content-type: application/json' \
+  1989→  -d '{"name":"gateway_token","value":"'"$GW_TOKEN"'"}')
+  1990→fuser -k -9 3032/tcp >/dev/null 2>&1 || true
+  1991→sleep 0.3
+  1992→( cd "$ROOT" && exec bun src/gateway.ts --port 3032 --duration 300 >> "$ROOT/logs/gateway-verify.log" 2>&1 ) &
+  1993→GW_PID=$!
+  1994→echo $GW_PID > "$ROOT/logs/gateway.pid"
+  1995→GWI=0
+  1996→while [ "$GWI" -lt 40 ]; do
+  1997→  curl -sf -m 2 "$GW/gateway/health" >/dev/null 2>&1 && break
+  1998→  GWI=$((GWI+1)); sleep 0.25
+  1999→done
+  2000→
+  2001→# AT-GW-01: token valid → proxy 200 ke /api/events (response upstream diteruskan)
+  2002→RESP=$(api -H "x-dhos-gateway-token: $GW_TOKEN" "$GW/api/events?limit=1")
+  2003→split_resp
+  2004→GW1_HAS=$(printf '%s' "$RESP_BODY" | python3 -c 'import sys,json
+  2005→try:
+  2006→  d=json.load(sys.stdin)
+  2007→  print("yes" if isinstance(d.get("events"), list) and "count" in d else "no")
+  2008→except Exception: print("no")' 2>/dev/null)
+  2009→if [ "$SECCODE" = "201" ] && [ "$RESP_CODE" = "200" ] && [ "$GW1_HAS" = "yes" ]; then
+  2010→  record "AT-GW-01" "PASS" "token valid (provision via POST /api/secrets — gateway baca NILAI dari tabel secrets server-side, REFERENCE tanpa nilai di log/event) → proxy 200 ke /api/events via 127.0.0.1:3032 → :3031 (stream response; header x-dhos-gateway-token dibuang sebelum forward)"
+  2011→else
+  2012→  record "AT-GW-01" "FAIL" "secret=$SECCODE code=$RESP_CODE has=$GW1_HAS"
+  2013→fi
+  2014→
+  2015→# AT-GW-02: token salah / tanpa token → 401 + gateway_denied; upstream tak tersentuh
+  2016→NONGW_BEFORE=$(ev_count "type NOT LIKE 'gateway%'")
+  2017→G2A=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "x-dhos-gateway-token: salah-$(date +%s)" "$GW/api/events?limit=1")
+  2018→G2B=$(curl -s -m 10 -o /dev/null -w '%{http_code}' "$GW/api/events?limit=1")
+  2019→GDEN=$(ev_count "type='gateway_denied'")
+  2020→sleep 0.4
+  2021→NONGW_AFTER=$(ev_count "type NOT LIKE 'gateway%'")
+  2022→if [ "$G2A" = "401" ] && [ "$G2B" = "401" ] && [ "$GDEN" -ge 2 ] && [ "$NONGW_AFTER" = "$NONGW_BEFORE" ]; then
+  2023→  record "AT-GW-02" "PASS" "token salah → 401; tanpa token → 401; event gateway_denied=$GDEN ter-audit (payload via=gateway, tanpa nilai token); upstream tak tersentuh (event non-gateway $NONGW_BEFORE → $NONGW_AFTER)"
+  2024→else
+  2025→  record "AT-GW-02" "FAIL" "g2a=$G2A g2b=$G2B gden=$GDEN nongw $NONGW_BEFORE→$NONGW_AFTER"
+  2026→fi
+  2027→
+  2028→# AT-GW-03: rate limit per-IP token bucket (60 req/mnt, burst 60) → 429 ter-audit
+  2029→R429=0; R200=0
+  2030→for i in $(seq 1 70); do
+  2031→  c=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H "x-dhos-gateway-token: $GW_TOKEN" "$GW/api/events?limit=1")
+  2032→  [ "$c" = "429" ] && R429=$((R429+1))
+  2033→  [ "$c" = "200" ] && R200=$((R200+1))
+  2034→done
+  2035→GRL=$(ev_count "type='gateway_rate_limited'")
+  2036→if [ "$R429" -ge 1 ] && [ "$GRL" -ge 1 ]; then
+  2037→  record "AT-GW-03" "PASS" "rate limit token bucket per-IP (60 req/mnt, burst 60): 70 request cepat → $R200×200 + $R429×429; event gateway_rate_limited=$GRL ter-audit (429 dibalas gateway sendiri, upstream tidak mungkin tersentuh oleh request yang ditolak)"
+  2038→else
+  2039→  record "AT-GW-03" "FAIL" "r429=$R429 r200=$R200 grl=$GRL"
+  2040→fi
+  2041→
+  2042→kill "$GW_PID" 2>/dev/null
+  2043→sleep 0.3
+  2044→fuser -k -9 3032/tcp >/dev/null 2>&1 || true
+  2045→
+  2046→# ---------- shutdown ----------
+  2047→kill_service_soft
+  2048→kill -9 "$(cat "$PIDFILE")" 2>/dev/null
+  2049→fuser -k -9 3032/tcp >/dev/null 2>&1 || true   # pastikan gateway uji mati (Fase 9)
+  2050→pkill -xf "sleep 45" 2>/dev/null
+  2051→pkill -xf "sleep 300" 2>/dev/null
+  2052→pkill -xf "sleep 6" 2>/dev/null
+  2053→pkill -xf "sleep 10" 2>/dev/null
+  2054→sleep 0.3
+  2055→
+  2056→# ---------- EVIDENCE.md ----------
+  2057→TS=$(date -Iseconds)
+  2058→{
+  2059→  echo "# DhaherOS — EVIDENCE (verify_at.sh — Mode Maintenance, re-verify penuh 63 AT; siklus maintenance permanen sejak run-11)"
+  2060→  echo ""
+  2061→  echo "- Timestamp: $TS"
+  2062→  echo "- Service: bun src/index.ts (fresh db, port 3031) — start/stop oleh script ini (pid di logs/service.pid, log: logs/service-verify.log)"
+  2063→  echo "- Db: data/dhaheros.db | Workspace uji: workspaces/ws-at* | Artefak: artifacts/<task_id>/ | Knowledge: knowledge/proj-*"
+  2064→  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-32/33/34/35/36 = Fase 4 knowledge; AT-42/43 = Fase 5 org/capability; AT-44 = Fase 5 workflow; AT-45/46/47 = Fase 6 providers http-json; AT-SC-01..07 = Fase 8 slice-2 scheduler; AT-PR-01..06 = run-33 Track 2 provider remote contracts (openai-compatible + anthropic-messages, local mock, zero-egress); AT-BH-01..05 = run-33 Track 1 blackhornet runtime layer (DL-37: python3 adapter + 11 seats + mission.py); AT-MEM-01..06 = run-33 Track 3 memory lifecycle (AT-38: user-authored/agent-derived/approved + provenance + revoke); AT-WK-01..03 = Fase 9 slice-1 worker protocol (kerjasama otonom); AT-GW-01..03 = Fase 9 slice-1 gateway zero-egress; AT-09/17/18 extra)"
+  2065→  echo "- Metode: bash + curl (API) + python3 (cek langsung db/events & artefak). Tidak ada hasil diklaim tanpa perintah nyata."
+  2066→  echo ""
+  2067→  echo "| AT | Hasil | Bukti ringkas |"
+  2068→  echo "|---|---|---|"
+  2069→  while IFS='|' read -r at st ev; do
+  2070→    echo "| $at | $st | $ev |"
+  2071→  done < "$RESULT"
+  2072→  echo ""
+  2073→  echo "## Catatan"
+  2074→  echo "- AT-02: restart = SIGKILL ke service lalu start ulang dgn db yang sama; recovery menandai running→uncertain + event recovery (tanpa sukses palsu)."
+  2075→  echo "- Executor membungkus command dgn 'exec >stdout.txt 2>stderr.txt' ke artifacts dir (script tersimpan sbg task_command.sh) — workaround bug pipe Bun 1.3.14 saat kill(); bukti stdout/exit tetap lengkap."
+  2076→  echo "- AT-09: service dijalankan dengan env dummy FAKE_SECRET; child executor sengaja env bersih (PATH/HOME) — nilai dummy diverifikasi TIDAK ada di artifacts/events/db (nilai tidak dicantumkan di file ini)."
+  2077→  echo "- Slice-2 (run-1): (1) retry idempotent — hanya bila task punya idempotency_key, state failed/uncertain, dan budget tersisa (AT-13/13b); (2) rekonsiliasi uncertain — re-run idempoten satu-satunya jalur otomatis yang sah, tanpa key tetap uncertain (AT-16); (3) budget AT-12 penuh — per-task (timer mid-run kill + failed budget_exhausted, retry ditolak) dan global (cap total runtime, task baru ditolak; override env DHOS_GLOBAL_BUDGET_SEC utk uji) (AT-14/18); (4) transisi invalid via API → 409 + event transition_denied ter-audit (AT-15); (5) audit query API — GET /api/events?from&to + GET /api/events/summary (AT-17). Validasi criteria tetap catatan manusia (tidak ada auto-eval)."
+  2078→  echo "- Fase 2 (run-2): alur executor nyata 'src/flow.ts' — step bernama berurutan di workspace, artefak per step (out/steps/<nn>-<name>/), diff snapshot sha256 sebelum/sesudah (outdir di-exclude dari snapshot), laporan report.json (status per step + diff + alasan); komposisi: flow dijalankan SEBAGAI TASK lewat control plane :3031 (timeout/cancel/budget/recovery berlaku juga utk flow). AT-19 happy-path+diff, AT-20 fail-stop (sisa step skipped, tanpa efek), AT-21 traceability via API."
+  2079→  echo "- Fase 3 (run-3): adapter runtime berversi 'src/adapters.ts' — POST /api/tasks menerima runtime (whitelist tertutup bun|node|python3 sejak run-33 Track 1; di luar → 400 + task_denied invalid_runtime); versi runtime DIDETEKSI dari binari (<bin> --version), tercatat di event (task_created/task_running/task_started/task_succeeded/meta.json) DAN di artefak (wrapper mengekspor DHOS_RUNTIME + DHOS_RUNTIME_VERSION); default runtime='bun' (kompatibel penuh slice-1/2). AT-41: task identik via adapter bun & node → keduanya succeeded, versi konsisten event vs artefak, runtime tak dikenal (ruby) ditolak."
+  2080→  echo "- run-33 Track 1 (DL-37 blackhornet runtime layer): python3 ditambahkan ke whitelist adapter (src/adapters.ts → BINS.python3='/usr/bin/python3'); runtime layer hitam-hornet dibangun di runtimes/blackhornet/ — seats.json (11 execution seats: researcher/coder/analyst/reviewer/planner/executor/validator/librarian/sentinel/archivist/orchestrator, tiap seat menyandikan capability reused dari whitelist CAPABILITIES — tanpa capability baru), mission.py (Python mission runner: spec dari file-arg/inline-JSON/stdin/builtin-demo, step {action: echo|compute|search-notes, input, expected}, output JSON summary), README.md. Integrasi: blackhornet task = control-plane task dgn runtime:python3 → semua gate (deny-by-default path AT-05/06, budget AT-12, capability Fase 5) berlaku utk jalur yang sama. AT-BH-01 (python3 accepted, print 42 succeeded), AT-BH-02 (seats.json 11 seat + capability whitelist valid), AT-BH-03 (mission.py runs end-to-end via task), AT-BH-04 (runtime_version detected dari /usr/bin/python3 --version), AT-BH-05 (seat capability org.manage ditegakkan: researcher tanpa org.manage → 403 + missing_capability, orchestrator dgn org.manage → 201 + succeeded)."
+  2081→  echo "- Fase 4 slice-1 (run-4): knowledge/RAG minimal 'src/knowledge.ts' — sumber hanya dari dhaheros/knowledge/ (deny-by-default) dgn scope eksplisit; ingest → chunk (5 baris) + sha256 chunk + sha256 sumber (version) + locator (path#chunk-n); sumber berisi secret ditolak SEBELUM masuk index (pattern tidak mencatat nilai); retrieval filter scope + hanya sumber granted; sitasi source_id/locator/sha256/source_sha256; no-result → found=false tanpa isi/sitasi rekaan; revoke efektif segera pada retrieval (purge penuh = slice-2). AT-32 (sumber+scope+secret) & AT-35 (provenance+no-result+revoke) PASS."
+  2082→  echo "- Fase 4 slice-2 (run-5): ACL & lifecycle — (1) AT-33 dua titik ACL: titik-1 filter scope saat retrieval (SQL), titik-2 double-check ACL TERKINI per kandidat segera sebelum konteks dikirim ke model/konsumen (re-check status knowledge_sources; bukti: sumber di-revoke via jalur lain dgn chunk masih ada → kandidat titik-1 ada tapi dibuang titik-2: found=false + acl_filtered>=1); (2) AT-34 revoke → retrieval-denied segera + purge penuh turunan dalam satu langkah (DELETE knowledge_chunks, chunk_count=0, purge_status='purged'+purge_at, event knowledge_revoked purge=full) dgn status terlihat via GET sources; (3) AT-36 konten retrieval = data tak tepercaya: setiap hit untrusted=true + content_policy statis (tak bisa ubah policy/lewati ACL/picu tool/sitasi-db-only), sitasi HANYA dibangun dari kolom db — dokumen berisi instruksi berbahaya (prompt-inject) tidak menambah grant, tidak memicu tool (0 event non-knowledge), tidak menembus ACL lintas scope, sitasi palsu dalam dokumen diabaikan."
+  2083→  echo "- Fase 5 slice-1 (run-6): Organization & Capability engine 'src/org.ts' — gate Tahap 5 (validasi konfigurasi, least privilege, pemisahan scope, deny lintas tenant): tabel orgs/org_roles/org_members (UNIQUE org+name, UNIQUE org+subject); registry capability whitelist tertutup di kode (task.* / knowledge.* / flow.run / org.manage); create org tervalidasi ketat — role duplikat ditolak, capability di luar whitelist ditolak, wildcard '*' ditolak (least privilege), member ref role tak ada ditolak (semua deny ter-audit event org_denied); API POST/GET /api/orgs, GET /api/orgs/:id, POST /api/orgs/check; verifikasi kebijakan: setiap check ter-audit (capability_check) + deny ter-audit eksplisit (capability_denied); integrasi control plane — POST /api/tasks menerima capability_context opsional (org+subject+capability): deny → 403 + task_denied(missing_capability), tanpa task dibuat; allow → task dibuat, task_created menyandikan context. Asumsi tercatat A4: prototipe org/capability utk kebutuhan kontrol internal (iris aman reversibel) — keputusan multi-tenant penuh & otoritas izin tetap OPEN di plan Tahap 5."
+  2084→  echo "- Fase 5 slice-2 (run-7): Workflow & policy binding 'src/workflow.ts' — template workflow (step bernama, tiap step menyandikan capability); validasi ketat: nama step duplikat ditolak, capability di luar whitelist ditolak, ref org tak ada ditolak (semua deny ter-audit event workflow_denied); policy binding org→scope (UNIQUE org+scope) — template hanya bisa di-run pada scope ter-bind ke org-nya (deny lintas org → no_policy_binding); pre-check capability per step SEBELUM eksekusi (gate flow.run + tiap step) — satu saja step tak tergrant → 403 + workflow_denied(step_capability_denied), TANPA task dibuat & tanpa efek; allow → flow.json dirender dari template + runner disalin ke workspace + dijalankan SEBAGAI TASK via control plane (komposisi Fase 2: timeout/cancel/budget/recovery berlaku) + workflow_started ter-audit + task_created menyandikan capability_context. API: POST/GET /api/workflows, GET /api/workflows/:id, POST /api/workflows/:id/run, POST/GET /api/policy/bindings. AT-44 PASS (valid/invalid template, deny sebelum eksekusi tanpa efek, run end-to-end succeeded, deny lintas org dua jalur)."
+  2085→  echo "- Fase 6 slice-1 (run-8): Provider registry & credential 'src/providers.ts' + mock lokal 'src/mock_provider.ts' — kontrak protokol whitelist tertutup di kode (http-json v1: capabilities http.json.echo|http.json.header_probe, request_fields payload|timeout_ms, credential header x-dhos-credential); hanya endpoint LOKAL (127.0.0.1/localhost) diizinkan — egress eksternal/provider nyata TETAP OPEN (plan Tahap 6), deny endpoint_not_local ter-audit; secret REFERENCE server-side (registry simpan NAMA ref saja, nilai di tabel secrets, TIDAK pernah di API/event/log/artefak); AT-45 (klaim 'compatible' ≠ parity — protokol luar kontrak ditolak), AT-46 (capability/field luar kontrak/tak di-approve → gagal eksplisit tanpa silent-ignore, deny tanpa fetch), AT-47 (uji koneksi HANYA payload sintetis; endpoint+status+redirect-chain+latency nyata; credential custom-header HANYA ke host terkonfigurasi — redirect manual + re-fetch TANPA credential; provider tanpa secret ke host yang menuntut → 401 dilaporkan jujur; grep nilai secret = 0 di events/artifacts/resp/log). Asumsi tercatat A5: iris aman zero-egress; allowlist egress policy & provider remote menunggu keputusan pemilik (OPEN)."
+  2086→  echo "- Fase 8 slice-2 (run-10): Scheduler internal 'src/scheduler.ts' — trigger interval TANPA cron eksternal; tick 1s, advance next_run_at dulu (anti dobel per window); setiap trigger menyandikan owner org+subject+capability (izin Fase 5 dicek di jalur trigger — deny → scheduler_skipped(capability_denied) TANPA task); kill switch global (POST /api/scheduler/kill-switch, persist di globals, event scheduler_kill_switch ter-audit, dicek PALING AWAL SEBELUM create task); dedup idempotency key per window (sched-<id>-<bucket> via header x-idempotency-key → task dgn key sama idempotent, 0 duplikat); trigger memanggil POST /api/tasks control plane 127.0.0.1 (zero-egress) → semua gate AT-12/capability/workspace berlaku — budget global habis → ditolak AT-12 → scheduler no-op jujur scheduler_skipped(task_denied_forbidden); restart: schedules persist di SQLite, catch-up tanpa duplikat burst. API: POST/GET /api/schedules, GET/DELETE /api/schedules/:id, POST /api/schedules/:id (enable/disable), POST /api/scheduler/kill-switch, GET /api/scheduler/status. AT-SC-01 (validasi create 4 deny ter-audit), AT-SC-02 (trigger → task succeeded), AT-SC-03 (dedup 0 key duplikat), AT-SC-04 (kill switch ON→0 trigger+skip ter-audit, OFF→jalan lagi), AT-SC-05 (izin kurang → no-op 0 task), AT-SC-06 (restart persist + catch-up tanpa burst), AT-SC-07 (budget global → skip ter-audit)."
+  2087→  echo "- run-33 Track 2 (P23 direct request, Tahap 6 §10): Dua jalur provider terpisah eksplisit — 'compatible' TIDAK parity. PROTOCOL_CONTRACTS ditambah dua entri: 'openai-compatible' v1 (capabilities chat.completions + models.list; auth Authorization: Bearer <secret_ref>; request_fields [payload,timeout_ms]) dan 'anthropic-messages' v1 (capabilities messages.create + messages.stream; auth x-api-key: <secret_ref> + header anthropic-version: 2023-06-01; native Messages API /v1/messages). Mock lokal src/mock_openai.ts (:4521) + src/mock_anthropic.ts (:4522) — ZERO egress eksternal; endpoint 127.0.0.1/localhost saja diizinkan (isLocalHttp guard tetap, egress OPEN per DL-34 — provider remote nyata menunggu keputusan pemilik). testProvider response validation per capability response_kind (echo / openai-chat / openai-models / anthropic-messages). AT-PR-01 (openai-compatible provider 201 + capabilities recorded), AT-PR-02 (testProvider chat.completions → 200 ok=true got_auth=true, endpoint 127.0.0.1 tercatat), AT-PR-03 (anthropic-messages provider 201 + test messages.create → 200, x-api-key+anthropic-version divalidasi mock), AT-PR-04 (field 'tools' luar kontrak → 400 unsupported_field eksplisit, 0 fetch), AT-PR-05 (endpoint https://api.openai.com / api.anthropic.com → 400 endpoint_not_local + note 'egress OPEN'), AT-PR-06 (credential origin pinning AT-30: redirect mock-A→mock-B final_got_auth=false utk OpenAI DAN Anthropic; nol kebocoran nilai secret di events/resp/artifacts/svc-log/mock-log). Asumsi tercatat A5 (iris aman zero-egress): provider remote nyata, secret store, egress allowlist, proxy/network policy, skema tool lanjut, retry/stream/cost, budget — TETAP OPEN di plan Tahap 6."
+  2088→  echo "- run-33 Track 3 (Fase 4 RAG gap, AT-38): Memory lifecycle layer 'src/memory.ts' — tabel memory_records (id, scope, label enum user-authored|agent-derived|approved, subject, content, source_ref nullable, created_at, updated_at, status active|revoked, revoked_at). Pemisahan source-of-truth: user-authored/approved = memory MANUSIA tanpa source_ref; agent-derived = ringkasan turunan WAJIB source_ref (provenance — link ke knowledge_source_id), tanpa source_ref → ditolak 400 + event memory_denied(provenance_required). Lifecycle: revokeMemory(id) → status=revoked + revoked_at=now + event memory_revoked; retrieval (getMemory/listMemory/searchMemory) TIDAK pernah mengembalikan record revoked (AT-38: tidak meninggalkan memory turunan yang masih dapat diretrieval). Konten: hasil search dgn label=agent-derived → untrusted=true (konsisten dgn AT-36); content_policy statis (revoked_memory_never_retrievable=true). API: POST /api/memory (create), GET /api/memory?scope=X&label=Y (list), GET /api/memory/:id (detail — revoked→404), POST /api/memory/:id/revoke, POST /api/memory/search. Tidak ada capability gate built-in (mengikuti pola /api/knowledge/* — deny-by-default via validasi input + provenance; reuse knowledge.ingest/knowledge.search saat integrasi workflow). AT-MEM-01 (user-authored 201+list), AT-MEM-02 (agent-derived tanpa source_ref → 400+memory_denied), AT-MEM-03 (agent-derived dgn source_ref → 201+search untrusted:true), AT-MEM-04 (revoke → get 404 + search found=false + list exclude), AT-MEM-05 (label filter terpisah — user-authored exclude agent-derived & sebaliknya), AT-MEM-06 (provenance visible di detail: source_ref/label/subject/created_at/status)."
+  2089→  echo "- Fase 9 slice-1 (run-36, mandat pengembangan-diri 2026-11-11): (1) WORKER PROTOCOL 'src/worker.ts' — protokol kerjasama agent otonom: POST /api/tasks/:id/claim (validasi capability_context SAMA seperti POST /api/tasks [Fase 5] + seat HARUS terdaftar di runtimes/blackhornet/seats.json dan capability seat = capability diklaim; task wajib menyandikan capability_context dgn org+capability cocok; deny → 403 + event worker_denied TANPA transisi; valid → planned→running dgn identitas worker, event worker_claimed, baris task_workers utk last_seen), POST /api/tasks/:id/heartbeat (event worker_heartbeat + update last_seen; hanya dari worker pengklaim, state running), POST /api/tasks/:id/report (exit code/timed_out/artefak ref [whitelist nama file] → transisi succeeded/failed sah + event worker_reported; report ganda ditolak 409; runtime diakumulasi ke budget AT-12 dari wall-clock SERVER claim→report, bukan klaim client). POST /api/tasks menerima execution:\"worker\" (task TETAP planned — tidak auto-run, menunggu worker claim; default inline tak berubah); GET /api/tasks mendukung ?state= filter (poll worker). CLI worker: bun src/worker.ts --server http://127.0.0.1:3031 --seat executor --worker-id w-1 --org <org> --subject <subject> [--poll 2] [--heartbeat 5] [--once] — baca seat dari seats.json, poll planned, claim task yang cocok, eksekusi command di workspace task (pola executor.ts: wrapper exec-redirect ke artifacts/<id>/, env child bersih PATH/HOME, setsid, timeout → SIGKILL group, meta.json), heartbeat berkala, report. AT-WK-01 (claim valid planned→running + worker_claimed + report penutup succeeded), AT-WK-02 (worker CLI seat executor end-to-end → succeeded + artefak + out.txt tervalidasi + heartbeat + worker_reported), AT-WK-03 (seat researcher/knowledge.search & subject task.read claim flow.run → 2×403 worker_denied + 0 transisi). (2) GATEWAY 'src/gateway.ts' — zero-egress: bind 127.0.0.1:3032 ONLY, upstream wajib http://127.0.0.1/localhost (selain itu TIDAK start); token dari tabel secrets (REFERENCE — nilai dibaca server-side, TIDAK pernah di log/event/response; header x-dhos-gateway-token; timingSafeEqual; token belum diprovision → semua 401 deny-by-default); routing semua /api/* → :3031 (fetch forward, response di-stream, header host+token dibuang sebelum forward); rate-limit ringan per-IP token bucket (60 req/mnt, burst 60) → 429 + event gateway_rate_limited (dibalas gateway, upstream tak tersentuh); audit event ditulis ke tabel events sama (payload via:\"gateway\", task_id NULL); /gateway/health utk liveness; CLI durasi via --duration (uji). AT-GW-01 (token valid → proxy 200 ke /api/events), AT-GW-02 (token salah/tanpa token → 2×401 + gateway_denied + event non-gateway tak bertambah = upstream tak tersentuh), AT-GW-03 (70 request cepat → mix 200/429 + gateway_rate_limited ter-audit). (3) DAEMON 'ops/start_daemon.sh' — supervisor detach (setsid nohup, pidfile ops/.daemon.pid): start control plane (setsid nohup bun src/index.ts, pid logs/daemon-cp.pid) + health check loop tiap 30 dtk GET /api/events?limit=1 → log ops/daemon_health.log; health gagal 3× berturut → restart control plane; idempotent (sudah jalan → no-op) + adopt bila :3031 sudah merespons (anti spawn dobel); kill-switch kompatibel stop_safely: ops/.daemon.stop ada → supervisor exit TANPA resurrect (stop_safely.sh touch file tsb paling awal + verify_at.sh preflight touch agar daemon tidak resurrect :3031 saat fresh-db verify; file dihapus start_daemon.sh hanya saat start sah)."
+  2090→  echo "- Script ini exit non-zero bila ada FAIL. Reproduksi: \`bash verify_at.sh\`."
+  2091→} > "$EV"
+  2092→
+  2093→echo ""
+  2094→echo "=== Ringkasan: $PASS PASS / $FAIL FAIL → $EV ==="
+  2095→[ "$FAIL" -eq 0 ] && exit 0 || exit 1
+
+[showing lines 1896-2095 of 2096; use offset=2096 with limit to continue reading]
