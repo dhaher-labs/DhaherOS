@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
-# ecosystem_supervisor_v3 — TAILSCALE STAGING (Task 22, 2026-11-06, directif USER tailscale).
-# Perubahan vs v2 (logika v2 dipertahankan penuh): tambah (3) tailscaled watchdog.
+# ecosystem_supervisor_v4 — TAILSCALE STATUS+AUTH GUARD (mandat pemilik 2026-11-11:
+# 'sambung dan online tailscale serta cron schedule untuk tailscale setiap 10 menit').
+# Catatan platform: cron agent-turn BARU dibatasi ~3x/hari, mandat 10-menit dipindah ke
+# loop internal supervisor ini (3b: status+re-auth tiap 10 cycle ~ 10 menit).
+# Perubahan vs v3 (logika v3 dipertahankan penuh): tambah (3b) tailscale status+auth guard.
+# v3 — TAILSCALE STAGING (Task 22, 2026-11-06, directif USER tailscale): tambah (3) tailscaled watchdog.
+# CATATAN LAYOUT BARU (Task 34-b, 2026-11-11): wrapper /home/z/.tailscale-bin/tailscaled mengarahkan
+# daemon ke binari baru: statedir /home/z/my-project/.tailscale_state, socket
+# /home/z/my-project/tools/tailscale/tailscaled.sock (arg di baris (3) diabaikan wrapper).
+# CLI: /home/z/my-project/tools/tailscale/tailscale --socket=/home/z/my-project/tools/tailscale/tailscaled.sock <cmd>
 # JANGAN jalankan file ini secara manual bersama supervisor live (single-instance guard
 # akan menolak; ini adalah artefak adopsi, bukan proses).
 #
@@ -90,6 +98,7 @@ write_state() {
 }
 
 NEWPID=0
+TS_CYCLES=0
 # epoch timestamps daemon-restart (in-memory, utk crash-loop alert)
 RESTART_EPOCHS=""
 restart_daemon() {
@@ -188,6 +197,49 @@ while true; do
   if ! pgrep -f "tailscaled --tun=userspace-networking" >/dev/null 2>&1; then
     beat "tailscaled DOWN -> supervisor restart (userspace-networking + socks5 127.0.0.1:1055)"
     bash -c "setsid nohup /home/z/.tailscale-bin/tailscaled --tun=userspace-networking --socket=/home/z/.tailscale/tailscaled.sock --statedir=/home/z/.tailscale --port=41641 --socks5-server=127.0.0.1:1055 --outbound-http-proxy-listen=127.0.0.1:1056 >/home/z/.tailscale/tailscaled.log 2>&1 </dev/null &"
+  fi
+
+  # -- (3b) tailscale STATUS+AUTH guard v4.1 (mandat pemilik 2026-11-11: cek ~tiap 10 menit) --
+  # v4.1: evaluasi HANYA baris-1 status (self) — v4 false-positive match 'offline' milik PEER
+  #       (mis. dhaher-labs offline) — plus re-check 5 dtk sebelum re-auth (anti flap transient).
+  TS_CYCLES=$((TS_CYCLES + 1))
+  if [ $((TS_CYCLES % 10)) -eq 1 ]; then
+    TSCLI=/home/z/my-project/tools/tailscale/tailscale
+    TSSOCK=/home/z/my-project/tools/tailscale/tailscaled.sock
+    TSSELF=$("$TSCLI" --socket="$TSSOCK" status 2>&1 | head -1 || true)
+    case "$TSSELF" in
+      *dhaheros-sandbox*)
+        case "$TSSELF" in
+          *offline*|*"logged out"*|*NeedsLogin*)
+            sleep 5
+            TSSELF2=$("$TSCLI" --socket="$TSSOCK" status 2>&1 | head -1 || true)
+            case "$TSSELF2" in
+              *offline*|*"logged out"*|*NeedsLogin*)
+                beat "tailscale SELF bermasalah 2x berurutan ($TSSELF2) -> re-auth in-memory dari Tails.txt"
+                TSK=$(grep -oE 'tskey-auth-[A-Za-z0-9+/=_-]+' /home/z/my-project/upload/Tails.txt 2>/dev/null | head -1)
+                if [ -n "$TSK" ]; then
+                  "$TSCLI" --socket="$TSSOCK" up --authkey="$TSK" --hostname=dhaheros-sandbox >/dev/null 2>&1 || true
+                  unset TSK
+                  TSNEW=$("$TSCLI" --socket="$TSSOCK" status 2>&1 | head -1 || true)
+                  beat "tailscale re-auth selesai; status baris-1: $TSNEW"
+                else
+                  beat "ALERT: auth key tidak ditemukan di Tails.txt (re-auth dilewati)"
+                fi
+                ;;
+              *)
+                : # flap transient pulih sendiri dalam 5 dtk — tanpa aksi
+                ;;
+            esac
+            ;;
+          *)
+            : # sehat: self online, tanpa aksi
+            ;;
+        esac
+        ;;
+      *)
+        beat "tailscale status tidak menunjukkan dhaheros-sandbox (cek daemon/socket): $TSSELF"
+        ;;
+    esac
   fi
 
   write_state "$CODE" "$LASTPID"

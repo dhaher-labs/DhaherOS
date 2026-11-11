@@ -1,0 +1,25 @@
+{
+  "node": "dhaheros-sandbox",
+  "ip": "100.118.62.94",
+  "fingerprints": {
+    "tailscale_node_id": "nWF1rR1Rmf11CNTRL",
+    "public_key_hex": "nodekey:4dfe6d85a53706a1f3d4ffd7b2b276c4bf42415627587bcc5c57e389b4363e5e",
+    "hostname": "dhaheros-sandbox",
+    "dns_name": "dhaheros-sandbox.tail429060.ts.net.",
+    "tailscale_ips": ["100.118.62.94", "fd7a:115c:a1e0::b42e:3e5f"],
+    "tailscale_version": "1.104.6-t3b273a64c-gdf9d2ed85",
+    "machine_id": "113d60687e264896a6df2d5d1aed635d",
+    "kernel": "5.10.134-013.15.kangaroo.al8.x86_64",
+    "online": true,
+    "note": "hanya data PUBLIK; private key tidak pernah ditulis"
+  },
+  "mandate": "pemilik 2026-11-11: rebrand DhaherOS + tailscale full access",
+  "traces": [
+    "/home/z/my-project/tools/tailscale/FINGERPRINT.txt",
+    "/home/z/my-project/.dhaheros-presence.json",
+    "/home/z/my-project/keepalive.log",
+    "/home/z/my-project/worklog.md"
+  ],
+  "created_at": "2026-11-11T17:28:43+07:00",
+  "timezone": "Asia/Jakarta (WIB)"
+}
