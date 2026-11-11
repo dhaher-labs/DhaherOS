@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   budget_sec INTEGER,
   runtime_used_ms INTEGER NOT NULL DEFAULT 0,
   runtime TEXT NOT NULL DEFAULT 'bun',
+  worker_id TEXT,
+  last_heartbeat TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -53,6 +55,8 @@ export interface TaskRow {
   budget_sec: number | null; // budget runtime kumulatif per task (AT-12 penuh); NULL = tanpa budget
   runtime_used_ms: number | null; // akumulasi wall-clock seluruh attempt
   runtime: string | null; // adapter runtime eksekusi ('bun' | 'node'); NULL = baris lama (bun)
+  worker_id: string | null; // Fase 9: identitas worker yang mengklaim (claim/report); NULL = belum diklaim / task inline
+  last_heartbeat: string | null; // Fase 9: heartbeat terakhir worker pengklaim (ISO ts); NULL = belum ada heartbeat
   created_at: string;
   updated_at: string;
 }
@@ -236,6 +240,8 @@ for (const ddl of [
   "ALTER TABLE tasks ADD COLUMN budget_sec INTEGER",
   "ALTER TABLE tasks ADD COLUMN runtime_used_ms INTEGER NOT NULL DEFAULT 0",
   "ALTER TABLE tasks ADD COLUMN runtime TEXT NOT NULL DEFAULT 'bun'",
+  "ALTER TABLE tasks ADD COLUMN worker_id TEXT",
+  "ALTER TABLE tasks ADD COLUMN last_heartbeat TEXT",
   "CREATE TABLE IF NOT EXISTS globals (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
 ]) {
   try {

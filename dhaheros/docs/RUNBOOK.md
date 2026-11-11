@@ -132,6 +132,59 @@ Prosedur insiden: matikan scheduler = kill switch `enabled:false` (efek seketika
 tanpa restart). Restart service aman: schedules persist (SQLite), catch-up maksimal
 1 run per window, tanpa duplikat (idempotency key per window).
 
+## 7c. Worker protocol — kerjasama agent otonom (Fase 9 slice-1a, run-37)
+
+Task mode `execution:"worker"` TETAP `planned` (tidak auto-run) sampai seorang
+worker mengklaimnya. Worker mengidentifikasi diri via **seat** (registry
+`runtimes/blackhornet/seats.json` — nama seat ↔ 1 capability) dan
+**capability_context** `{org, subject, capability}` yang divalidasi gate org.ts
+yang SAMA dengan POST /api/tasks (Fase 5). Siapkan dulu: org + member yang
+role-nya memuat capability seat (contoh di AT-WK: org `fase9-workers`, member
+`w-exec` role `seat-exec` = `[flow.run]` untuk seat `executor`).
+
+Kontrak endpoint (semua JSON, pola rute index.ts):
+
+```bash
+BASE=http://127.0.0.1:3031
+# 1) buat task mode worker (task tetap planned)
+curl -s -X POST $BASE/api/tasks -H 'content-type: application/json' -d '{
+  "goal":"...","workspace":"/home/z/my-project/dhaheros/workspaces/ws-x",
+  "command":"echo halo > out.txt","timeout_sec":60,"execution":"worker",
+  "capability_context":{"org":"fase9-workers","subject":"w-exec","capability":"flow.run"}}'
+# 2) claim (hanya dari state planned) → 200, state→running, event worker_claimed,
+#    tasks.worker_id tersimpan. Deny → 403 + event worker_denied (tanpa transisi).
+curl -s -X POST $BASE/api/tasks/<id>/claim -H 'content-type: application/json' -d '{
+  "worker_id":"w-1","seat":"executor",
+  "capability_context":{"org":"fase9-workers","subject":"w-exec","capability":"flow.run"}}'
+# 3) heartbeat (hanya worker pemilik claim, state running) → event worker_heartbeat
+#    + update kolom tasks.last_heartbeat
+curl -s -X POST $BASE/api/tasks/<id>/heartbeat -H 'content-type: application/json' \
+  -d '{"worker_id":"w-1"}'
+# 4) report → transisi running→succeeded (exit 0) / failed (selainnya); event
+#    worker_reported. artifacts: nama sederhana → artifacts/<task_id>/ (pola executor);
+#    path wajib di dalam workspace task (deny-by-default paths.ts → 403 tanpa transisi).
+curl -s -X POST $BASE/api/tasks/<id>/report -H 'content-type: application/json' -d '{
+  "worker_id":"w-1","exit_code":0,"notes":"selesai","artifacts":["stdout.txt"]}'
+```
+
+Aturan state (AT-WK-01..03): claim saat state ≠ planned → 409
+`transition_denied`; report ganda → 409; report/heartbeat bukan dari pemilik
+claim → 403. Poll task: `GET /api/tasks?state=planned`.
+
+CLI worker (loop poll bila tanpa `--once`; eksekusi memakai pola executor.ts:
+wrapper exec-redirect ke `artifacts/<task_id>/`, env child bersih PATH/HOME,
+setsid, timeout → SIGKILL group, meta.json; heartbeat tiap `--heartbeat` dtk
+selama running):
+
+```bash
+cd /home/z/my-project/dhaheros
+bun src/worker.ts --server http://127.0.0.1:3031 --seat executor --worker-id w-1 \
+  --org fase9-workers --subject w-exec --once --poll 2 --heartbeat 5
+```
+
+Sisa scope item-47: gateway zero-egress (slice-1b) + daemon supervisor
+(slice-1c) — menyusul.
+
 ## 8. Verify ulang (bukti acceptance)
 
 ```bash

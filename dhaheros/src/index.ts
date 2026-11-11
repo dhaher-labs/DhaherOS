@@ -51,6 +51,8 @@ import {
   createSchedule, listSchedules, getSchedule, deleteSchedule, setScheduleEnabled,
   setKillSwitch, schedulerEnabled, schedulerStatus, startScheduler,
 } from "./scheduler";
+// Fase 9 slice-1: protokol kerjasama agent otonom (claim/heartbeat/report + registry seat)
+import { claimTask, heartbeatTask, reportTask } from "./worker";
 
 const now = () => new Date().toISOString();
 
@@ -217,6 +219,20 @@ async function createTask(req: Request): Promise<Response> {
     );
   }
 
+  // Fase 9 slice-1: mode eksekusi — "worker" berarti task TETAP planned (tidak auto-run)
+  // dan menunggu diklaim worker via POST /api/tasks/:id/claim. Default "inline" tak berubah
+  // (langsung dieksekusi executor internal) — perilaku AT lama tidak tersentuh.
+  const execution = body.execution === undefined ? "inline" : body.execution;
+  if (execution !== "inline" && execution !== "worker") {
+    insertEvent(null, "task_denied", {
+      reason: "invalid_execution",
+      execution,
+      allowed: ["inline", "worker"],
+      note: "Fase 9: mode eksekusi tidak dikenal — tidak ada task dibuat",
+    });
+    return json({ error: "execution harus 'inline' atau 'worker'" }, 400);
+  }
+
   const id = crypto.randomUUID();
   insertTask({
     id,
@@ -238,10 +254,15 @@ async function createTask(req: Request): Promise<Response> {
     budget_sec,
     idempotency_key: idem,
     runtime,
+    execution,
     ...(capCtx ? { capability_context: capCtx } : {}),
   });
 
   // eksekusi async — API langsung balas dengan task state=planned/running
+  if (execution === "worker") {
+    // Fase 9: tanpa eksekusi internal — task menunggu worker mengklaim (protokol otonom).
+    return json({ task: getTask(id), note: "planned — menunggu worker claim (execution=worker)" }, 201);
+  }
   void runTask(id);
 
   return json({ task: getTask(id) }, 201);
@@ -368,7 +389,11 @@ async function handle(req: Request): Promise<Response> {
   if (p === "/api/tasks" && method === "POST") return createTask(req);
 
   if (p === "/api/tasks" && method === "GET") {
-    const tasks = listTasks();
+    // Fase 9: filter state opsional (?state=planned dipakai worker untuk poll) —
+    // tanpa query param perilaku persis sama seperti sebelumnya.
+    const stateFilter = url.searchParams.get("state");
+    const all = listTasks();
+    const tasks = stateFilter ? all.filter((t) => t.state === stateFilter) : all;
     return json({ count: tasks.length, tasks });
   }
 
@@ -379,6 +404,43 @@ async function handle(req: Request): Promise<Response> {
   if (mCancel && method === "POST") {
     const res = requestCancel(decodeURIComponent(mCancel[1]));
     return json(res.body, res.status);
+  }
+
+  // ---- Fase 9 slice-1: protokol kerjasama worker otonom (claim/heartbeat/report) ----
+  const mClaim = p.match(/^\/api\/tasks\/([^/]+)\/claim$/);
+  if (mClaim && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "body JSON tidak valid" }, 400);
+    }
+    const r = claimTask(decodeURIComponent(mClaim[1]), body);
+    return json(r.body, r.status);
+  }
+
+  const mHb = p.match(/^\/api\/tasks\/([^/]+)\/heartbeat$/);
+  if (mHb && method === "POST") {
+    let body: Record<string, unknown> = {};
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      body = {}; // heartbeat boleh tanpa body selain worker_id via body
+    }
+    const r = heartbeatTask(decodeURIComponent(mHb[1]), body);
+    return json(r.body, r.status);
+  }
+
+  const mReport = p.match(/^\/api\/tasks\/([^/]+)\/report$/);
+  if (mReport && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "body JSON tidak valid" }, 400);
+    }
+    const r = reportTask(decodeURIComponent(mReport[1]), body);
+    return json(r.body, r.status);
   }
 
   const mRetry = p.match(/^\/api\/tasks\/([^/]+)\/retry$/);
