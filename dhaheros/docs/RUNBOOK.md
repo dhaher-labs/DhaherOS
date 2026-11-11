@@ -182,8 +182,59 @@ bun src/worker.ts --server http://127.0.0.1:3031 --seat executor --worker-id w-1
   --org fase9-workers --subject w-exec --once --poll 2 --heartbeat 5
 ```
 
-Sisa scope item-47: gateway zero-egress (slice-1b) + daemon supervisor
-(slice-1c) — menyusul.
+Sisa scope item-47: SELESAI — gateway (1b) + daemon (1c) di bawah.
+
+### 7c.1 Gateway zero-egress (slice-1b, run-38) — src/gateway.ts
+
+Proxy 127.0.0.1:3032 → control plane 127.0.0.1:3031 (bind 127.0.0.1 ONLY; upstream
+wajib loopback — selain itu gateway MENOLAK start). Semua `/api/*` di-forward
+(method+body, response di-stream, status asli; header host + token dibuang);
+path lain → 404. Auth: header `x-dhos-gateway-token` dibandingkan (timingSafeEqual)
+dengan NILAI secret `gateway_token` di tabel secrets (REFERENCE — provision REUSE
+API control plane `POST /api/secrets {"name":"gateway_token","value":...}` → audit
+event `secret_set`; nilai TIDAK pernah di log/event/response gateway). Tanpa/salah
+token → 401 + event `gateway_denied`; token belum diprovision → semua 401
+(deny-by-default). Rate-limit per-IP token bucket: default 60 req/mnt burst 60
+(env `DHOS_GATEWAY_RATE_PER_MIN` / `DHOS_GATEWAY_BURST`, atau flag
+`--rate-per-min`/`--burst`) → 429 + event `gateway_rate_limited` (upstream tak
+tersentuh). Audit event gateway ditulis ke tabel events yang sama
+(`via:"gateway"`, task_id NULL). Liveness: `GET /gateway/health` (tanpa token).
+
+```bash
+cd /home/z/my-project/dhaheros
+# provision token (sekali; via control plane langsung, lokal):
+curl -s -X POST http://127.0.0.1:3031/api/secrets -H 'content-type: application/json' \
+  -d '{"name":"gateway_token","value":"<nilai-rahasia>"}'        # 201 {name, stored:true}
+# jalankan gateway (uji: --duration SEC; produksi: tanpa --duration = jalan terus):
+bun src/gateway.ts --port 3032 --target http://127.0.0.1:3031 --duration 300
+# pakai lewat gateway (token di header):
+curl -s -H "x-dhos-gateway-token: <nilai-rahasia>" http://127.0.0.1:3032/api/events?limit=1
+```
+
+### 7c.2 Daemon mode (slice-1c, run-38) — ops/start_daemon.sh + ops/stop_daemon.sh
+
+Supervisor control plane: `start_daemon.sh` me-rm `ops/.daemon.stop` (start sah =
+kill-switch dicabut), detach via setsid nohup (pidfile `ops/.daemon.pid`), memulai /
+meng-adopt control plane :3031 (anti spawn dobel), lalu health loop tiap 30 dtk
+(env `DHOS_DAEMON_INTERVAL`) — beat `GET /api/events?limit=1` di-append ke
+`ops/daemon_health.log` (ts + code). Health gagal 3× berturut → RESTART control
+plane (kill lama + fuser fallback + setsid ulang; baris RESTART di log). Kill-switch:
+`ops/.daemon.stop` ada → supervisor exit BERSIH tanpa resurrect (rm pidfile).
+`stop_daemon.sh`: touch `.daemon.stop` → kill supervisor → kill CP anak → fuser
+fallback → verifikasi :3031 bebas (exit 1 bila masih hidup).
+
+```bash
+cd /home/z/my-project/dhaheros
+bash ops/start_daemon.sh          # start + health loop (idempotent)
+tail -f ops/daemon_health.log     # beat code=200 tiap interval
+bash ops/stop_daemon.sh           # stop wajib (port bebas terverifikasi)
+```
+
+Integrasi: `ops/stop_safely.sh` dan `verify_at.sh` touch `ops/.daemon.stop` paling
+awal — daemon tidak pernah resurrect :3031 selama skenario stop / fresh-db verify.
+Bukti AT-DM-01 (skenario ops manual, di luar 63 AT): start → beat code=200 → kill -9
+CP → 3× FAIL → RESTART → health pulih → stop_daemon → :3031 bebas + pidfile bersih
+(log: `ops/daemon_health.log` run-38).
 
 ## 8. Verify ulang (bukti acceptance)
 

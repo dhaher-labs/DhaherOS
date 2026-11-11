@@ -14,6 +14,9 @@ PIDFILE="$ROOT/logs/stop_safely.pid"
 RESULT="$ROOT/logs/stop_safely_results.txt"
 
 mkdir -p "$ROOT/logs" "$ROOT/workspaces"
+# Fase 9 slice-1c (run-38): kill-switch daemon — supervisor (ops/start_daemon.sh) tidak
+# resurrect :3031 selama skenario stop/verify (health loop exit bersih saat file ada).
+mkdir -p "$ROOT/ops"; touch "$ROOT/ops/.daemon.stop"
 : > "$RESULT"
 PASS=0; FAIL=0
 record() {
