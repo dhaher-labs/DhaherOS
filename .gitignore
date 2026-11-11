@@ -52,3 +52,6 @@ prompt
 server.log
 # Skills directory
 /skills/
+# task 34-b tailscale-prep: infra tailscale JANGAN masuk repo
+/.tailscale_state/
+/tools/tailscale/
