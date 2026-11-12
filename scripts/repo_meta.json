@@ -2,7 +2,7 @@
   "name": "DhaherOS",
   "description": "DhaherOS — AI control & operations plane. Continuation of BlackHornet v7.0.0 (rebrand 2026-11-11 per DL-37).",
   "homepage": "",
-  "version": "0.33.0",
+  "version": "0.34.0",
   "topics": [
     "dhaheros",
     "ai-control-plane",
@@ -33,5 +33,11 @@
     "https://codeberg.org/mulkymalikuldhr/dhaheros.git",
     "https://codeberg.org/Dhaher-Labs/dhaheros.git",
     "https://gitlab.com/mulkymalikuldhr/dhaheros.git"
-  ]
+  ],
+  "last_push": {
+    "commit": "c84be7d",
+    "ts": "2026-11-12T06:11:34Z",
+    "remotes_ok": 5,
+    "note": "fase10 gap closure 75/75 AT + plan v1.6 sync + control-plane prototype snapshot"
+  }
 }
