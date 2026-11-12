@@ -1,0 +1,61 @@
+FINGERPRINT — Tailscale node: dhaheros-sandbox
+==============================================
+Tanggal pencatatan : 2026-11-12 10:42 WIB (Asia/Jakarta)
+Dibuat oleh        : task 58-a (docs-sync) — mandate pemilik 2026-11-12
+File ini hanya berisi data PUBLIK. No private keys in this file
+(tidak ada auth key, secret, node key, maupun private key di file ini).
+
+IDENTITAS
+  hostname (tailscale) : dhaheros-sandbox
+  tailnet              : kymulky@
+  IP BARU              : 100.94.96.22
+  IP LAMA (DEPRECATED) : 100.118.62.94 — deprecated sejak recycle/re-provision
+                         sandbox 2026-11-12 00:08 WIB
+  Riwayat IP ringkas   : 100.118.62.94 (node awal)
+                         -> 100.86.255.48 (ts-restore task 58-b, 2026-11-11 20:23 WIB)
+                         -> 100.94.96.22 (pasca recycle 2026-11-12 00:08 WIB) [saat ini]
+
+TAILSCALE VERSION OUTPUT
+  Perintah yang dimandatkan (dijalankan persis seperti di bawah):
+    $ /home/z/my-project/tools/tailscale/tailscale --socket=/home/z/my-project/tools/tailscale/tailscaled.sock version
+  Output aktual (2026-11-12 10:42 WIB):
+    /bin/bash: line 1: /home/z/my-project/tools/tailscale/tailscale: No such file or directory
+    exit code: 127
+
+STATUS (bukti online)
+  Perintah yang dimandatkan:
+    $ tailscale status | grep dhaheros-sandbox
+  Output aktual (2026-11-12 10:42 WIB):
+    /bin/bash: line 1: tailscale: command not found
+    exit code: 127
+  Pengecekan lanjutan pada waktu yang sama: tidak ada proses tailscaled berjalan
+  (ps aux), tidak ada socket /var/run/tailscale/ atau /run/tailscale/, dan binari
+  tailscale/tailscaled tidak ditemukan di PATH, /usr/local/bin, /usr/bin, /opt,
+  maupun /home/z. Bukti online LIVE tidak dapat diambil di sesi ini.
+
+CATATAN DISKREPANSI (penting, jujur-atas-bukti)
+  Instruksi task 58-a menyatakan /home/z/my-project/tools/tailscale/ "baru saja
+  di-recreate (binaries v1.104.6)", namun saat file ini ditulis direktori tersebut
+  TIDAK ADA (direktori tools/ pun tidak ada; direktori ini dibuat ulang oleh 58-a
+  hanya untuk menampung FINGERPRINT.txt). Versi "1.104.6
+  (1.104.6-t3b273a64c-gdf9d2ed85)" pada catatan ini berasal dari riwayat
+  .dhaheros-presence.json (node sebelumnya, tercatat online 2026-11-11), BUKAN dari
+  output live di sesi ini. Bila binari memang diharapkan ada, task 58-b
+  (ts-restore) perlu menjalankan reinstall ulang dan memperbarui file ini
+  dengan output `tailscale version` + `tailscale status` yang benar.
+
+REFERENSI TERKAIT (data publik, historis — node sebelumnya)
+  Sumber: /home/z/my-project/.dhaheros-presence.json (tercatat 2026-11-11)
+  dns_name historis : dhaheros-sandbox-1.tail429060.ts.net.
+  online (saat itu) : true
+
+PERNYATAAN AKHIR
+  No private keys in this file — hanya hostname, IP tailscale, nama tailnet,
+  riwayat versi, dan status perintah. Data sensitif tidak pernah ditulis ke file ini.
+
+## LIVE UPDATE 2026-11-12 (pasca re-provision kedua)
+- hostname: dhaheros-sandbox-1 (node lama 'dhaheros-sandbox' masih terdaftar offline di tailnet — pemilik dapat menghapusnya dari admin console bila diinginkan)
+- IP aktif: 100.119.40.62 (IP lama 100.94.96.22 offline; 100.118.62.94 deprecated)
+- tailnet: kymulky@ | binary: tailscale v1.104.6 (pkgs.tailscale.com official, userspace-networking)
+- socks5 127.0.0.1:1055 probe google.com = 200 OK
+- no private keys in this file

@@ -89,16 +89,18 @@ function SourceRow({
         <Badge variant="outline" className="font-mono text-[10px] text-foreground/70">
           {s.chunk_count} chunk{s.chunk_count === 1 ? "" : "s"}
         </Badge>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="ml-auto h-7 text-red-400 hover:bg-red-500/10 hover:text-red-300"
-          disabled={revoking}
-          onClick={() => onRevoke(s)}
-        >
-          <Trash2 className="size-3.5" />
-          Revoke
-        </Button>
+        {s.status === "granted" ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="ml-auto h-7 text-red-400 hover:bg-red-500/10 hover:text-red-300"
+            disabled={revoking}
+            onClick={() => onRevoke(s)}
+          >
+            <Trash2 className="size-3.5" />
+            Revoke
+          </Button>
+        ) : null}
       </div>
       {s.source_sha256 ? (
         <p className="mt-1 font-mono text-[10px] text-muted-foreground/60">

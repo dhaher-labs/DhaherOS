@@ -1,6 +1,6 @@
 {
   "node": "dhaheros-sandbox",
-  "ip": "100.86.255.48",
+  "ip": "100.119.40.62",
   "fingerprints": {
     "tailscale_node_id": "n1hhTJWF5E11CNTRL",
     "public_key_hex": "nodekey:9b8abc6bf6e4943b3fa0eea0bce4507ddc04f036e9ba5c559aaaf570d556ff30",
@@ -25,6 +25,8 @@
   ],
   "created_at": "2026-11-11T17:28:43+07:00",
   "timezone": "Asia/Jakarta (WIB)",
+  "updated_at": "2026-11-12T04:04:53.931123",
+  "ip_update_note": "docs-sync 58-a (2026-11-12 ~10:42 WIB): field ip diperbarui ke 100.94.96.22 pasca recycle/re-provision 2026-11-12 00:08 WIB (riwayat: 100.118.62.94 -> 100.86.255.48 -> 100.94.96.22); IP lama 100.118.62.94 DEPRECATED. Blok fingerprints di bawah adalah data historis node sebelumnya (tidak terverifikasi ulang - binari tailscale tidak ada di sandbox saat update; lihat tools/tailscale/FINGERPRINT.txt).",
   "previous_fingerprints": {
     "tailscale_node_id": "nWF1rR1Rmf11CNTRL",
     "public_key_hex": "nodekey:4dfe6d85a53706a1f3d4ffd7b2b276c4bf42415627587bcc5c57e389b4363e5e",
@@ -41,5 +43,7 @@
     "note": "hanya data PUBLIK; private key tidak pernah ditulis"
   },
   "reinstalled_at": "2026-11-11T20:23:08+07:00",
-  "reinstall_note": "Task 58-b ts-restore: binari+wrapper+FINGERPRINT hilang pasca recycle; reinstall 1.104.6 amd64 dari pkgs.tailscale.com; auth ulang via authkey in-memory (state tidak selamat); IP berubah 100.118.62.94 -> 100.86.255.48"
+  "reinstall_note": "Task 58-b ts-restore: binari+wrapper+FINGERPRINT hilang pasca recycle; reinstall 1.104.6 amd64 dari pkgs.tailscale.com; auth ulang via authkey in-memory (state tidak selamat); IP berubah 100.118.62.94 -> 100.86.255.48",
+  "hostname": "dhaheros-sandbox-1",
+  "ip_history_note": "100.118.62.94 -> 100.94.96.22 -> 100.119.40.62 (recycle 2026-11-12; node lama offline di tailnet, identitas baru dgn suffix -1)"
 }

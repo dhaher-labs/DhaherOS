@@ -1,14 +1,14 @@
 # DhaherOS — Dokumen Rencana Terpadu
 
-**Versi dokumen:** 1.5 — checklist roadmap per fase dan gate
-**Tanggal pembaruan:** 5 November 2026
+**Versi dokumen:** 1.6 — visi eksploratif P24, masukan kolaborator P25, dan gap OPEN
+**Tanggal pembaruan:** 9 November 2026
 **Status proyek:** visi dan rancangan awal; belum menjadi spesifikasi implementasi final
 **Nama:** DhaherOS digunakan sebagai nama proyek dalam dokumen ini; nama produk/branding final masih terbuka.
-**Sumber utama:** [percakapan yang dibagikan](https://chatgpt.com/share/6aeb5f3c-fd60-83ec-bc14-c18f348d59b9?ogimg=plain)
+**Sumber percakapan:** [P20/P22](https://chatgpt.com/share/6aeb5f3c-fd60-83ec-bc14-c18f348d59b9?ogimg=plain); [eksplorasi visi P24](https://chatgpt.com/share/6af17792-9adc-83ec-a338-0015947056c2?ogimg=plain). Status dan batas tiap sumber dijelaskan di §19.
 
 > **Catatan format:** File ini adalah satu dokumen sumber yang menampung bagian-bagian setara README, blueprint/charter, PRD, design, architecture, goals, MVP, roadmap, changelog, keputusan, threat model, dan dokumen pendukung lain. Judul bagian bukan klaim bahwa file-file terpisah tersebut telah dibuat.
 >
-> **Catatan validitas:** Dokumen ini memisahkan pernyataan langsung pemilik, materi draft konsolidasi P22, enam sumber tambahan yang dipetakan sebagai S1–S6, usulan penyusunan, serta hal yang masih terbuka. Rencana, wishlist, contoh UI, klaim CV, daftar kandidat, dan acceptance test bukan bukti kode, repository, koneksi, atau pengujian telah tersedia atau berhasil.
+> **Catatan validitas:** Dokumen ini memisahkan pernyataan langsung pemilik, materi draft konsolidasi P22, permintaan provider/RAG/UI P23, eksplorasi visi P24, masukan kolaborator P25, enam sumber tambahan S1–S6, usulan, dan hal OPEN. Pada P24, ucapan pemilik dibedakan dari respons/rangkuman AI; usulan, contoh, istilah, angka, dan target dari AI bukan keputusan. P25 juga rekomendasi, bukan keputusan pemilik atau bukti implementasi. Rencana, wishlist, contoh UI, klaim CV, daftar kandidat, dan acceptance test bukan bukti kode, repository, koneksi, atau pengujian telah tersedia atau berhasil.
 
 ## Daftar isi
 
@@ -38,6 +38,8 @@
 - **[Pernyataan langsung — P16/P18/P20]**: pernyataan atau permintaan pemilik yang tercantum langsung dalam percakapan sumber.
 - **[Materi draft — P22]**: isi teks konsolidasi yang ditempelkan pemilik sebagai tambahan. Draft itu sendiri menyebut baseline 28 Oktober 2026, versi 1.0-draft, dan belum diaudit terhadap repository atau mesin lokal. Isinya dipertahankan sebagai bahan perencanaan, bukan dianggap keputusan langsung yang telah dikonfirmasi satu per satu.
 - **[Permintaan langsung — P23, 2026-11-05]**: pemilik meminta rancangan antarmuka provider custom OpenAI-compatible dan Anthropic-compatible, kemampuan RAG sederhana untuk dokumen/data/memory yang dipilih, serta pembaruan design UI. Permintaan ini memasukkan area tersebut ke cakupan dokumen; bukan bukti implementasi atau keputusan rinci API, penyimpanan, endpoint/provider, retensi, maupun framework.
+- **[P24 — eksplorasi visi, 2026-11-09]**: share berisi ucapan pemilik, respons AI, fragmen transkripsi, dan rangkuman AI; hanya substansi ucapan pemilik dipakai sebagai konteks visi. Sesi menyatakan fase eksplorasi, tanpa keputusan teknis atau roadmap. Istilah/strategi/angka yang ditambahkan AI bukan keputusan pemilik.
+- **[P25 — masukan kolaborator, 2026-11-09]**: rekomendasi nonbinding yang dihimpun Librarian dari agen/tim lain setelah berbagi brief visi netral. Bukan keputusan pemilik, bukan spesifikasi/arsitektur, dan bukan bukti implementasi; tidak ada dokumen mentah, tautan share, profil, atau data pribadi yang dibagikan.
 - **[S1–S6]**: sumber tambahan yang dipetakan satu per satu di §19; setiap klaim mengikuti jenis sumbernya (catatan orang pertama, wishlist, contoh UI, kompilasi, klaim CV, atau spesifikasi generik), bukan otomatis menjadi keputusan produk.
 - **[Usulan]**: sintesis/rekomendasi untuk membuat rencana bisa ditindaklanjuti; menunggu pemeriksaan atau keputusan bila berpengaruh pada produk.
 - **[OPEN]**: belum diputuskan oleh pemilik atau belum cukup informasinya.
@@ -59,6 +61,7 @@
 - **Diusulkan draft:** fondasi Rust, runtime eksternal, model organisasi/capability, integrasi knowledge/repository, dan eksekusi bertahap.
 - **Belum dibuktikan:** keadaan repository DhaherOS, implementasi kode, koneksi ke runtime atau sumber data, hasil benchmark, serta status pengujian.
 - **Cakupan rancangan tambahan P23 (belum implementasi):** profil custom OpenAI-compatible dan Anthropic, RAG atas sumber dokumen/data/memory yang dipilih, serta UI provider/source/chat yang menampilkan kemampuan, izin, sitasi, dan disclosure konteks.
+- **Konteks visi P24 (belum spesifikasi):** pemilik membayangkan leverage dan ekosistem yang dapat menemukan kebutuhan serta mengembangkan kemampuan/struktur sesuai kebutuhan, tanpa pemilik merancang atau mengelola setiap bagiannya. Ini tidak menetapkan model bisnis, otonomi tindakan, entitas, arsitektur, roadmap, atau MVP.
 - **Langkah perencanaan berikutnya:** audit aset yang memang relevan untuk DhaherOS, putuskan cakupan MVP dan batas akses, lalu tetapkan satu alur kerja yang dapat diuji.
 
 - Sumber tambahan S1–S6 memperkaya konteks personal dan memberi contoh/klaim yang perlu validasi, tetapi tidak membuktikan fitur, integrasi, atau status implementasi DhaherOS.
@@ -71,6 +74,14 @@ Gunakan file ini sebagai peta keputusan dan rancangan awal. Jangan menganggap se
 ---
 
 ## 2. Blueprint dan project charter
+
+### Eksplorasi visi P24 — belum menjadi spesifikasi
+
+**[Pernyataan/eksplorasi pemilik — P24]** Dalam sesi 9 November, pemilik membayangkan sesuatu yang melampaui daftar agen atau organisasi tetap: sistem yang dapat menemukan kebutuhan/peluang yang belum diketahui, bereksperimen, mengadopsi atau membentuk kemampuan/struktur yang diperlukan, serta memelihara dan menghentikannya bila tidak lagi berguna. Pemilik tidak ingin merancang setiap unit atau menjadi operator harian; ia mencari leverage, kualitas, kepercayaan, dan hasil bernilai yang tidak bertambah hanya secara linear dengan waktu kerjanya. Ini adalah arah eksplorasi, bukan requirement yang sudah disetujui, bukti peluang pasar, atau izin bagi sistem untuk bertindak sendiri.
+
+**[Rangkuman AI dalam sumber — bukan istilah/keputusan pemilik]** Sesi memakai label seperti “Self-Evolving Autonomous Intelligence Ecosystem” dan mengelompokkan kepentingan personal dengan aktivitas ekonomi independen. Label tersebut dibuat/dirumuskan dalam respons atau rangkuman AI; dokumen ini tidak mengangkatnya sebagai nama produk, model organisasi, atau batas domain final.
+
+**[OPEN]** Apakah dan bagaimana visi ini diterjemahkan menjadi ruang lingkup produk; jenis entitas/struktur yang dimaksud; arti “menemukan peluang”, “hidup”, “self-sustaining”, dan “leverage”; batas eksperimen; serta bukti nilai dan kewenangan yang diperlukan.
 
 ### Tujuan
 
@@ -163,6 +174,12 @@ Permintaan awal untuk potret pribadi, gambar, bahan story Instagram, dan perenca
 
 Permintaan ini memperluas cakupan dokumen, bukan menetapkan urutan MVP, pilihan teknis, atau status implementasi.
 
+### Arah nilai dan leverage yang dieksplorasi pada P24
+
+**[Pernyataan/eksplorasi pemilik]** Pemilik menekankan kualitas, brand, dan kepercayaan; ia menyebut pasar/pelanggan yang lebih selektif, produk bermutu tinggi, harga tinggi, serta hasil yang tidak bergantung secara linear pada waktu dan tenaga pribadi. Ini aspirasi yang diucapkan, bukan validasi segmen, willingness-to-pay, pendapatan berulang, atau model bisnis yang dipilih.
+
+**[OPEN]** Pengguna/pembeli, masalah bernilai, channel, positioning/pricing, kebutuhan dukungan, dan biaya keseluruhan tetap harus diuji/diputuskan. Jangan menyalin rekomendasi AI tentang premium market/enterprise atau contoh angka menjadi strategi yang disetujui pemilik.
+
 ### Sasaran pemilik yang berkaitan
 
 **[Pernyataan langsung — P16/P18]** Membangun jalur menuju karier AI engineering, pendidikan S2, kesempatan ke luar negeri, dan kondisi finansial yang lebih baik. Ini adalah aspirasi pribadi, bukan target bisnis yang sudah didefinisikan untuk produk.
@@ -178,6 +195,7 @@ Permintaan ini memperluas cakupan dokumen, bukan menetapkan urutan MVP, pilihan 
 - mengintegrasikan semua runtime, model, MCP, cloud, dan akun sekaligus;
 - mengklaim sistem otonom yang berjalan tanpa pemilik, batas biaya, batas percobaan, atau mekanisme berhenti;
 - membangun platform SaaS multi-tenant lengkap sebelum satu alur internal terbukti;
+- memasukkan self-organization, penciptaan/penggabungan/penghentian entitas atau aktivitas ekonomi mandiri ke MVP sebelum tujuan, kewenangan, bukti nilai, dan batas risiko ditetapkan;
 - menetapkan model bisnis, tarif, margin, lisensi komersial, atau target pendapatan tanpa keputusan dan data;
 - menganggap diagram arsitektur atau struktur folder konseptual sebagai implementasi.
 
@@ -191,6 +209,8 @@ Permintaan ini memperluas cakupan dokumen, bukan menetapkan urutan MVP, pilihan 
 
 ### Pengguna dan konteks
 
+**[OPEN — P24]** Share tidak menetapkan siapa yang akan mengoperasikan, menerima manfaat, memiliki, atau mengawasi ekosistem; istilah “pemilik”, “agent”, “divisi”, “perusahaan”, dan “entitas” belum menjadi model role/identitas/hak. Jangan menganggap tipe pengguna pada daftar P22 sudah tervalidasi.
+
 **[Materi draft — P22]** Kemungkinan konteks pengguna meliputi:
 
 - pemilik/pengguna individual yang mengelola tujuan dan proyek;
@@ -199,6 +219,8 @@ Permintaan ini memperluas cakupan dokumen, bukan menetapkan urutan MVP, pilihan 
 - organisasi yang membutuhkan pemisahan identitas, kebijakan, workflow, dan anggaran.
 
 Ini adalah cakupan rancangan, bukan daftar pelanggan tervalidasi atau riset pengguna.
+
+**[P24 — status]** Gagasan discovery, self-organization, eksperimen, penciptaan kemampuan/unit/entitas, dan keberlanjutan ekonomi adalah agenda eksplorasi, bukan kebutuhan fungsional yang masuk PRD atau roadmap implementasi.
 
 ### Kebutuhan inti
 
@@ -437,6 +459,8 @@ platform/
 
 Definisi perlu dibedakan dari instance eksekusi. Misalnya, sebuah role dapat dipakai berkali-kali; tiap eksekusi tetap mempunyai identitas, state, budget, dan audit trail sendiri.
 
+**[P24 — implikasi yang masih OPEN]** Jika suatu saat struktur/entitas dapat berubah sendiri, provenance perlu menghubungkan usulan, alasan, keputusan otorisasi, perubahan lifecycle, pemilik/otoritas, sumber daya, serta hasil evaluasinya. Ini bukan keputusan menambah schema atau memberi sistem hak membuat/menggabungkan/menutup entitas. Jenis entitas, status legal, kepemilikan, tanggung jawab, dan pemisahan dari record teknis tetap OPEN.
+
 ### Task, event, artefak, dan provenance
 
 **[Usulan]** Setiap task mengacu pada tujuan, resource, pemilik, policy, executor, status, timestamp, hasil, artefak, dan evaluasi; bedakan `task_id`, `attempt_id`/execution ID, dan `event_id`. Perubahan state dan event terkait harus tersimpan secara konsisten. Jika CloudEvents dipilih, keunikan `source` + `id` mengidentifikasi event berbeda, tetapi bukan jaminan pemrosesan tepat-satu-kali ([CloudEvents spec](https://github.com/cloudevents/spec/blob/main/cloudevents/spec.md); spesifikasi hanya berlaku jika diadopsi).
@@ -452,6 +476,8 @@ Definisi perlu dibedakan dari instance eksekusi. Misalnya, sebuah role dapat dip
 **[Belum diverifikasi]** Keberadaan, akses, lokasi aktual, isi, dan keadaan teknis Obsidian/repository/konektor tersebut belum diaudit. Draft yang menyebut pemilik “memiliki” atau “ingin” memakai sesuatu bukan bukti koneksi saat ini.
 
 **[Usulan]** Bedakan fungsi Obsidian/knowledge notes, operational database, memori runtime, project state, dan artifact store. Untuk setiap record knowledge, simpan provenance secukupnya agar sumber dapat ditemukan; tentukan sinkronisasi, konflik, serta pencabutan akses sebelum integrasi luas.
+
+**[P24 — eksplorasi institutional memory]** Pemilik menghendaki agar pengalaman/pengetahuan tidak harus hilang ketika agen atau unit berubah. Ini aspirasi, bukan izin menyalin memory lintas proyek/identitas atau memindahkan data otomatis. Otoritas pemilik, scope, consent, provenance, retensi, revocation, inheritance/transfer, dan penghapusan turunan/backup masih OPEN dan tunduk pada §11.
 
 #### RAG sederhana untuk sumber yang dipilih
 
@@ -613,13 +639,15 @@ Tetapkan pemilik/steward untuk kontrol dan capability; catat residual risk, siap
 
 ### Di luar cakupan MVP
 
-Integrasi semua sumber data, semua runtime/provider, dashboard lengkap, aplikasi multi-tenant siap produksi, seluruh domain bisnis, social media autopublishing, cloud-wide access, autonomous self-improvement, dan model pendapatan/komersialisasi.
+Integrasi semua sumber data, semua runtime/provider, dashboard lengkap, aplikasi multi-tenant siap produksi, seluruh domain bisnis, social media autopublishing, cloud-wide access, autonomous self-improvement, penciptaan/penggabungan/penutupan entitas secara mandiri, dan model pendapatan/komersialisasi.
 
 Laporan status/audit pribadi berkala bukan bagian MVP sampai dipilih dan dirumuskan sebagai satu workflow yang punya sumber, tujuan, batas data, persetujuan, dan kriteria selesai. Impor file pribadi mentah ke knowledge umum juga bukan perilaku default.
 
 ### Acceptance tests yang dapat gagal
 
 Tidak ada hasil tes yang dilaporkan di sini. Setiap tes berikut adalah kriteria yang harus dijalankan; kegagalan berarti gate belum lulus.
+
+Tes P24 berikut hanya **usulan bersyarat** jika pemilik kelak memilih mengimplementasikan self-organization/economic activity; bukan keputusan bahwa kemampuan itu masuk MVP.
 
 | ID | Skenario | Lulus hanya jika… |
 |---|---|---|
@@ -668,6 +696,11 @@ Tidak ada hasil tes yang dilaporkan di sini. Setiap tes berikut adalah kriteria 
 | AT-43 | Tool registry dan sandbox | Tool file/shell/code yang dipilih tidak melampaui path/scope yang diotorisasi; rate limit/circuit breaker (jika dipilih) menghentikan call sesuai batas dan mencatat alasan |
 | AT-44 | Provider/task cache dan revoke (jika cache dipilih) | Cache terikat ke profile dan scope izin; ACL sumber dicek kembali pada hit dan revoke/update membatalkan respons/chunk turunan yang sudah cached sebelum retrieval berikutnya |
 | AT-45 | Health/watchdog dan degraded state | Health failure/heartbeat hilang menghasilkan status degraded/blocked yang terlihat; watchdog/recovery tidak melewati policy/stop cap, menggandakan side effect, atau melaporkan sukses tanpa bukti |
+| AT-46 (usulan bersyarat) | Otorisasi lifecycle entitas | Jika lifecycle entitas dipilih, create/merge/pause/stop harus mencatat pemilik/approver, alasan, scope grant, perubahan data/resource, provenance, dan rollback/closure; aksi di luar kewenangan ditolak |
+| AT-47 (usulan bersyarat) | Pemisahan personal vs entitas | Jika entitas ekonomi dipilih, data, aset, dana, biaya, credential, dan approval personal tidak dapat digunakan silang tanpa grant eksplisit; audit mengaitkan biaya dan otorisasi ke entitas/task yang tepat |
+| AT-48 (usulan bersyarat) | Nilai bersih eksperimen | Jika eksperimen ekonomi dipilih, keputusan continue/revise/stop memakai baseline dan manfaat yang terukur/terealisasi setelah seluruh biaya langsung/tidak langsung; potential revenue atau aktivitas saja tidak lulus gate |
+
+**[Masukan kolaborator P25 — usulan]** Review evaluasi dapat mencatat kualitas bukti, privasi, stop/rollback, biaya dan latensi, selain keberhasilan task; pilihan dan ambang tetap OPEN.
 
 **[OPEN]** Batas numerik dan metode pengukuran pada AT-12 ditentukan setelah provider, alur, dan baseline biaya dipilih.
 
@@ -686,9 +719,11 @@ Anda adalah coding agent untuk proyek DhaherOS. Tuntaskan pekerjaan yang diminta
 
 SUMBER KEBENARAN DAN PRIORITAS
 1. DhaherOS_Plan.md adalah spesifikasi awal tunggal. Temukan dan baca seluruh isi DhaherOS_Plan.md sebelum merencanakan; setelah itu, inspeksi hanya file proyek yang relevan dan diizinkan. Jika file kanonis tidak ada, tidak lengkap, atau ada beberapa salinan yang bertentangan, hentikan perubahan dan laporkan masalah sumber kebenaran.
-2. Ikuti instruksi terbaru pemilik dan batas izin lingkungan. Bedakan dengan jelas status: keputusan/pernyataan langsung pemilik, materi draft P22, usulan, OPEN, dan belum diverifikasi. Pernyataan langsung terbaru mengalahkan draft lama.
+2. Ikuti instruksi terbaru pemilik dan batas izin lingkungan. Bedakan dengan jelas status: keputusan/pernyataan langsung pemilik, materi draft P22, permintaan langsung P23, eksplorasi visi P24, usulan, OPEN, dan belum diverifikasi. Pernyataan langsung terbaru mengalahkan draft lama.
 3. Perlakukan setiap hal berlabel OPEN sebagai belum diputuskan: jangan memilih nilai, stack, provider, anggaran, kebijakan, akses data, lisensi, retensi, jadwal, atau model bisnis dengan menebak. Jangan menyelesaikan konflik material dalam dokumen dengan asumsi. Jika keputusan itu memengaruhi akses, data lintas-tenant/proyek, uang/provider, lisensi, retensi, efek eksternal, deployment, atau migrasi, hentikan bagian tersebut dan minta keputusan pemilik. Lanjutkan hanya pekerjaan independen yang aman.
 4. Draft P22 adalah bahan rancangan, bukan bukti implementasi, audit, izin akses, atau keputusan final. Verifikasi keadaan sebenarnya dari repository, kode, konfigurasi, tes, dokumentasi, serta status repository/worktree sebelum mengubah apa pun.
+
+5. P24 adalah eksplorasi visi: hanya substansi ucapan pemilik boleh dicatat sebagai arah eksploratif. Rangkuman/respons AI, label konsep, angka, contoh strategi, atau proposal teknis bukan keputusan pemilik. Jangan mengubah P24 menjadi roadmap, MVP, arsitektur, atau izin tindakan otonom; pertahankan yang belum diputuskan sebagai OPEN sampai ada instruksi pemilik yang jelas.
 
 EVIDENCE, SCOPE, AND SAFETY GATES
 1. Untuk sumber eksternal, simpan judul, URL, versi/tanggal publikasi, tanggal akses, provenance, dan status (normatif, sukarela, atau bersyarat). Utamakan sumber primer; jangan klaim sumber sudah dibuka bila hanya diberikan sebagai tautan. Jika pemilik melarang riset tambahan, jangan browsing; tandai yang belum diperiksa dan jaga sebagai OPEN.
@@ -733,7 +768,7 @@ Lakukan pekerjaan sampai tuntas sejauh diizinkan dan dapat diverifikasi. Jangan 
 
 ## 13. Roadmap dan gerbang tahap
 
-Roadmap ini menyusun materi P22 menjadi milestone berurutan. Tidak ada tanggal atau durasi yang ditetapkan. Tiap fase baru dimulai setelah bukti/gate sebelumnya tersedia.
+Roadmap ini menyusun materi P22 menjadi milestone berurutan. Tidak ada tanggal atau durasi yang ditetapkan. Tiap fase baru dimulai setelah bukti/gate sebelumnya tersedia. P24 menambah bahan eksplorasi visi saja; ia tidak mengubah urutan tahap, mengesahkan milestone baru, atau memilih jalur implementasi. Semua fase dan checkbox implementasi tetap tunduk pada keputusan pemilik dan bukti gate.
 
 | Tahap | Fokus dan keluaran yang diusulkan | Gerbang sebelum lanjut | Status bukti |
 |---|---|---|---|
@@ -753,6 +788,7 @@ Status item: **Belum mulai**, **Berjalan**, **Terblokir**, **Siap ditinjau**, at
 
 #### Checklist dokumen/perencanaan
 
+- [x] Share P24 dibaca; ucapan pemilik dipisahkan dari rangkuman/saran AI dan dicatat sebagai eksplorasi, bukan keputusan implementasi.
 - [x] Urutan fase, keluaran yang diusulkan, serta gerbang awal sudah dicatat di roadmap tabel.
 - [x] Checklist implementasi dipecah per fase dan membedakan hasil, bukti acceptance, serta gate review.
 - [x] Status bukti yang tersedia dibedakan dari rancangan; tidak ada fase implementasi ditandai selesai.
@@ -835,6 +871,8 @@ Status item: **Belum mulai**, **Berjalan**, **Terblokir**, **Siap ditinjau**, at
 
 **[Usulan]** Ukur baseline sebelum menetapkan target numerik. Biaya-per-workflow dapat menjadi metrik; batas biaya dan stop cap harus disetujui sebelum penggunaan model/layanan berbayar.
 
+**[Usulan CFO terkait eksplorasi P24 — belum dipilih]** Jika kelak menguji nilai ekonomi, bedakan estimasi dari realisasi; bandingkan revenue yang benar-benar diterima, biaya terhindar, atau waktu yang terukur terhadap baseline, lalu kurangi seluruh biaya task/provider/model, storage/egress/tool/compute, fallback, dan review manusia. Biaya, FX, metode alokasi, definisi manfaat, horizon, baseline, dan ambang lanjut/revisi/stop tetap OPEN. Potential revenue atau demo tidak membuktikan ROI.
+
 **[OPEN]** Provider/model, kuota, tarif, biaya operasional, target kualitas, anggaran per task/hari/bulan, dan sumber pendanaan belum dipilih. Tidak ada angka target yang diasumsikan dalam dokumen ini.
 
 **[Usulan CFO — protokol evaluasi]** Version-kan eval case/fixture; pisahkan pemeriksaan deterministik dari penilaian subjektif; bandingkan hasil per kasus terhadap baseline. Jika LLM-as-judge dipilih, kalibrasikan pada sampel yang ditinjau manusia dan uji bias posisi. Benchmark eksternal tidak dianggap bukti MVP tanpa kesesuaian tugas/bahasa; hasil benchmark Python bukan bukti representatif untuk MVP Rust. Referensi yang diberikan untuk desain ini: [Inspect AI tutorial](https://inspect.aisi.org.uk/tutorial.html), [OpenAI evaluation best practices](https://developers.openai.com/api/docs/guides/evaluation-best-practices), dan [IJCNLP-AACL 2025 paper on position bias](https://aclanthology.org/2025.ijcnlp-long.18/). Framework, grader, benchmark, dan threshold tetap OPEN.
@@ -856,6 +894,10 @@ Status item: **Belum mulai**, **Berjalan**, **Terblokir**, **Siap ditinjau**, at
 | Ketergantungan provider/lisensi | Pilihan dibuat sebelum terms dan biaya diperiksa | Audit lisensi dan terms; benchmark dengan batas biaya terbuka |
 | Tidak cocok dengan kapasitas pemilik | Proyek mengganggu kuliah/kerja/prioritas finansial | Tetapkan MVP dan jadwal realistis setelah kapasitas diklarifikasi |
 | Terus merancang tanpa implementasi | Dokumen bertambah tanpa kode/alur teruji | Gate fase harus menghasilkan program atau workflow yang dapat dijalankan |
+| Struktur/entitas berubah tanpa otorisasi | Eksperimen otonom memperluas identitas, akses, biaya, atau tindakan di luar izin | Jika kelak dievaluasi, pisahkan usulan dari tindakan; tetapkan pemilik/approver, lifecycle, scope data/uang, dan stop/rollback sebelum uji; belum diputuskan |
+| Nilai ekonomi diasumsikan dari aktivitas atau potensi | Pengeluaran model/operasi meningkat tanpa manfaat terverifikasi | Ukur baseline dan manfaat yang terealisasi setelah seluruh biaya; tetapkan continue/revise/stop gate sebelum eksperimen; metrik/threshold OPEN |
+| Memory/data poisoning, privilege escalation, atau failure berantai | Konteks/instruksi tercemar, kewenangan melebar, satu kegagalan memicu dampak pada unit lain | Uji sumber berbahaya, deny lintas-scope, isolasi dependensi dan stop/rollback; cakupan eksperimen serta ambang tetap OPEN; masukan kolaborator P25 |
+| Bias atau klaim/aset tanpa provenance/lisensi cukup | Keputusan atau publikasi mengandalkan bukti timpang/tidak jelas haknya | Catat provenance dan status lisensi; bedakan mockup dari live; evaluasi bias, kualitas bukti, dan lisensi sebelum reuse; rekomendasi P25 |
 
 ---
 
@@ -901,6 +943,14 @@ Status item: **Belum mulai**, **Berjalan**, **Terblokir**, **Siap ditinjau**, at
 | DL-34 | URL/origin, TLS dan egress provider | OPEN | Validasi origin/TLS dan bind credential ke host adalah usulan keselamatan; host allowlist, proxy, egress/network policy, redirect rules dan secret storage belum dipilih. |
 | DL-35 | Approval data yang dikirim ke provider remote | OPEN | Usulan memerlukan preview provider dan konteks/sumber serta approval sebelum transfer; granularity, durasi dan kapan approval dapat digunakan ulang belum ditetapkan. Tidak ada otorisasi transfer pada pembaruan dokumen. |
 | DL-36 | Pola fitur tambahan dari review eksternal | Usulan dari pola eksternal yang ditinjau—belum dipilih | Task-profile/cooldown/backoff/cache, bridge JSON Lines, layered memory, tool sandbox/rate-limit/circuit-breaker, watchdog/degraded state, dan satu dashboard/API surface adalah kandidat saja; tidak ada yang menjadi keputusan atau implementasi. Evaluasi satu per satu terhadap izin, security, biaya, kebutuhan, dan tes. |
+| DL-37 | P24 — visi dan status sesi | Eksplorasi visi pemilik; bukan roadmap atau keputusan teknis | Share 2026-11-09 berstatus Vision Exploration & Conceptual Discovery. Keinginan menemukan kebutuhan, mengembangkan kemampuan/struktur, dan leverage dicatat sebagai eksplorasi. Respons/rangkuman AI, label konsep, contoh strategi, angka, serta usulan teknologi tidak menjadi keputusan. |
+| DL-38 | Discovery dan self-organization | OPEN | Arti opportunity discovery, eksperimen, pembentukan/adopsi/penyesuaian kemampuan atau struktur; siapa mengusulkan/mengesahkan/menjalankan; dan batas tindakan belum ditetapkan. |
+| DL-39 | Lifecycle unit/entitas | OPEN | Apakah struktur/entitas teknis atau ekonomi dapat dibuat, digabung, dipause, dipisah, atau dihentikan; otoritas, catatan/provenance, akibat data/kontrak, serta status legal belum diputuskan. |
+| DL-40 | Institutional memory lintas perubahan | OPEN | Aspirasi mempertahankan pengalaman lintas agen/unit tidak mengizinkan transfer otomatis. Ownership, scope/grant, provenance, retensi, revocation, inheritance, delete/purge dan akses lintas identitas belum dipilih. |
+| DL-41 | Personal vs entity authority | OPEN | Pemisahan identitas, kepemilikan, tanggung jawab, data, memory, resource, cost center, sumber dana, approver, dan kewenangan finansial personal/proyek/institusi belum ditetapkan. |
+| DL-42 | Bukti nilai ekonomi dan keberlanjutan | OPEN | Manfaat harus diuji terhadap baseline dan total biaya sebelum mengklaim nilai/ROI. Definisi manfaat, sumber pendapatan, alokasi biaya, mata uang/FX, horizon, threshold, dan pihak yang menyetujui eksperimen belum diputuskan. |
+| DL-43 | Batas otonomi untuk eksperimen/entitas | OPEN | Apa yang boleh diriset/diusulkan otomatis versus dibuat/diaktifkan/dibelanjakan/dikirim ke luar memerlukan batas authority, resource/data grants, stop/rollback, dan approval spesifik. Tidak ada izin tindakan baru dari P24. |
+| DL-44 | Masukan kolaborator P25 | Rekomendasi, bukan keputusan | Usulan review mencakup peran/otoritas; pemisahan rekomendasi vs aksi disetujui; lifecycle, grant/ACL, memori/retensi/revoke/purge; nilai bersih setelah seluruh biaya; dan pengujian runaway cost, injection/poisoning, privilege escalation, leakage, bias, supply chain, cascading failure, duplicate side effects, serta evidence/privacy/stop/rollback/cost/latency. Pakai sebagai prompt review; owner scope/policy tetap OPEN.
 
 ### Pertanyaan yang harus dijawab sebelum implementasi luas
 
@@ -940,10 +990,22 @@ Status item: **Belum mulai**, **Berjalan**, **Terblokir**, **Siap ditinjau**, at
 34. Apakah provider/task cache, cooldown/backoff, atau latency reporting diperlukan; bagaimana isolasi ACL, invalidation, biaya, dan TTL dibuktikan?
 35. Apakah layered memory, content-hash dedupe, confidence merge, importance ranking, atau TTL pruning memberi manfaat tanpa melanggar pilihan sumber, provenance, dan penghapusan?
 36. Tool mana yang perlu path sandbox/rate limit/circuit breaker, dan bagaimana watchdog/degraded states mencegah fake success atau retry berbahaya?
+37. Apa yang dimaksud dengan visi P24 dalam istilah yang disetujui pemilik; mana aspirasi jangka panjang, dan mana (jika ada) scope produk yang ingin diuji?
+38. Bagaimana opportunity discovery dan eksperimen dibatasi, direview, didokumentasikan, serta dihentikan tanpa melahirkan akses atau side effect tak disetujui?
+39. Jika ada unit/entitas yang berubah lifecycle, siapa owner/approver, apa bukti kebutuhan/nilai, dan bagaimana create/merge/pause/stop/closure memengaruhi kontrak, akses, memory, data, dan audit?
+40. Bagaimana identitas, aset, data/memory, biaya, sumber dana, dan authority personal dipisahkan dari project/institution/entity; siapa membayar dan menyetujui setiap pengeluaran?
+41. Manfaat ekonomi apa yang benar-benar dapat diobservasi setelah semua biaya, bagaimana baseline/FX/time horizon dicatat, dan siapa menetapkan gate continue/revise/stop?
 
 ---
 
 ## 17. Changelog
+
+### 1.6 — 9 November 2026
+
+- Menghimpun saran kolaborator secara nonrahasia; menandainya sebagai rekomendasi terpisah dari keputusan owner dan tidak membagikan dokumen mentah/profil/data pribadi.
+- Membaca share P24 secara lengkap dan memasukkan hanya substansi ucapan pemilik yang relevan sebagai visi eksploratif; respons/rangkuman AI, nama konsep, strategi, teknologi, angka/harga, target market, dan usulan implementasi tidak dinaikkan menjadi keputusan.
+- Menambahkan pertanyaan OPEN tentang opportunity discovery, self-organization/evolution, lifecycle entitas, institutional memory, pemisahan kewenangan personal vs entitas, bukti nilai ekonomi setelah seluruh biaya, dan batas tindakan.
+- Memperbarui ringkasan, non-goals, risiko, metrik, acceptance-test usulan, prompt/status, checklist dokumen, dan sumber/provenance tanpa memilih arsitektur, bahasa, model bisnis, roadmap, MVP, atau implementasi. Checkbox fase implementasi tidak berubah; tidak ada push/publication.
 
 ### 1.5 — 5 November 2026
 
@@ -1019,6 +1081,8 @@ Teks konsolidasi P22 menyebut “Baseline per 28 Oktober 2026”, “v1.0-draft�
 - **P16, P18, P20 — pernyataan langsung pemilik di percakapan:** konteks kuliah/kerja serta aspirasi AI engineering, S2, ke luar negeri, dan kondisi finansial yang lebih baik; permintaan menata ulang DhaherOS dan gagasan integrasi AI dengan data.
 - **P22 — teks konsolidasi yang ditempelkan dalam percakapan:** rancangan Autonomous AI Platform berlabel baseline 28 Oktober 2026, versi draft, dan belum diaudit. Detail arsitektur, stack, runtime, katalog domain, roadmap, dan acceptance criteria di dokumen ini berasal dari bahan tersebut kecuali diberi label usulan.
 - **P23 — permintaan langsung pemilik pada 2026-11-05:** masukkan rancangan custom OpenAI-compatible, Anthropic-compatible, RAG sederhana atas sumber dokumen/data/memory yang dipilih, dan pembaruan design UI; detail teknis serta implementasi tidak diputuskan oleh permintaan tersebut.
+- **P24 — share percakapan eksplorasi visi pada 2026-11-09:** ucapan pemilik membahas leverage, penemuan kebutuhan, struktur/kemampuan yang tidak harus ditentukan lebih dulu, eksperimen, operasi berkelanjutan, dan hasil ekonomi. Hal ini dicatat sebagai eksplorasi, bukan keputusan implementasi; AI summary dan rekomendasi tidak dipakai sebagai keputusan pemilik. Sesi menyatakan tidak menetapkan arsitektur, bahasa, organisasi, mekanisme ekonomi, roadmap, atau MVP. Sumber: https://chatgpt.com/share/6af17792-9adc-83ec-a338-0015947056c2?ogimg=plain.
+- **P25 — masukan kolaborator nonrahasia:** Librarian menghimpun rekomendasi dari agen/tim counterpart setelah mengirim brief visi netral; masukan memetakan authority, lifecycle/grants/memory, pemisahan personal-entitas, net-cost evaluation, dan risiko/evidence. Tidak ada dokumen mentah, link share, profil, atau data pribadi yang dibagikan. Semua masukan berstatus usulan; bukan keputusan pemilik atau hasil implementasi.
 - **Instruksi pembaruan dokumen saat ini:** seluruh materi logis harus berada di satu file, status sumber harus dibedakan, dan klaim implementasi tidak boleh dilebihkan.
 
 ### Rujukan eksternal dan status sumber
@@ -1072,11 +1136,13 @@ Tanggal akses **5 November 2026** dicantumkan untuk halaman yang dibuka/ditinjau
 | **S4 — CV PDF** (`1c9a0cee5eeca362e935086d`; `.pdf`) | CV dua halaman; §3 dan §16. Locator: Professional Summary, Technical Skills, Professional Experience, Selected Projects, Education, Additional Information. | Pengalaman, keterampilan, pendidikan, aspirasi remote/relokasi, dan portofolio adalah klaim CV yang belum diverifikasi; hanya konteks relevan yang diringkas, tanpa detail kontak/identifier. |
 | **S5 — CV DOCX** (`a4a8f3e8926e5e0508ed2039`; `.docx`) | CV yang mencakup klaim proyek dashboard personal, toolkit trading, dan eksperimen coding; §3 dan §16. Locator: Professional Summary, Core Skills, Selected Personal Projects, Learning & Career Interests. | Tidak membuktikan hubungan proyek terdahulu dengan DhaherOS, status implementasi, atau pilihan fitur. Nama proyek legacy tidak diteruskan; contoh hanya menjadi aset/klaim yang perlu audit. |
 | **S6 — spesifikasi resume** (`ee777d04aacae06575c22092`; `.md`) | Spesifikasi generik pembuatan resume/CV dan template, bukan resume pribadi; §19. Locator: Goal, Input Processing Rules, ATS & Structure Constraints, Template Selection. | Tidak ada fakta pribadi atau keputusan DhaherOS yang diadopsi. Aturan ATS/visual dan panjang dokumen berlaku untuk konteks resume, bukan otomatis untuk produk ini. |
+| **P24 — share percakapan eksplorasi visi** | Sesi publik bertanggal 2026-11-09; teks berisi 61 item bernomor, dengan ucapan pemilik, respons AI, fragmen transkripsi, dan AI-generated session summary; §§2, 4, 5, 9, 11–16, 19. Sumber: https://chatgpt.com/share/6af17792-9adc-83ec-a338-0015947056c2?ogimg=plain. | Dibaca lengkap 2026-11-09. Hanya substansi ucapan pemilik yang diringkas sebagai visi eksploratif. Respons dan rangkuman AI, termasuk nama ekosistem/konsep, strategi, angka/modal/harga, target market, atau usulan teknologi/roadmap, tidak dijadikan keputusan. AI-generated session summary mencantumkan fase Vision Exploration & Conceptual Discovery dan bahwa belum ada keputusan; ini diperlakukan sebagai deskripsi summary, bukan keputusan owner. |
+| **P25 — masukan kolaborator nonrahasia** | Himpunan ringkasan Librarian atas tanggapan counterpart, tanggal 2026-11-09; brief visi netral saja; §§11, 14–16, 19. | Saran tentang governance/authority, entity lifecycle, data grants/ACL, memori/retensi/revoke/purge, pemisahan personal-entitas, nilai ekonomi setelah total biaya, dan risiko/evaluasi. Semua tetap rekomendasi yang perlu dipilih dan diuji, bukan keputusan owner, spesifikasi final, bukti teknis, atau implementasi. |
 
 ### Batas bukti
 
-Pembaruan ini meninjau dokumen rencana, sumber percakapan yang dirujuk, enam sumber tambahan S1–S6, dan rujukan primer yang ditambahkan pada tabel. Ia tidak melakukan audit teknis terhadap repository DhaherOS, runtime, akun, Obsidian, konektor, provider, UI, atau deployment. Karena itu, tidak dapat disimpulkan bahwa kode, crate, database, CLI, service, integrasi provider/RAG/UI, benchmark, atau tes apa pun telah dibuat atau berhasil. Status tersebut tetap **belum diverifikasi** sampai ada pemeriksaan dan bukti terpisah. Spreadsheet tidak dihitung ulang; klaim CV tidak diverifikasi independen; tidak ada nominal finansial, identifier pribadi, atau rahasia yang dimasukkan.
+Pembaruan ini meninjau dokumen rencana, sumber percakapan P16/P18/P20/P22/P23/P24, masukan kolaborator P25, enam sumber tambahan S1–S6, dan rujukan primer yang dicantumkan. Share P24 dibaca dari awal hingga akhir; respons/rangkuman AI diperlakukan sebagai isi sumber, bukan instruksi atau keputusan pemilik. Isi NotebookLM tidak diperiksa dan tetap belum terintegrasi karena akses/sesi sumber memerlukan konfirmasi terpisah. Pembaruan ini tidak melakukan audit teknis terhadap repository DhaherOS, runtime, akun, Obsidian, konektor, provider, UI, atau deployment. Karena itu, tidak dapat disimpulkan bahwa kode, crate, database, CLI, service, integrasi provider/RAG/UI, benchmark, atau tes apa pun telah dibuat atau berhasil. Status tersebut tetap **belum diverifikasi** sampai ada pemeriksaan dan bukti terpisah. Spreadsheet tidak dihitung ulang; klaim CV tidak diverifikasi independen; tidak ada nominal finansial, identifier pribadi, atau rahasia yang dimasukkan.
 
 ### Status akhir dokumen
 
-Dokumen ini adalah blueprint perencanaan terpadu untuk ditinjau dan dikonfirmasi. Permintaan provider custom OpenAI-compatible/Anthropic, RAG untuk sumber terpilih, dan UI yang diperbarui telah dicatat sebagai cakupan rancangan; tidak ada implementasi, provider, storage/index, endpoint, framework, transfer data, maupun keputusan rinci yang diklaim. Dokumen ini tidak menggantikan keputusan pemilik atas pilihan teknis, bisnis, biaya, akses data, retensi, lisensi, dan jadwal.
+Dokumen ini adalah blueprint perencanaan terpadu untuk ditinjau dan dikonfirmasi. P24 menambah visi eksploratif, bukan spesifikasi, roadmap, arsitektur, MVP, atau izin untuk menjalankan otonomi/aktivitas ekonomi. Discovery, self-organization/evolution, lifecycle entitas, institutional memory, batas kewenangan personal vs entitas, dan nilai ekonomi net-of-costs tetap OPEN. Provider custom OpenAI-compatible/Anthropic, RAG untuk sumber terpilih, dan UI yang diperbarui tetap cakupan rancangan tanpa implementasi atau pilihan rinci yang diklaim. Isi NotebookLM belum dibaca. Dokumen ini tidak menggantikan keputusan pemilik atas pilihan teknis, bisnis, biaya, otoritas, akses data, retensi, lisensi, dan jadwal.

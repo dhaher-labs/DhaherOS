@@ -140,6 +140,9 @@ export function ingestSource(scope: string, rawPath: string): IngestResult | Den
     source_sha256: sHash,
     chunk_count: chunks.length,
   });
+  // AT-CC-01: ingest baru dgn scope sama → invalidate cache scope tsb (hasil lama bisa
+  // jadi tidak lengkap setelah sumber baru masuk).
+  cacheInvalidateScope(scope);
   return { source_id: id, scope, path: abs, source_sha256: sHash, chunk_count: chunks.length };
 }
 
@@ -158,6 +161,53 @@ export interface SearchResult {
   results: KnowledgeHit[];
   acl_filtered: number; // AT-33: kandidat yang dibuang layer double-check
   content_policy: Record<string, boolean>;
+  cache_hit?: boolean; // Fase 10 (AT-CC-01): true bila hasil datang dari cache in-memory
+}
+
+// ---- Fase 10 (AT-CC-01, plan AT-16): cache retrieval MINIMAL in-memory ----
+// Kunci: scope::query. Cache HANYA penyimpan kandidat hasil pencarian — BUKAN otoritas ACL.
+// Setiap hit tetap di-recheck ACL terkini per kandidat (titik-2 AT-33) sebelum keluar;
+// revoke/ingest meng-invalidate cache (event knowledge_cache_invalidated bila ada entri buang).
+// Tanpa cache ini jalur retrieval tidak berubah (AT-33/AT-34/AT-36 tetap PASS — cache tidak
+// pernah melewati layer ACL).
+interface CacheEntry {
+  results: KnowledgeHit[];
+}
+const retrievalCache = new Map<string, CacheEntry>();
+const RETRIEVAL_CACHE_MAX = 64; // batas memori: evict oldest (insertion order)
+
+function cacheKey(scope: string, query: string): string {
+  return `${scope}::${query}`;
+}
+
+function cachePut(scope: string, query: string, results: KnowledgeHit[]): void {
+  const key = cacheKey(scope, query);
+  if (retrievalCache.size >= RETRIEVAL_CACHE_MAX) {
+    const oldest = retrievalCache.keys().next().value;
+    if (oldest !== undefined) retrievalCache.delete(oldest);
+  }
+  retrievalCache.set(key, { results });
+}
+
+function cacheInvalidateScope(scope: string): number {
+  let n = 0;
+  for (const key of [...retrievalCache.keys()]) {
+    if (key.startsWith(`${scope}::`)) {
+      retrievalCache.delete(key);
+      n++;
+    }
+  }
+  return n;
+}
+
+function cacheInvalidateAll(): number {
+  const n = retrievalCache.size;
+  retrievalCache.clear();
+  return n;
+}
+
+export function retrievalCacheSize(): number {
+  return retrievalCache.size;
 }
 
 // Fase 4 slice-2 — AT-33 (ACL dua titik) + AT-35 + AT-36:
@@ -170,19 +220,32 @@ export interface SearchResult {
 // AT-36: konten hasil retrieval selalu ditandai untrusted=true dan sitasi HANYA
 //   dibangun dari kolom db (source_id/locator/sha256) — konten tak pernah diparse,
 //   dieksekusi, atau dipakai menentukan sitasi/policy.
+// Fase 10 (AT-CC-01): alur cache — (1) cache hit → kandidat dari cache, TAPI titik-2 ACL
+//   recheck tetap jalan per kandidat (sumber revoked/orphan dibuang di sini juga);
+//   (2) cache miss → SQL titik-1 + titik-2 seperti semula, lalu hasil aman dicache.
 export function searchKnowledge(scope: string, query: string): SearchResult | Denial {
   if (typeof scope !== "string" || !scope.trim()) return { status: 400, reason: "scope_wajib" };
   if (typeof query !== "string" || !query.trim()) return { status: 400, reason: "query_wajib" };
-  // Titik 1: kandidat by scope (status TIDAK difilter di sini → titik 2 yang menentukan)
-  const candidates = db
-    .query(
-      `SELECT source_id, scope, locator, sha256, source_sha256, content
+  let candidates: KnowledgeHit[] = [];
+  let cacheHit = false;
+  const cached = retrievalCache.get(cacheKey(scope, query));
+  if (cached) {
+    // Kandidat dari cache — ACL tetap direcheck (titik-2) di loop bawah.
+    candidates = cached.results;
+    cacheHit = true;
+  } else {
+    // Titik 1: kandidat by scope (status TIDAK difilter di sini → titik 2 yang menentukan)
+    candidates = db
+      .query(
+        `SELECT source_id, scope, locator, sha256, source_sha256, content
        FROM knowledge_chunks
        WHERE scope = ? AND instr(lower(content), lower(?)) > 0
        ORDER BY source_id, chunk_index LIMIT 20`
-    )
-    .all(scope, query) as (KnowledgeHit & { untrusted: false })[];
+      )
+      .all(scope, query) as (KnowledgeHit & { untrusted: false })[];
+  }
   // Titik 2 — AT-33 double-check ACL terkini segera sebelum konteks keluar ke model:
+  // berlaku juga untuk kandidat yang datang dari cache (AT-CC-01: ACL direcheck saat hit).
   const results: KnowledgeHit[] = [];
   let aclFiltered = 0;
   for (const c of candidates) {
@@ -195,11 +258,17 @@ export function searchKnowledge(scope: string, query: string): SearchResult | De
     }
     results.push({ ...c, untrusted: true });
   }
+  // Hasil aman yang lolos ACL dicache utk query yang sama (hanya bila tidak dari cache —
+  // isi cache refresh dgn hasil terbaru bila ada yang terbuang).
+  if (results.length > 0 && (!cacheHit || aclFiltered > 0)) {
+    cachePut(scope, query, results);
+  }
   insertEvent(null, "knowledge_query", {
     scope,
     query_len: query.length,
     hit_count: results.length,
     acl_filtered: aclFiltered,
+    cache_hit: cacheHit,
     note: "query tidak disimpan utuh (hanya panjang) — hindari kebocoran pola pencarian",
   });
   if (results.length === 0) {
@@ -208,9 +277,10 @@ export function searchKnowledge(scope: string, query: string): SearchResult | De
       results: [],
       acl_filtered: aclFiltered,
       content_policy: CONTENT_POLICY,
+      cache_hit: cacheHit,
     };
   }
-  return { found: true, results, acl_filtered: aclFiltered, content_policy: CONTENT_POLICY };
+  return { found: true, results, acl_filtered: aclFiltered, content_policy: CONTENT_POLICY, cache_hit: cacheHit };
 }
 
 // AT-36: kebijakan konten retrieval — statis, tidak bisa diubah dari isi dokumen.
@@ -228,7 +298,7 @@ const CONTENT_POLICY: Record<string, boolean> = {
 // (chunk_count=0), status purge tercatat (purge_status='purged' + purge_at).
 // Data turunan yang menyimpan konten = hanya knowledge_chunks (satu-satunya indeks
 // di backend minimal ini) → purge itu = purge turunan konten.
-export function revokeSource(id: string): { revoked: boolean; purged: boolean; chunks_deleted: number } | Denial {
+export function revokeSource(id: string): { revoked: boolean; purged: boolean; chunks_deleted: number; cache_invalidated: number } | Denial {
   const row = db.query("SELECT id, status FROM knowledge_sources WHERE id = ?").get(id) as
     | { id: string; status: string }
     | null;
@@ -240,15 +310,21 @@ export function revokeSource(id: string): { revoked: boolean; purged: boolean; c
     "UPDATE knowledge_sources SET status = 'revoked', purge_status = 'purged', purge_at = ?, chunk_count = 0, updated_at = ? WHERE id = ?",
     [ts, ts, id]
   );
+  // AT-CC-01 (plan AT-16): revoke → invalidate cache retrieval turunan SEKALIGUS — entri cache
+  // dgn query apa pun yang menyimpan hit dari sumber ini tidak boleh dilayani lagi. Cache ini
+  // menyimpan hasil per (scope,query) tanpa rujukan source per entri → invalidate SEMUA entri
+  // (korben sempit, memori in-memory saja) supaya kebijakan cascade revoke aman-by-default.
+  const cacheDropped = cacheInvalidateAll();
   insertEvent(null, "knowledge_revoked", {
     source_id: id,
     from: row.status,
     to: "revoked",
     purge: "full",
     chunks_deleted: del.n,
-    note: "AT-34: retrieval-denied segera + purge chunk/index/turunan",
+    cache_invalidated: cacheDropped,
+    note: "AT-34: retrieval-denied segera + purge chunk/index/turunan; AT-CC-01: cache retrieval turunan ikut diinvalide",
   });
-  return { revoked: true, purged: true, chunks_deleted: del.n };
+  return { revoked: true, purged: true, chunks_deleted: del.n, cache_invalidated: cacheDropped };
 }
 
 export function listSources(): unknown[] {

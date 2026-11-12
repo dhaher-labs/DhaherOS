@@ -42,6 +42,10 @@ CREATE INDEX IF NOT EXISTS idx_events_task ON events(task_id);
 CREATE INDEX IF NOT EXISTS idx_events_type ON events(type);
 `);
 
+// Fase 10 (task 58-b, AT-TR-01 — plan AT-18): kolom korelasi trace — trace_id unik per task,
+// attempt_id naik per retry. Semua kolom ditambah via ALTER idempotent (blok migrasi bawah)
+// agar db lama tetap kompatibel — tanpa env/env-baru, perilaku lama utuh.
+
 export interface TaskRow {
   id: string;
   goal: string;
@@ -57,6 +61,9 @@ export interface TaskRow {
   runtime: string | null; // adapter runtime eksekusi ('bun' | 'node'); NULL = baris lama (bun)
   worker_id: string | null; // Fase 9: identitas worker yang mengklaim (claim/report); NULL = belum diklaim / task inline
   last_heartbeat: string | null; // Fase 9: heartbeat terakhir worker pengklaim (ISO ts); NULL = belum ada heartbeat
+  trace_id: string | null; // Fase 10 (AT-TR-01): korelasi task↔events↔artifacts — unik per task
+  attempt_id: number | null; // Fase 10 (AT-TR-01): mirror attempt (naik per retry); NULL = baris lama
+  reserved_ms: number | null; // Fase 10 (AT-RC-01): reservasi budget global aktif utk task ini (ms); 0/null = tidak mereservasi
   created_at: string;
   updated_at: string;
 }
@@ -67,6 +74,8 @@ export interface EventRow {
   task_id: string | null;
   type: string;
   payload: string;
+  trace_id: string | null; // Fase 10 (AT-TR-01): sama dgn trace_id task pemiliknya (null utk event sistem/baris lama)
+  attempt_id: number | null; // Fase 10 (AT-TR-01): attempt task saat event dicatat
 }
 
 // State machine: transisi invalid ditolak (event transition_denied dicatat).
@@ -108,22 +117,41 @@ export interface NewTask {
   idempotency_key: string | null;
   budget_sec: number | null;
   runtime: string;
+  reserved_ms?: number | null; // Fase 10 (AT-RC-01): reservasi budget global saat create (opsional)
+  trace_id?: string | null; // Fase 10 (AT-TR-01): boleh diisi pemanggil; default digenerate di sini
 }
 
 export function insertTask(t: NewTask): void {
   const ts = now();
+  const traceId = t.trace_id ?? crypto.randomUUID(); // AT-TR-01: trace_id unik per task
+  const reserved = t.reserved_ms ?? 0;
   db.run(
-    "INSERT INTO tasks (id, goal, workspace, command, criteria, timeout_sec, state, idempotency_key, attempt, budget_sec, runtime_used_ms, runtime, created_at, updated_at) VALUES (?,?,?,?,?,?,'planned',?,1,?,0,?,?,?)",
-    [t.id, t.goal, t.workspace, t.command, t.criteria, t.timeout_sec, t.idempotency_key, t.budget_sec, t.runtime, ts, ts]
+    "INSERT INTO tasks (id, goal, workspace, command, criteria, timeout_sec, state, idempotency_key, attempt, budget_sec, runtime_used_ms, runtime, trace_id, attempt_id, reserved_ms, created_at, updated_at) VALUES (?,?,?,?,?,?,'planned',?,1,?,0,?,?,1,?,?,?)",
+    [t.id, t.goal, t.workspace, t.command, t.criteria, t.timeout_sec, t.idempotency_key, t.budget_sec, t.runtime, traceId, reserved, ts, ts]
   );
 }
 
+// AT-TR-01: event milik task otomatis mewarisi trace_id + attempt_id task-nya (korelasi
+// konsisten); event sistem (task_id NULL) → trace_id NULL. Baris lama tanpa kolom → NULL.
 export function insertEvent(taskId: string | null, type: string, payload: Record<string, unknown>): void {
-  db.run("INSERT INTO events (ts, task_id, type, payload) VALUES (?,?,?,?)", [
+  let traceId: string | null = null;
+  let attemptId: number | null = null;
+  if (taskId) {
+    const t = db.query("SELECT trace_id, attempt FROM tasks WHERE id = ?").get(taskId) as
+      | { trace_id: string | null; attempt: number | null }
+      | null;
+    if (t) {
+      traceId = t.trace_id ?? null;
+      attemptId = t.attempt ?? null;
+    }
+  }
+  db.run("INSERT INTO events (ts, task_id, type, payload, trace_id, attempt_id) VALUES (?,?,?,?,?,?)", [
     now(),
     taskId,
     type,
     JSON.stringify(payload),
+    traceId,
+    attemptId,
   ]);
 }
 
@@ -207,9 +235,126 @@ export function addRuntime(id: string, ms: number): void {
 }
 
 export function bumpAttempt(id: string): number {
-  db.run("UPDATE tasks SET attempt = COALESCE(attempt,1) + 1, updated_at = ? WHERE id = ?", [now(), id]);
+  db.run(
+    "UPDATE tasks SET attempt = COALESCE(attempt,1) + 1, attempt_id = COALESCE(attempt,1) + 1, updated_at = ? WHERE id = ?",
+    [now(), id]
+  );
   const t = getTask(id);
   return t?.attempt ?? 1;
+}
+
+// ---- Fase 10 (AT-RC-01, plan AT-24): reservasi budget global ATOMIK ----
+// Dua POST /api/tasks bersamaan dgn sisa budget hanya utk 1 → tepat satu yang berhasil
+// mereservasi; yang lain ditolak budget_exhausted. BEGIN IMMEDIATE memaksa serialisasi
+// check-and-set di level SQLite (bukan read-modify-write yang bisa balapan).
+// Task TANPA budget_sec tidak mereservasi (perilaku lama persis: deny saat used >= cap).
+export interface BudgetReservationResult {
+  ok: boolean;
+  usedMs: number;
+  reservedMs: number;
+  capMs: number;
+  reason?: string;
+}
+
+export function reserveGlobalBudget(reserveMs: number, capSec: number): BudgetReservationResult {
+  const capMs = capSec * 1000;
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    const usedMs = Number(getGlobal("runtime_used_ms") ?? "0");
+    const reservedMs = Number(getGlobal("budget_reserved_ms") ?? "0");
+    let denied: string | null = null;
+    if (reserveMs <= 0) {
+      // tanpa reservasi → semantik lama PERSIS (AT-18 tetap PASS)
+      if (usedMs >= capMs) denied = "global_budget_exhausted";
+    } else {
+      // dgn reservasi: total (terpakai + tereservasi + permintaan) tidak boleh melewati cap
+      if (usedMs >= capMs || usedMs + reservedMs + reserveMs > capMs) {
+        denied = "global_budget_exhausted";
+      }
+    }
+    if (denied) {
+      db.exec("ROLLBACK");
+      return { ok: false, usedMs, reservedMs, capMs, reason: denied };
+    }
+    if (reserveMs > 0) {
+      setGlobal("budget_reserved_ms", String(reservedMs + reserveMs));
+    }
+    db.exec("COMMIT");
+    return { ok: true, usedMs, reservedMs, capMs };
+  } catch (e) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      /* tidak dalam transaksi */
+    }
+    return {
+      ok: false,
+      usedMs: Number(getGlobal("runtime_used_ms") ?? "0"),
+      reservedMs: Number(getGlobal("budget_reserved_ms") ?? "0"),
+      capMs,
+      reason: `reservation_error: ${String(e)}`,
+    };
+  }
+}
+
+// Lepas reservasi saat task mencapai state terminal (succeeded/failed/cancelled).
+// Rekursi ke reservation pool dilindungi floor-0 (tanpa nilai negatif).
+function releaseReservation(taskId: string): void {
+  const t = getTask(taskId);
+  if (!t || !t.reserved_ms || t.reserved_ms <= 0) return;
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    const pool = Number(getGlobal("budget_reserved_ms") ?? "0");
+    setGlobal("budget_reserved_ms", String(Math.max(0, pool - t.reserved_ms)));
+    db.run("UPDATE tasks SET reserved_ms = 0 WHERE id = ?", [taskId]);
+    db.exec("COMMIT");
+  } catch {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+// Pulihkan reservasi saat retry/reconcile mengembalikan task ke planned (budget task tetap dipegang
+// selama task belum terminal final). Tanpa cap-check: reservasi ini sebelumnya sudah dipegang.
+function restoreReservation(taskId: string): void {
+  const t = getTask(taskId);
+  if (!t || !t.budget_sec || (t.budget_sec ?? 0) <= 0) return;
+  if ((t.reserved_ms ?? 0) > 0) return; // belum pernah dilepas (uncertain→planned) → tidak dobel
+  const amount = (t.budget_sec as number) * 1000;
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    const pool = Number(getGlobal("budget_reserved_ms") ?? "0");
+    setGlobal("budget_reserved_ms", String(pool + amount));
+    db.run("UPDATE tasks SET reserved_ms = ? WHERE id = ?", [amount, taskId]);
+    db.exec("COMMIT");
+  } catch {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+// ---- Fase 10 (AT-ENT-01): hook ketika task mencapai state terminal ----
+// Dipakai task_dependencies utk melepas child yang menunggu parent terminal.
+// Registry diisi module lain (entities.ts) — db.ts tidak meng-import module tsb (tanpa cycle).
+type TerminalHook = (taskId: string) => void;
+const terminalHooks: TerminalHook[] = [];
+export function registerTerminalHook(fn: TerminalHook): void {
+  terminalHooks.push(fn);
+}
+function runTerminalHooks(taskId: string): void {
+  for (const h of terminalHooks) {
+    try {
+      h(taskId);
+    } catch {
+      /* hook jangan pernah menggagalkan transisi state */
+    }
+  }
 }
 
 // Semua transisi state = event append-only. Return false bila transisi ditolak.
@@ -231,6 +376,17 @@ export function transitionTo(
   }
   db.run("UPDATE tasks SET state = ?, updated_at = ? WHERE id = ?", [to, now(), id]);
   insertEvent(id, type, { ...payload, from: t.state, to });
+  // Fase 10 (AT-RC-01): siklus hidup reservasi budget global.
+  if (to === "succeeded" || to === "failed" || to === "cancelled") {
+    releaseReservation(id);
+  }
+  if (to === "planned" && (t.state === "failed" || t.state === "uncertain")) {
+    restoreReservation(id); // retry/reconcile — reservasi dipegang lagi sampai terminal
+  }
+  // Fase 10 (AT-ENT-01): terminal → lepas dependen yang menunggu (child planned → dieksekusi).
+  if (to === "succeeded" || to === "failed" || to === "cancelled") {
+    runTerminalHooks(id);
+  }
   return true;
 }
 
@@ -242,13 +398,28 @@ for (const ddl of [
   "ALTER TABLE tasks ADD COLUMN runtime TEXT NOT NULL DEFAULT 'bun'",
   "ALTER TABLE tasks ADD COLUMN worker_id TEXT",
   "ALTER TABLE tasks ADD COLUMN last_heartbeat TEXT",
+  // Fase 10 (task 58-b): korelasi trace (AT-TR-01) + reservasi budget (AT-RC-01)
+  "ALTER TABLE tasks ADD COLUMN trace_id TEXT",
+  "ALTER TABLE tasks ADD COLUMN attempt_id INTEGER",
+  "ALTER TABLE tasks ADD COLUMN reserved_ms INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE events ADD COLUMN trace_id TEXT",
+  "ALTER TABLE events ADD COLUMN attempt_id INTEGER",
   "CREATE TABLE IF NOT EXISTS globals (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS idx_events_trace ON events(trace_id)",
 ]) {
   try {
     db.exec(ddl);
   } catch {
     /* kolom/tabel sudah ada */
   }
+}
+// Backfill: baris lama tanpa trace_id → trace_id = id task (korelasi tetap bisa diikuti).
+try {
+  db.exec("UPDATE tasks SET trace_id = id WHERE trace_id IS NULL");
+  db.exec("UPDATE tasks SET attempt_id = COALESCE(attempt,1) WHERE attempt_id IS NULL");
+  db.exec("UPDATE tasks SET reserved_ms = 0 WHERE reserved_ms IS NULL");
+} catch {
+  /* db fresh — tak ada backfill */
 }
 
 // Recovery saat boot (AT-02): running → uncertain + event recovery. Tidak ada sukses palsu.

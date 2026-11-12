@@ -1,10 +1,12 @@
 // DhaherOS control plane — REST API (Bun.serve), port 3031 hardcoded, zero external deps.
 // Boot: recovery running→uncertain (AT-02), event service_boot.
-import { existsSync, statSync } from "node:fs";
+import { existsSync, statSync, readFileSync } from "node:fs";
 import path from "node:path";
+import process from "node:process";
 import {
   PORT,
   WS_ROOT,
+  ROOT,
   DEFAULT_TIMEOUT,
   MAX_TIMEOUT,
   MAX_BUDGET_SEC,
@@ -13,6 +15,7 @@ import {
   commandPathViolations,
 } from "./paths";
 import {
+  db,
   getTask,
   listTasks,
   listEvents,
@@ -24,11 +27,22 @@ import {
   getGlobal,
   bumpAttempt,
   transitionTo,
+  reserveGlobalBudget,
   TRANSITIONS,
 } from "./db";
 import { runTask, requestCancel, artifactsDir, listArtifacts } from "./executor";
 import { RUNTIME_NAMES } from "./adapters";
 import { ingestSource, searchKnowledge, revokeSource, listSources } from "./knowledge";
+import {
+  createDependency,
+  listDependenciesForChild,
+  createDecision,
+  listDecisions,
+  getDecision,
+  createEvalRun,
+  listEvalRuns,
+  type Denial as EntityDenial,
+} from "./entities";
 import {
   createMemory,
   listMemory,
@@ -56,6 +70,71 @@ import { claimTask, heartbeatTask, reportTask } from "./worker";
 
 const now = () => new Date().toISOString();
 
+// ---- Fase 10 (AT-DE-01, plan AT-45): health degraded ----
+// Health menampilkan status "degraded" bila ada task running yang stuck melebihi threshold
+// (env DHOS_DEGRADED_STUCK_SEC, default 600 — tidak akan tersentuh test lama dgn task pendek)
+// ATAU watchdog daemon turun (hanya dinilai saat daemon mode aktif — ops/.daemon.stop ABSENT;
+// selama verify stop file dipasang di preflight → komponen ini di-skip, deterministik).
+// Health TETAP HTTP 200 (curl -sf start_service tidak terganggu) — degraded hanya di body +
+// event audit health_degraded (emit sekali per flip ok→degraded).
+const DEGRADED_STUCK_SEC = (() => {
+  const n = Number(process.env.DHOS_DEGRADED_STUCK_SEC);
+  return Number.isFinite(n) && n > 0 ? n : 600;
+})();
+let lastHealthStatus: "ok" | "degraded" = "ok";
+
+function computeHealthStatus(): { status: "ok" | "degraded"; reasons: string[]; details: Record<string, unknown> } {
+  const reasons: string[] = [];
+  const details: Record<string, unknown> = {};
+  // (1) task stuck: running lebih lama dari threshold (updated_at tak berubah selama running).
+  const stuck = db
+    .query(
+      `SELECT id, goal, updated_at FROM tasks
+       WHERE state = 'running' AND updated_at <= ?
+       ORDER BY updated_at ASC LIMIT 5`
+    )
+    .all(new Date(Date.now() - DEGRADED_STUCK_SEC * 1000).toISOString()) as
+    | { id: string; goal: string; updated_at: string }[]
+    | [];
+  if (stuck.length > 0) {
+    reasons.push("task_stuck_running");
+    details.stuck_tasks = stuck.map((t) => ({ id: t.id, goal: t.goal, since: t.updated_at }));
+    details.stuck_threshold_sec = DEGRADED_STUCK_SEC;
+  }
+  // (2) watchdog daemon: hanya saat mode daemon aktif (kill-switch ABSENT).
+  if (!existsSync(path.join(ROOT, "ops", ".daemon.stop"))) {
+    const pidFile = path.join(ROOT, "ops", ".daemon.pid");
+    if (existsSync(pidFile)) {
+      const pid = Number(readFileSync(pidFile, "utf8").trim());
+      let alive = false;
+      try {
+        process.kill(pid, 0);
+        alive = true;
+      } catch {
+        alive = false;
+      }
+      if (!alive) {
+        reasons.push("daemon_watchdog_down");
+        details.daemon_pid = pid;
+      } else {
+        // supervisor hidup → beat terakhir harus lebih segar dari 3× interval (default 30s)
+        const beatLog = path.join(ROOT, "ops", "daemon_health.log");
+        try {
+          const ageMs = Date.now() - statSync(beatLog).mtimeMs;
+          const interval = Number(process.env.DHOS_DAEMON_INTERVAL ?? 30);
+          if (ageMs > 3 * interval * 1000 + 5000) {
+            reasons.push("daemon_beat_stale");
+            details.beat_age_ms = Math.round(ageMs);
+          }
+        } catch {
+          /* log belum ada → belum cukup data; tidak dinyatakan degraded */
+        }
+      }
+    } // pidfile tidak ada → daemon memang tidak dikelola; tidak degraded
+  }
+  return { status: reasons.length ? "degraded" : "ok", reasons, details };
+}
+
 // ---- boot recovery (AT-02) ----
 const recovered = recoverRunningTasks();
 insertEvent(null, "service_boot", {
@@ -69,7 +148,12 @@ console.log(
 );
 
 // Fase 8 slice-2: scheduler internal (trigger interval iris aman, kill switch global)
-startScheduler();
+// Fase 10 (task 58-b): instance scratch ter-audit (AT-BK-02 restore, AT-DE-01) bisa mematikan
+// scheduler via DHOS_SCHED_DISABLED=1 supaya snapshot/restore tidak memicu trigger —
+// instance utama (tanpa env) perilaku lama utuh.
+if (process.env.DHOS_SCHED_DISABLED !== "1") {
+  startScheduler();
+}
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data, null, 2), {
@@ -193,6 +277,21 @@ async function createTask(req: Request): Promise<Response> {
     return json({ error: `workspace tidak ada / bukan direktori: ${wsResolved}` }, 400);
   }
 
+  // Fase 10 (AT-ENT-01, plan §9 TaskDependency): depends_on opsional — child menunggu parent
+  // terminal (succeeded/failed/cancelled). Validasi deny-by-default SEBELUM task dibuat.
+  const dependsOn = typeof body.depends_on === "string" ? body.depends_on.trim() : "";
+  if (dependsOn) {
+    const parent = getTask(dependsOn);
+    if (!parent) {
+      insertEvent(null, "dependency_denied", {
+        reason: "parent_task_not_found",
+        parent_task_id: dependsOn,
+        note: "AT-ENT-01: depends_on merujuk task yang tidak ada — tidak ada task dibuat",
+      });
+      return json({ error: `depends_on tidak ditemukan: ${dependsOn}` }, 400);
+    }
+  }
+
   // AT-08 idempotensi: key sama → task yang sama.
   const idem = req.headers.get("x-idempotency-key");
   if (idem) {
@@ -234,6 +333,26 @@ async function createTask(req: Request): Promise<Response> {
   }
 
   const id = crypto.randomUUID();
+
+  // Fase 10 (AT-RC-01, plan AT-24): reservasi budget global ATOMIK (BEGIN IMMEDIATE di db.ts).
+  // Dua POST bersamaan dgn sisa budget hanya cukup utk 1 → tepat satu yang berhasil; yang lain
+  // ditolak budget_exhausted. Task tanpa budget_sec tidak mereservasi (semantik lama persis).
+  const reserveMs = (budget_sec as number | null ?? 0) * 1000;
+  const g = reserveGlobalBudget(reserveMs, GLOBAL_BUDGET_SEC);
+  if (!g.ok) {
+    insertEvent(null, "task_denied", {
+      reason: "global_budget_exhausted",
+      runtime_used_ms: g.usedMs,
+      budget_reserved_ms: g.reservedMs,
+      global_budget_sec: GLOBAL_BUDGET_SEC,
+      note: "AT-12 + AT-RC-01 (plan AT-24): reservasi atomik gagal — sisa budget tidak cukup / sudah terpakai",
+    });
+    return json(
+      { error: `budget global habis (terpakai ${g.usedMs}ms >= cap ${GLOBAL_BUDGET_SEC}s, AT-12)` },
+      403
+    );
+  }
+
   insertTask({
     id,
     goal,
@@ -244,6 +363,7 @@ async function createTask(req: Request): Promise<Response> {
     idempotency_key: idem,
     budget_sec: budget_sec as number | null,
     runtime: runtime as string,
+    reserved_ms: reserveMs,
   });
   insertEvent(id, "task_created", {
     goal,
@@ -255,8 +375,34 @@ async function createTask(req: Request): Promise<Response> {
     idempotency_key: idem,
     runtime,
     execution,
+    ...(dependsOn ? { depends_on: dependsOn } : {}),
     ...(capCtx ? { capability_context: capCtx } : {}),
   });
+
+  // Fase 10 (AT-ENT-01): dependency gate — child planned sampai parent terminal.
+  if (dependsOn) {
+    const dep = createDependency(id, dependsOn);
+    if ("status" in dep) {
+      // Seharusnya tak terjadi (validasi pre-create) — defensif: batal + jangan eksekusi.
+      insertEvent(id, "dependency_denied", { reason: (dep as EntityDenial).reason });
+      return json({ error: (dep as EntityDenial).reason }, 400);
+    }
+    const parent = getTask(dependsOn);
+    const parentState = parent?.state ?? "unknown";
+    const released = parentState === "succeeded" || parentState === "failed" || parentState === "cancelled";
+    if (!released) {
+      return json(
+        {
+          task: getTask(id),
+          dependency: dep,
+          note: `planned — menunggu parent ${dependsOn} terminal (AT-ENT-01)`,
+        },
+        201
+      );
+    }
+    // parent sudah terminal → release segera oleh createDependency (runTask dipanggil di sana)
+    return json({ task: getTask(id), dependency: dep, note: "parent sudah terminal — child langsung jalan" }, 201);
+  }
 
   // eksekusi async — API langsung balas dengan task state=planned/running
   if (execution === "worker") {
@@ -276,12 +422,18 @@ function taskDetail(id: string): Response {
     ts: e.ts,
     type: e.type,
     payload: JSON.parse(e.payload),
+    trace_id: e.trace_id ?? null, // Fase 10 (AT-TR-01): korelasi trace per event
+    attempt_id: e.attempt_id ?? null,
   }));
   return json({
     task: t,
+    // Fase 10 (AT-TR-01): korelasi — SEMUA event + artifacts task berbagi trace_id yang sama.
+    trace_id: t.trace_id ?? null,
+    attempt_id: t.attempt_id ?? t.attempt ?? null,
     events,
     artifacts: listArtifacts(id),
     artifacts_dir: artifactsDir(id),
+    dependencies: listDependenciesForChild(id), // Fase 10 (AT-ENT-01): gate parent → child
     state_machine: TRANSITIONS[t.state] ?? [],
   });
 }
@@ -383,7 +535,27 @@ async function handle(req: Request): Promise<Response> {
   const method = req.method;
 
   if (method === "GET" && p === "/api/health") {
-    return json({ ok: true, service: "dhaheros-control-plane", port: PORT, ts: now() });
+    // Fase 10 (AT-DE-01, plan AT-45): status ok|degraded — degraded bila task stuck > threshold
+    // atau watchdog daemon turun (mode daemon aktif). HTTP tetap 200; flip ok→degraded ter-audit
+    // event health_degraded (dan kembali ok → health_recovered).
+    const h = computeHealthStatus();
+    if (h.status !== lastHealthStatus) {
+      if (h.status === "degraded") {
+        insertEvent(null, "health_degraded", { reasons: h.reasons, detail: h.details, ts: now() });
+      } else {
+        insertEvent(null, "health_recovered", { note: "kondisi kembali ok", ts: now() });
+      }
+      lastHealthStatus = h.status;
+    }
+    return json({
+      ok: true,
+      service: "dhaheros-control-plane",
+      port: PORT,
+      ts: now(),
+      status: h.status,
+      degraded_reasons: h.reasons,
+      degraded_detail: h.details,
+    });
   }
 
   if (p === "/api/tasks" && method === "POST") return createTask(req);
@@ -784,6 +956,80 @@ async function handle(req: Request): Promise<Response> {
       const r = setScheduleEnabled(id, body.enabled);
       return json(r.body, r.status);
     }
+  }
+
+  // ---- Fase 10 (task 58-b, plan §9): entitas task_dependencies / decision_records / evaluation_runs ----
+
+  // AT-ENT-01: dependency antar dua task yang SUDAH ada (utk uji cycle dua arah).
+  if (p === "/api/task-dependencies" && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "body JSON tidak valid" }, 400);
+    }
+    const child = typeof body.child_task_id === "string" ? body.child_task_id.trim() : "";
+    const parent = typeof body.parent_task_id === "string" ? body.parent_task_id.trim() : "";
+    const r = createDependency(child, parent);
+    if ("status" in r) return json({ error: r.reason, ...(r.detail ?? {}) }, r.status);
+    return json({ dependency: r }, 201);
+  }
+  if (p === "/api/task-dependencies" && method === "GET") {
+    const rows = db.query("SELECT * FROM task_dependencies ORDER BY created_at ASC").all();
+    return json({ count: rows.length, dependencies: rows });
+  }
+
+  // AT-ENT-02: decision_records — append-only; POST wajib rationale; TIDAK ADA rute mutasi
+  // (PUT/DELETE → jatuh ke 404 bawah); GET dgn org+subject memakai pola ACL org (cross-scope ditolak).
+  if (p === "/api/decisions" && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "body JSON tidak valid" }, 400);
+    }
+    const r = createDecision(body.actor, body.decision, body.rationale, body.scope);
+    if ("status" in r) return json({ error: r.reason }, r.status);
+    return json({ decision: r }, 201);
+  }
+  if (p === "/api/decisions" && method === "GET") {
+    const org = url.searchParams.get("org") ?? undefined;
+    const subject = url.searchParams.get("subject") ?? undefined;
+    const r = listDecisions(org ? { org, subject: subject ?? "" } : {});
+    if (!Array.isArray(r)) {
+      const d = r as EntityDenial;
+      return json({ error: d.reason, ...(d.detail ?? {}) }, d.status);
+    }
+    return json({ count: r.length, decisions: r });
+  }
+  const mDec = p.match(/^\/api\/decisions\/([^/]+)$/);
+  if (mDec && method === "GET") {
+    const d = getDecision(decodeURIComponent(mDec[1]));
+    if (!d) return json({ error: "decision_not_found" }, 404);
+    return json({ decision: d });
+  }
+
+  // AT-ENT-03: evaluation_runs — rekam bukti verify/eval; validasi input; read dgn pola ACL org.
+  if (p === "/api/eval-runs" && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "body JSON tidak valid" }, 400);
+    }
+    const r = createEvalRun(body);
+    if ("status" in r) return json({ error: r.reason }, r.status);
+    return json({ eval_run: r }, 201);
+  }
+  if (p === "/api/eval-runs" && method === "GET") {
+    const org = url.searchParams.get("org") ?? undefined;
+    const subject = url.searchParams.get("subject") ?? undefined;
+    const r = listEvalRuns(org ? { org, subject: subject ?? "" } : {});
+    if (!Array.isArray(r)) {
+      const d = r as EntityDenial;
+      return json({ error: d.reason, ...(d.detail ?? {}) }, d.status);
+    }
+    return json({ count: r.length, eval_runs: r });
   }
 
   return json({ error: "not found", path: p }, 404);

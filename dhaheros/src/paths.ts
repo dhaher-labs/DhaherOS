@@ -4,12 +4,24 @@ import path from "node:path";
 
 export const ROOT = "/home/z/my-project/dhaheros";
 export const WS_ROOT = `${ROOT}/workspaces`;
-export const ARTIFACTS_ROOT = `${ROOT}/artifacts`;
-export const DATA_DIR = `${ROOT}/data`;
+// Fase 10 (task 58-b, AT-BK-02/AT-DE-01): root data/artifacts/knowledge bisa dioverride
+// via env utk INSTANCE SCRATCH (restore backup / uji health degraded) yang berjalan di
+// port lain — instance utama TETAP memakai default di bawah ROOT (perilaku lama utuh).
+export const DATA_DIR = process.env.DHOS_DATA_DIR
+  ? path.resolve(process.env.DHOS_DATA_DIR)
+  : `${ROOT}/data`;
+export const ARTIFACTS_ROOT = process.env.DHOS_ARTIFACTS_ROOT
+  ? path.resolve(process.env.DHOS_ARTIFACTS_ROOT)
+  : `${ROOT}/artifacts`;
 // Fase 4 (AT-32): root knowledge — sumber yang boleh di-ingest HANYA file di bawah ini
 // (deny-by-default, sama pola dgn WS_ROOT).
-export const KNOWLEDGE_ROOT = `${ROOT}/knowledge`;
-export const PORT = 3031; // hardcoded sesuai mandat slice-1
+export const KNOWLEDGE_ROOT = process.env.DHOS_KNOWLEDGE_ROOT
+  ? path.resolve(process.env.DHOS_KNOWLEDGE_ROOT)
+  : `${ROOT}/knowledge`;
+// Port default 3031 (hardcoded sesuai mandat slice-1); override DHOS_PORT hanya utk
+// instance scratch ter-audit (AT-BK-02 restore, AT-DE-01 degraded) — tanpa env, nol perubahan.
+const envPort = Number(process.env.DHOS_PORT);
+export const PORT = Number.isFinite(envPort) && envPort > 0 && process.env.DHOS_PORT ? envPort : 3031;
 
 export const DEFAULT_TIMEOUT = 60;
 export const MAX_TIMEOUT = 600; // stop cap AT-12 (per attempt)
