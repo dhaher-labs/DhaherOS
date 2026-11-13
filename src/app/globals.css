@@ -292,3 +292,277 @@ html {
 .md-report-compact {
   font-size: 12px;
 }
+
+/* ─────────────────────────────────────────────────────────────────────────
+   DHAHER OS — desktop shell design language
+   Adapted from Herald OS (MIT © Luke The Dev) — "deep glass on a living
+   wallpaper". Glass tokens, wallpaper aurora, motion utilities.
+   ───────────────────────────────────────────────────────────────────────── */
+
+:root {
+  --dhos-glass-bg: rgba(10, 16, 21, 0.55);
+  --dhos-glass-bg-2: rgba(10, 16, 21, 0.4);
+  --dhos-glass-border: rgba(255, 255, 255, 0.08);
+  --dhos-glass-border-strong: rgba(255, 255, 255, 0.16);
+  --dhos-glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+  --dhos-fg: rgba(255, 255, 255, 0.92);
+  --dhos-fg-2: rgba(255, 255, 255, 0.65);
+  --dhos-fg-3: rgba(255, 255, 255, 0.45);
+  --dhos-accent: #2dd4bf; /* teal-400 */
+}
+
+/* glass surfaces */
+.glass {
+  background: var(--dhos-glass-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  backdrop-filter: blur(18px) saturate(1.35);
+  border: 1px solid var(--dhos-glass-border);
+  box-shadow: var(--dhos-glass-shadow);
+}
+.glass-soft {
+  background: var(--dhos-glass-bg-2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  backdrop-filter: blur(12px) saturate(1.2);
+  border: 1px solid var(--dhos-glass-border);
+}
+.glass-card {
+  background: var(--dhos-glass-bg-2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  backdrop-filter: blur(12px) saturate(1.2);
+  border: 1px solid var(--dhos-glass-border);
+  border-radius: 16px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+.glass-card-hover {
+  transition:
+    transform 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+.glass-card-hover:hover {
+  transform: translateY(-1px);
+  border-color: var(--dhos-glass-border-strong);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+.glass-input {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+.glass-input:focus-visible,
+.glass-input:focus {
+  outline: none;
+  border-color: rgba(45, 212, 191, 0.5);
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.18);
+}
+
+/* text hierarchy */
+.text-fg {
+  color: var(--dhos-fg);
+}
+.text-fg-2 {
+  color: var(--dhos-fg-2);
+}
+.text-fg-3 {
+  color: var(--dhos-fg-3);
+}
+
+/* hairline dividers (1px rgba(255,255,255,0.08)) */
+.hairline-t {
+  border-top: 1px solid var(--dhos-glass-border);
+}
+.hairline-b {
+  border-bottom: 1px solid var(--dhos-glass-border);
+}
+.hairline-r {
+  border-right: 1px solid var(--dhos-glass-border);
+}
+.hairline-l {
+  border-left: 1px solid var(--dhos-glass-border);
+}
+
+/* invisible hit-area expansion → ≥44px touch targets for small controls */
+.hit {
+  position: relative;
+}
+.hit::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: inherit;
+}
+
+/* ── wallpaper: living aurora over a deep teal/slate base ── */
+.dhos-wallpaper {
+  background:
+    radial-gradient(120% 90% at 50% -10%, rgba(19, 78, 74, 0.35), transparent),
+    linear-gradient(160deg, #0a1216 0%, #0b171d 55%, #091014 100%);
+}
+.dhos-blob {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(90px);
+  will-change: transform;
+  pointer-events: none;
+}
+@keyframes dhos-drift-a {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(7vw, 5vh, 0) scale(1.18);
+  }
+}
+@keyframes dhos-drift-b {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1.05);
+  }
+  50% {
+    transform: translate3d(-8vw, 7vh, 0) scale(0.92);
+  }
+}
+@keyframes dhos-drift-c {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(0.95);
+  }
+  33% {
+    transform: translate3d(5vw, -6vh, 0) scale(1.12);
+  }
+  66% {
+    transform: translate3d(-4vw, 3vh, 0) scale(1);
+  }
+}
+.dhos-drift-a {
+  animation: dhos-drift-a 52s ease-in-out infinite;
+}
+.dhos-drift-b {
+  animation: dhos-drift-b 46s ease-in-out infinite;
+}
+.dhos-drift-c {
+  animation: dhos-drift-c 58s ease-in-out infinite;
+}
+.dhos-grid-overlay {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+.dhos-noise-overlay {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+  opacity: 0.035;
+}
+
+/* ── motion ── */
+@keyframes dhos-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.animate-page-enter {
+  animation: dhos-page-enter 0.28s ease-out both;
+}
+@keyframes dhos-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.animate-rise {
+  animation: dhos-rise 0.18s ease-out both;
+}
+@keyframes dhos-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+.dhos-shimmer {
+  background: linear-gradient(
+    100deg,
+    rgba(255, 255, 255, 0.05) 40%,
+    rgba(255, 255, 255, 0.12) 50%,
+    rgba(255, 255, 255, 0.05) 60%
+  );
+  background-size: 200% 100%;
+  animation: dhos-shimmer 1.4s linear infinite;
+}
+.stagger-1 {
+  animation-delay: 0.03s;
+}
+.stagger-2 {
+  animation-delay: 0.06s;
+}
+.stagger-3 {
+  animation-delay: 0.09s;
+}
+.stagger-4 {
+  animation-delay: 0.12s;
+}
+.stagger-5 {
+  animation-delay: 0.15s;
+}
+.stagger-6 {
+  animation-delay: 0.18s;
+}
+
+/* custom scrollbar for shell surfaces */
+.os-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+.os-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.os-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+}
+.os-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+.os-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.os-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* respect reduced motion everywhere in the shell */
+@media (prefers-reduced-motion: reduce) {
+  .dhos-drift-a,
+  .dhos-drift-b,
+  .dhos-drift-c,
+  .animate-page-enter,
+  .animate-rise,
+  .dhos-shimmer,
+  .stagger-1,
+  .stagger-2,
+  .stagger-3,
+  .stagger-4,
+  .stagger-5,
+  .stagger-6 {
+    animation: none !important;
+  }
+  .glass-card-hover,
+  .glass-input {
+    transition: none !important;
+  }
+}

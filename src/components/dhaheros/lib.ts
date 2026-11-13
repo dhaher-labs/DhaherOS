@@ -71,10 +71,20 @@ export function idKey(prefix = "ui"): string {
 export type TaskState =
   | "planned"
   | "running"
+  | "hung"
   | "succeeded"
   | "failed"
   | "cancelled"
   | "uncertain";
+
+/** Response shape for task actions (cancel / hang / resume / reconcile / retry). */
+export interface TaskActionResp {
+  task?: Task;
+  accepted?: boolean;
+  note?: string;
+  error?: string;
+  [k: string]: unknown;
+}
 
 export interface Task {
   id: string;
@@ -257,6 +267,11 @@ export function fmtTs(iso: string | null | undefined): string {
 
 // ── color maps ───────────────────────────────────────────────────────────────
 
+/**
+ * Semantic color map (Dhaher OS shell): ok=mint/emerald, progress=cyan,
+ * warn=amber, danger=rose. `hung` is warn-colored and rendered with a pause
+ * icon by <StateBadge>.
+ */
 export const STATE_STYLES: Record<
   TaskState,
   { badge: string; dot: string; label: string }
@@ -267,18 +282,23 @@ export const STATE_STYLES: Record<
     label: "Planned",
   },
   running: {
-    badge: "bg-sky-500/15 text-sky-300 border-sky-500/30",
-    dot: "bg-sky-400 animate-pulse",
+    badge: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30",
+    dot: "bg-cyan-300 animate-pulse",
     label: "Running",
+  },
+  hung: {
+    badge: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+    dot: "bg-amber-300",
+    label: "Hung",
   },
   succeeded: {
     badge: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-    dot: "bg-emerald-400",
+    dot: "bg-emerald-300",
     label: "Succeeded",
   },
   failed: {
-    badge: "bg-red-500/15 text-red-300 border-red-500/30",
-    dot: "bg-red-400",
+    badge: "bg-rose-500/15 text-rose-300 border-rose-500/30",
+    dot: "bg-rose-300",
     label: "Failed",
   },
   cancelled: {
@@ -288,7 +308,7 @@ export const STATE_STYLES: Record<
   },
   uncertain: {
     badge: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-    dot: "bg-amber-400 animate-pulse",
+    dot: "bg-amber-300 animate-pulse",
     label: "Uncertain",
   },
 };
@@ -336,6 +356,33 @@ export const PROVIDER_PROTOCOLS = [
   "openai-compatible",
   "anthropic-messages",
 ];
+
+/**
+ * Task actions — POST /api/tasks/:id/(cancel|hang|resume) through the gateway.
+ * hang: only valid while running (state → hung); resume: only while hung
+ * (state → running). The control plane answers 409 with an `error` body on
+ * invalid transitions; callers should surface `result.error` in that case.
+ */
+export async function cancelTask(id: string): Promise<ApiResult<TaskActionResp>> {
+  return api<TaskActionResp>(
+    `/api/tasks/${encodeURIComponent(id)}/cancel`,
+    { method: "POST" },
+  );
+}
+
+export async function hangTask(id: string): Promise<ApiResult<TaskActionResp>> {
+  return api<TaskActionResp>(
+    `/api/tasks/${encodeURIComponent(id)}/hang`,
+    { method: "POST" },
+  );
+}
+
+export async function resumeTask(id: string): Promise<ApiResult<TaskActionResp>> {
+  return api<TaskActionResp>(
+    `/api/tasks/${encodeURIComponent(id)}/resume`,
+    { method: "POST" },
+  );
+}
 
 // ── query keys (TanStack Query) ──────────────────────────────────────────────
 

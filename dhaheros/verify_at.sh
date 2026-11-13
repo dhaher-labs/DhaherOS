@@ -2047,6 +2047,15 @@ else
 fi
 
 # ---------- Fase 9 slice-1b (run-38): gateway zero-egress (AT-GW) ----------
+# FIXTURE RESET (run-59): schedule sisa test scheduler (mis. "sc-ok") masih AKTIF dan bisa
+# memicu task/event DI TENGAH jendela uji gateway → assertion "upstream tak tersentuh"
+# (AT-GW-02) flaky (terbukti FAIL run-59c: nongw 332→338). Reset via db langsung TANPA
+# event (preseden reset globals AT-RC-01): hapus schedules agar scheduler diam saat uji GW.
+DB="$DB" python3 -c "
+import sqlite3, os
+c = sqlite3.connect(os.environ['DB'])
+c.execute('DELETE FROM schedules')
+c.commit()" 2>/dev/null
 GW="http://127.0.0.1:3032"
 GW_TOKEN="dhos-gw-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"  # tidak pernah dicetak/log/record
 # Provisioning token REUSE API secrets control plane (REFERENCE — nilai hanya di tabel
@@ -2583,9 +2592,12 @@ RC_UP=$?
 TF_A="$ROOT/logs/at-rc01-a.json"; TF_B="$ROOT/logs/at-rc01-b.json"
 ( R=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' -H 'x-idempotency-key: at-rc01-a' \
     -d '{"goal":"AT-RC-01 racer A","workspace":"'"$ROOT"'/workspaces/ws-rc01","command":"true","timeout_sec":10,"budget_sec":1}'); printf '%s' "$R" > "$TF_A" ) &
+RC_PA=$!
 ( R=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' -H 'x-idempotency-key: at-rc01-b' \
     -d '{"goal":"AT-RC-01 racer B","workspace":"'"$ROOT"'/workspaces/ws-rc01","command":"true","timeout_sec":10,"budget_sec":1}'); printf '%s' "$R" > "$TF_B" ) &
-wait
+RC_PB=$!
+# TUNGGU HANYA job POST (bukan `wait` kosong — job service bun masih hidup dan bikin deadlock)
+wait "$RC_PA" "$RC_PB"
 CA=$(tail -n1 "$TF_A" 2>/dev/null); CB=$(tail -n1 "$TF_B" 2>/dev/null)
 RC_201=0; [ "$CA" = "201" ] && RC_201=$((RC_201+1)); [ "$CB" = "201" ] && RC_201=$((RC_201+1))
 RC_403=0; [ "$CA" = "403" ] && RC_403=$((RC_403+1)); [ "$CB" = "403" ] && RC_403=$((RC_403+1))
@@ -2615,15 +2627,111 @@ else
   record "AT-RC-01" "FAIL" "up=$RC_UP c201=$RC_201 c403=$RC_403 n=$RC_N states=$RC_STATES den=$RC_DEN pool=$RC_POOL a=$CA b=$CB"
 fi
 
+# ---------- AT-HG-01..04 (Fungsi hang — mandat pemilik 2026-11-12): suspend/resume task running ----------
+# Hang = SIGSTOP process group + PAUSE timer timeout/budget; resume = SIGCONT + timer sisa waktu.
+# Waktu hang TIDAK dibakar ke runtime (akunting jujur) — dibuktikan di AT-HG-02.
+mkdir -p "$ROOT/workspaces/ws-hg"
+start_service
+HG_UP=$?
+
+# --- AT-HG-01: task running di-hang → stdout BERHENTI tumbuh (proses benar-benar suspended) ---
+HG_CMD='i=0; while [ $i -lt 40 ]; do echo tick-$i; i=$((i+1)); sleep 0.25; done'
+R=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' -H 'x-idempotency-key: at-hg-01' \
+  -d '{"goal":"AT-HG-01 hang suspend","workspace":"'"$ROOT"'/workspaces/ws-hg","command":"'"$HG_CMD"'","timeout_sec":60}')
+HG1_ID=$(printf '%s' "$R" | head -n -1 | python3 -c 'import json,sys
+try: print((json.load(sys.stdin).get("task") or {}).get("id",""))
+except Exception: print("")' 2>/dev/null)
+wait_state "$HG1_ID" "running" 10
+HG1_LINES0=0
+for i in $(seq 1 60); do
+  HG1_LINES0=$(wc -l < "$ROOT/artifacts/$HG1_ID/stdout.txt" 2>/dev/null || echo 0)
+  [ "${HG1_LINES0:-0}" -ge 3 ] 2>/dev/null && break
+  sleep 0.25
+done
+HG1_HANG=$(api -X POST "$BASE/api/tasks/$HG1_ID/hang")
+HG1_CODE=$(printf '%s' "$HG1_HANG" | tail -n1)
+HG1_HUNG_AT=$(date +%s)
+sleep 2
+HG1_LINES1=$(wc -l < "$ROOT/artifacts/$HG1_ID/stdout.txt" 2>/dev/null || echo 0)
+sleep 1.5
+HG1_LINES2=$(wc -l < "$ROOT/artifacts/$HG1_ID/stdout.txt" 2>/dev/null || echo 0)
+HG1_ST=$(state_of "$HG1_ID")
+HG1_EV=$(ev_count "type='task_hung' AND task_id='$HG1_ID'")
+if [ "$HG_UP" = "0" ] && [ "$HG1_CODE" = "200" ] && [ "$HG1_ST" = "hung" ] \
+   && [ "${HG1_LINES1:-0}" = "${HG1_LINES2:-0}" ] && [ "${HG1_LINES0:-0}" -ge 3 ] 2>/dev/null && [ "$HG1_EV" -ge 1 ] 2>/dev/null; then
+  record "AT-HG-01" "PASS" "fungsi hang (mandat pemilik 2026-11-12): task running (stdout $HG1_LINES0 baris) → POST /hang 200 → state=hung ter-audit (event task_hung count=$HG1_EV); proses BENAR-BENAR suspended: stdout berhenti tumbuh ($HG1_LINES1 → $HG1_LINES2 baris selama window hang 3,5 dtk — SIGSTOP process group), timer timeout/budget dipause"
+else
+  record "AT-HG-01" "FAIL" "up=$HG_UP code=$HG1_CODE st=$HG1_ST l0=$HG1_LINES0 l1=$HG1_LINES1 l2=$HG1_LINES2 ev=$HG1_EV id=$HG1_ID"
+fi
+
+# --- AT-HG-02: resume → task dilanjutkan sampai succeeded; waktu hang TIDAK dibakar ke runtime ---
+HG2_LINES_BEFORE="${HG1_LINES2:-0}"
+HG2_RES=$(api -X POST "$BASE/api/tasks/$HG1_ID/resume")
+HG2_CODE=$(printf '%s' "$HG2_RES" | tail -n1)
+HG2_RESUMED_AT=$(date +%s)
+wait_state "$HG1_ID" "succeeded|failed" 45
+HG2_ST=$(state_of "$HG1_ID")
+HG2_LINES_END=$(wc -l < "$ROOT/artifacts/$HG1_ID/stdout.txt" 2>/dev/null || echo 0)
+HG2_HUNG_MS=$(python3 -c "import json;print(json.load(open('$ROOT/artifacts/$HG1_ID/meta.json')).get('hung_total_ms',-1))" 2>/dev/null)
+HG2_DUR_MS=$(python3 -c "import json;print(json.load(open('$ROOT/artifacts/$HG1_ID/meta.json')).get('duration_ms',-1))" 2>/dev/null)
+HG2_EV=$(ev_count "type='task_resumed' AND task_id='$HG1_ID'")
+# runtime total ≈ 40 x 0.25 dtk = 10s; wall ≈ runtime + hang(≥3.5s) ≈ 14s. duration_ms jauh di bawah wall = hang tak dibakar.
+HG2_WALL=$((HG2_RESUMED_AT - HG1_HUNG_AT + 3500 + 10000))
+if [ "$HG2_CODE" = "200" ] && [ "$HG2_ST" = "succeeded" ] && [ "${HG2_LINES_END:-0}" -gt "$HG2_LINES_BEFORE" ] 2>/dev/null \
+   && [ "$HG2_EV" -ge 1 ] 2>/dev/null && [ "${HG2_HUNG_MS:-0}" -ge 2000 ] 2>/dev/null \
+   && [ "${HG2_DUR_MS:-0}" -ge 8000 ] 2>/dev/null && [ "${HG2_DUR_MS:-999999}" -lt "$HG2_WALL" ] 2>/dev/null; then
+  record "AT-HG-02" "PASS" "resume (mandat pemilik 2026-11-12): POST /resume 200 → state running → succeeded (stdout lanjut $HG2_LINES_BEFORE → $HG2_LINES_END baris, event task_resumed count=$HG2_EV); akunting jujur: hung_total_ms=$HG2_HUNG_MS tercatat di meta.json, duration_ms=$HG2_DUR_MS ≈ runtime murni (< wall clock — waktu hang TIDAK dibakar ke runtime/budget), timer timeout/budget dilanjutkan dgn sisa waktu"
+else
+  record "AT-HG-02" "FAIL" "code=$HG2_CODE st=$HG2_ST lbefore=$HG2_LINES_BEFORE lend=$HG2_LINES_END ev=$HG2_EV hung=$HG2_HUNG_MS dur=$HG2_DUR_MS wall=$HG2_WALL"
+fi
+
+# --- AT-HG-03: deny-by-default state machine: hang/resume pada state tak sah → 409 ter-audit ---
+R=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' -H 'x-idempotency-key: at-hg-03' \
+  -d '{"goal":"AT-HG-03 deny transitions","workspace":"'"$ROOT"'/workspaces/ws-hg","command":"true","timeout_sec":10}')
+HG3_ID=$(printf '%s' "$R" | head -n -1 | python3 -c 'import json,sys
+try: print((json.load(sys.stdin).get("task") or {}).get("id",""))
+except Exception: print("")' 2>/dev/null)
+HG3_C1=$(api -X POST "$BASE/api/tasks/$HG3_ID/hang" | tail -n1)      # planned → 409
+HG3_C2=$(api -X POST "$BASE/api/tasks/$HG3_ID/resume" | tail -n1)   # planned → 409
+wait_state "$HG3_ID" "succeeded|failed|cancelled" 12
+HG3_C3=$(api -X POST "$BASE/api/tasks/$HG3_ID/hang" | tail -n1)     # terminal → 409
+HG3_C4=$(api -X POST "$BASE/api/tasks/hg-task-tidak-ada/hang" | tail -n1)  # 404
+HG3_EV=$(ev_count "type='transition_denied' AND task_id='$HG3_ID'")
+if [ "$HG3_C1" = "409" ] && [ "$HG3_C2" = "409" ] && [ "$HG3_C3" = "409" ] && [ "$HG3_C4" = "404" ] && [ "$HG3_EV" -ge 2 ] 2>/dev/null; then
+  record "AT-HG-03" "PASS" "hang/resume deny-by-default: hang pada planned → 409, resume pada planned → 409, hang pada terminal → 409, hang task tak ada → 404; semua penolakan ter-audit event transition_denied (count=$HG3_EV) — state machine tetap sumber kebenaran, tanpa jalur pintas"
+else
+  record "AT-HG-03" "FAIL" "c1=$HG3_C1 c2=$HG3_C2 c3=$HG3_C3 c4=$HG3_C4 ev=$HG3_EV id=$HG3_ID"
+fi
+
+# --- AT-HG-04: cancel task ter-hang → cancelled (SIGKILL efektif pada proses ter-STOP) ---
+R=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' -H 'x-idempotency-key: at-hg-04' \
+  -d '{"goal":"AT-HG-04 cancel hung","workspace":"'"$ROOT"'/workspaces/ws-hg","command":"sleep 25","timeout_sec":40}')
+HG4_ID=$(printf '%s' "$R" | head -n -1 | python3 -c 'import json,sys
+try: print((json.load(sys.stdin).get("task") or {}).get("id",""))
+except Exception: print("")' 2>/dev/null)
+wait_state "$HG4_ID" "running" 10
+HG4_HANG=$(api -X POST "$BASE/api/tasks/$HG4_ID/hang" | tail -n1)
+HG4_CXL=$(api -X POST "$BASE/api/tasks/$HG4_ID/cancel" | tail -n1)
+wait_state "$HG4_ID" "cancelled|uncertain" 15
+HG4_ST=$(state_of "$HG4_ID")
+kill_service_hard
+kill -9 "$(cat "$PIDFILE")" 2>/dev/null
+fuser -k -9 3031/tcp >/dev/null 2>&1 || true
+if [ "$HG4_HANG" = "200" ] && [ "$HG4_CXL" = "202" ] && [ "$HG4_ST" = "cancelled" ]; then
+  record "AT-HG-04" "PASS" "cancel task ter-hang: hang 200 → cancel 202 (diterima) → state cancelled terkonfirmasi — SIGKILL efektif pada proses ter-STOP (SIGCONT flush), lifecycle konsisten dgn AT-04 tanpa task zombie"
+else
+  record "AT-HG-04" "FAIL" "hang=$HG4_HANG cxl=$HG4_CXL st=$HG4_ST id=$HG4_ID"
+fi
+
 # ---------- EVIDENCE.md ----------
 TS=$(date -Iseconds)
 {
-  echo "# DhaherOS — EVIDENCE (verify_at.sh — Mode Maintenance, re-verify penuh 63 AT + Fase 10 gap closure run-58b; siklus maintenance permanen sejak run-11)"
+  echo "# DhaherOS — EVIDENCE (verify_at.sh — Mode Maintenance, re-verify penuh 63 AT + Fase 10 gap closure run-58b + fungsi hang run-59; siklus maintenance permanen sejak run-11)"
   echo ""
   echo "- Timestamp: $TS"
   echo "- Service: bun src/index.ts (fresh db, port 3031) — start/stop oleh script ini (pid di logs/service.pid, log: logs/service-verify.log)"
   echo "- Db: data/dhaheros.db | Workspace uji: workspaces/ws-at* | Artefak: artifacts/<task_id>/ | Knowledge: knowledge/proj-*"
-  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-32/33/34/35/36 = Fase 4 knowledge; AT-42/43 = Fase 5 org/capability; AT-44 = Fase 5 workflow; AT-45/46/47 = Fase 6 providers http-json; AT-SC-01..07 = Fase 8 slice-2 scheduler; AT-PR-01..06 = run-33 Track 2 provider remote contracts (openai-compatible + anthropic-messages, local mock, zero-egress); AT-BH-01..05 = run-33 Track 1 blackhornet runtime layer (DL-37: python3 adapter + 11 seats + mission.py); AT-MEM-01..06 = run-33 Track 3 memory lifecycle (AT-38: user-authored/agent-derived/approved + provenance + revoke); AT-WK-01..03 = Fase 9 slice-1a worker protocol (kerjasama otonom — run-37); AT-GW-01..03 = Fase 9 slice-1b gateway zero-egress (run-38); AT-09/17/18 extra; FASE 10 (run-58b gap closure AT plan): AT-BK-01/02, AT-DE-01, AT-ENT-01..03, AT-RC-01, AT-ADV-01/02, AT-TR-01, AT-GR-01, AT-CC-01)"
+  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-32/33/34/35/36 = Fase 4 knowledge; AT-42/43 = Fase 5 org/capability; AT-44 = Fase 5 workflow; AT-45/46/47 = Fase 6 providers http-json; AT-SC-01..07 = Fase 8 slice-2 scheduler; AT-PR-01..06 = run-33 Track 2 provider remote contracts (openai-compatible + anthropic-messages, local mock, zero-egress); AT-BH-01..05 = run-33 Track 1 blackhornet runtime layer (DL-37: python3 adapter + 11 seats + mission.py); AT-MEM-01..06 = run-33 Track 3 memory lifecycle (AT-38: user-authored/agent-derived/approved + provenance + revoke); AT-WK-01..03 = Fase 9 slice-1a worker protocol (kerjasama otonom — run-37); AT-GW-01..03 = Fase 9 slice-1b gateway zero-egress (run-38); AT-09/17/18 extra; FASE 10 (run-58b gap closure AT plan): AT-BK-01/02, AT-DE-01, AT-ENT-01..03, AT-RC-01, AT-ADV-01/02, AT-TR-01, AT-GR-01, AT-CC-01; FUNGSI HANG (mandat pemilik 2026-11-12): AT-HG-01..04)"
   echo "- Metode: bash + curl (API) + python3 (cek langsung db/events & artefak). Tidak ada hasil diklaim tanpa perintah nyata."
   echo ""
   echo "| AT | Hasil | Bukti ringkas |"

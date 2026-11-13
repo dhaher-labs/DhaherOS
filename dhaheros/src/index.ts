@@ -30,7 +30,7 @@ import {
   reserveGlobalBudget,
   TRANSITIONS,
 } from "./db";
-import { runTask, requestCancel, artifactsDir, listArtifacts } from "./executor";
+import { runTask, requestCancel, requestHang, requestResume, artifactsDir, listArtifacts } from "./executor";
 import { RUNTIME_NAMES } from "./adapters";
 import { ingestSource, searchKnowledge, revokeSource, listSources } from "./knowledge";
 import {
@@ -575,6 +575,19 @@ async function handle(req: Request): Promise<Response> {
   const mCancel = p.match(/^\/api\/tasks\/([^/]+)\/cancel$/);
   if (mCancel && method === "POST") {
     const res = requestCancel(decodeURIComponent(mCancel[1]));
+    return json(res.body, res.status);
+  }
+
+  // ---- Fungsi hang (mandat pemilik 2026-11-12): suspend/resume task running ----
+  const mHang = p.match(/^\/api\/tasks\/([^/]+)\/hang$/);
+  if (mHang && method === "POST") {
+    const res = requestHang(decodeURIComponent(mHang[1]));
+    return json(res.body, res.status);
+  }
+
+  const mResume = p.match(/^\/api\/tasks\/([^/]+)\/resume$/);
+  if (mResume && method === "POST") {
+    const res = requestResume(decodeURIComponent(mResume[1]));
     return json(res.body, res.status);
   }
 

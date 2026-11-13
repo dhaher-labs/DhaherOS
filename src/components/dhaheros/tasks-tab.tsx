@@ -1,8 +1,10 @@
 "use client";
 
 /**
- * Tasks tab — left = creation form, right = scrollable task list.
+ * Tasks page — left = creation form, right = scrollable task list.
  * Click a task → detail dialog (events timeline + artifacts + state machine).
+ * Per-task actions: Hang (only while running) / Resume (only while hung) /
+ * Cancel (while running or hung) — all refetch the list and toast the result.
  */
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,14 +18,26 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Loader2, ListChecks, Plus, RefreshCw, Terminal } from "lucide-react";
+import {
+  Loader2,
+  ListChecks,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  Terminal,
+  XCircle,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   api,
+  cancelTask,
   DEFAULT_WORKSPACES,
+  hangTask,
   idKey,
   qk,
   relTime,
+  resumeTask,
   RUNTIMES,
   shortId,
   type Task,
@@ -40,36 +54,143 @@ import {
 } from "./ui-bits";
 import { TaskDetailDialog } from "./task-detail-dialog";
 
+type TaskAction = "hang" | "resume" | "cancel";
+
+const ACTION_LABEL: Record<TaskAction, string> = {
+  hang: "Hang",
+  resume: "Resume",
+  cancel: "Cancel",
+};
+
+/** Tiny honest runtime/budget chips — omitted entirely when data is absent. */
+function MetaChip({ label, value }: { label: string; value: string | number }) {
+  return (
+    <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-fg-3">
+      {label} {value}
+    </span>
+  );
+}
+
 function TaskCard({
   task,
+  busyKey,
   onOpen,
+  onAction,
 }: {
   task: Task;
+  busyKey: string | null;
   onOpen: (id: string) => void;
+  onAction: (t: Task, action: TaskAction) => void;
 }) {
+  const busy = (a: TaskAction) => busyKey === `${task.id}:${a}`;
+  const canCancel = task.state === "running" || task.state === "hung";
+
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={() => onOpen(task.id)}
-      className="group w-full rounded-lg border border-border/60 bg-card/40 p-3 text-left transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.04] focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen(task.id);
+        }
+      }}
+      className="glass-card glass-card-hover cursor-pointer p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300/50"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-foreground">
-            {task.goal}
-          </p>
-          <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+          <p className="truncate text-sm font-medium text-fg">{task.goal}</p>
+          <p className="mt-0.5 font-mono text-[10px] text-fg-3">
             {shortId(task.id, 10)} • {task.runtime || "bun"} •{" "}
             {relTime(task.created_at)}
           </p>
         </div>
         <StateBadge state={task.state as TaskState} />
       </div>
-      <p className="mt-1.5 truncate font-mono text-[11px] text-muted-foreground/80">
-        <Terminal className="mr-1 inline size-3 align-[-2px] text-emerald-400/80" />
+      <p className="mt-1.5 truncate font-mono text-[11px] text-fg-2">
+        <Terminal className="mr-1 inline size-3 align-[-2px] text-teal-300/80" />
         {task.command}
       </p>
-    </button>
+
+      {/* honest runtime/budget info — rendered only when the plane reports it */}
+      {(task.budget_sec != null ||
+        task.timeout_sec != null ||
+        (task.runtime_used_ms != null && task.runtime_used_ms > 0)) && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          {task.timeout_sec != null ? (
+            <MetaChip label="timeout" value={`${task.timeout_sec}s`} />
+          ) : null}
+          {task.budget_sec != null ? (
+            <MetaChip label="budget" value={`${task.budget_sec}s`} />
+          ) : null}
+          {task.runtime_used_ms != null && task.runtime_used_ms > 0 ? (
+            <MetaChip label="used" value={`${task.runtime_used_ms}ms`} />
+          ) : null}
+        </div>
+      )}
+
+      {/* per-task actions */}
+      {(task.state === "running" || task.state === "hung") && (
+        <div
+          className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5"
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          {task.state === "running" ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="hit h-7 border-amber-400/30 bg-amber-400/10 px-2.5 text-amber-300 hover:bg-amber-400/20 hover:text-amber-200"
+              disabled={busy("hang")}
+              onClick={() => onAction(task, "hang")}
+              aria-label={`Hang task ${shortId(task.id, 8)}`}
+            >
+              {busy("hang") ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Pause className="size-3.5" />
+              )}
+              Hang
+            </Button>
+          ) : null}
+          {task.state === "hung" ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="hit h-7 border-cyan-400/30 bg-cyan-400/10 px-2.5 text-cyan-300 hover:bg-cyan-400/20 hover:text-cyan-200"
+              disabled={busy("resume")}
+              onClick={() => onAction(task, "resume")}
+              aria-label={`Resume task ${shortId(task.id, 8)}`}
+            >
+              {busy("resume") ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Play className="size-3.5" />
+              )}
+              Resume
+            </Button>
+          ) : null}
+          {canCancel ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="hit h-7 border-rose-400/30 bg-rose-400/10 px-2.5 text-rose-300 hover:bg-rose-400/20 hover:text-rose-200"
+              disabled={busy("cancel")}
+              onClick={() => onAction(task, "cancel")}
+              aria-label={`Cancel task ${shortId(task.id, 8)}`}
+            >
+              {busy("cancel") ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <XCircle className="size-3.5" />
+              )}
+              Cancel
+            </Button>
+          ) : null}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -86,6 +207,8 @@ export function TasksTab() {
   const [creating, setCreating] = React.useState(false);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = React.useState(false);
+  const [busyKey, setBusyKey] = React.useState<string | null>(null);
+  const goalRef = React.useRef<HTMLInputElement>(null);
 
   const tasks = useQuery<{ count: number; tasks: Task[] }>({
     queryKey: qk.tasks,
@@ -96,6 +219,16 @@ export function TasksTab() {
     },
     refetchInterval: 4_000,
   });
+
+  // Command bar "Buat task" → switch to Tasks page then focus the form.
+  React.useEffect(() => {
+    const onCreate = () => {
+      goalRef.current?.scrollIntoView({ block: "center" });
+      goalRef.current?.focus();
+    };
+    window.addEventListener("dhos:create-task", onCreate);
+    return () => window.removeEventListener("dhos:create-task", onCreate);
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -131,6 +264,29 @@ export function TasksTab() {
     }
   }
 
+  async function runAction(t: Task, action: TaskAction) {
+    const fn =
+      action === "hang"
+        ? hangTask
+        : action === "resume"
+          ? resumeTask
+          : cancelTask;
+    setBusyKey(`${t.id}:${action}`);
+    try {
+      const r: Awaited<ReturnType<typeof fn>> = await fn(t.id);
+      if (!r.ok) throw new Error(r.error || "request_failed");
+      const note =
+        r.data?.note && typeof r.data.note === "string" ? ` — ${r.data.note}` : "";
+      toast.success(`${ACTION_LABEL[action]}: ${shortId(t.id, 8)}${note}`);
+      qc.invalidateQueries({ queryKey: qk.tasks });
+      qc.invalidateQueries({ queryKey: qk.task(t.id) });
+    } catch (e: any) {
+      toast.error(`${ACTION_LABEL[action]} failed: ${e?.message || e}`);
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
   function openTask(id: string) {
     setSelectedId(id);
     setDialogOpen(true);
@@ -150,6 +306,7 @@ export function TasksTab() {
           <Field label="Goal" htmlFor="task-goal">
             <Input
               id="task-goal"
+              ref={goalRef}
               placeholder="e.g. compile and verify dashboard build"
               value={form.goal}
               onChange={(e) => setForm({ ...form, goal: e.target.value })}
@@ -224,7 +381,7 @@ export function TasksTab() {
           <Button
             type="submit"
             disabled={creating}
-            className="bg-emerald-600 text-white hover:bg-emerald-700"
+            className="bg-teal-600 text-white hover:bg-teal-500"
           >
             {creating ? (
               <Loader2 className="size-4 animate-spin" />
@@ -246,6 +403,7 @@ export function TasksTab() {
             variant="ghost"
             size="sm"
             aria-label="Refresh tasks"
+            className="hit"
             onClick={() => tasks.refetch()}
             disabled={tasks.isFetching}
           >
@@ -268,9 +426,19 @@ export function TasksTab() {
             hint="Dispatch a goal on the left and it will appear here."
           />
         ) : (
-          <div className={`${SCROLL_LIST} flex flex-col gap-2`}>
-            {list.map((t) => (
-              <TaskCard key={t.id} task={t} onOpen={openTask} />
+          <div className={`${SCROLL_LIST} flex flex-col gap-3`}>
+            {list.map((t, i) => (
+              <div
+                key={t.id}
+                className={`animate-page-enter stagger-${(i % 6) + 1}`}
+              >
+                <TaskCard
+                  task={t}
+                  busyKey={busyKey}
+                  onOpen={openTask}
+                  onAction={runAction}
+                />
+              </div>
             ))}
           </div>
         )}

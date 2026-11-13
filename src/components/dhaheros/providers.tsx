@@ -2,7 +2,8 @@
 
 /**
  * DhaherOS Control Center — client-side providers.
- * Wires TanStack Query, next-themes, and Sonner toasts.
+ * Wires TanStack Query, next-themes, and Sonner toasts (glass-styled,
+ * top-right, auto-dismiss ~4s per shell spec).
  */
 import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -37,12 +38,16 @@ export function DhaherOSProviders({
       >
         {children}
         <SonnerToaster
-          position="bottom-right"
-          richColors
+          position="top-right"
           closeButton
+          duration={4000}
           toastOptions={{
-            style: {
-              fontFamily: "var(--font-geist-sans), ui-sans-serif, system-ui",
+            classNames: {
+              toast:
+                "glass !bg-[rgba(10,16,21,0.78)] !border-white/10 !text-[rgba(255,255,255,0.92)] !rounded-xl",
+              description: "!text-[rgba(255,255,255,0.65)]",
+              actionButton: "!bg-teal-500/20 !text-teal-200",
+              cancelButton: "!bg-white/10 !text-white/80",
             },
           }}
         />

@@ -17,10 +17,11 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import {
-  AlertTriangle,
   Clock,
   FileText,
   Loader2,
+  Pause,
+  Play,
   PlayCircle,
   RefreshCw,
   ShieldAlert,
@@ -29,10 +30,13 @@ import {
 import { toast } from "sonner";
 import {
   api,
+  cancelTask,
   fmtTs,
+  hangTask,
   idKey,
   qk,
   relTime,
+  resumeTask,
   shortId,
   STATE_STYLES,
   type Task,
@@ -123,6 +127,46 @@ export function TaskDetailDialog({
     }
   }
 
+  /** hang / resume via the typed helpers in lib.ts (409 errors surfaced). */
+  async function runHangResume(kind: "hang" | "resume") {
+    if (!taskId) return;
+    setActioning(kind);
+    try {
+      const r =
+        kind === "hang" ? await hangTask(taskId) : await resumeTask(taskId);
+      if (!r.ok) throw new Error(r.error || "request_failed");
+      toast.success(
+        kind === "hang" ? "Task hung (suspended)" : "Task resumed",
+      );
+      qc.invalidateQueries({ queryKey: qk.task(taskId) });
+      qc.invalidateQueries({ queryKey: qk.tasks });
+    } catch (e: any) {
+      toast.error(
+        `${kind === "hang" ? "Hang" : "Resume"} failed: ${e?.message || e}`,
+      );
+    } finally {
+      setActioning(null);
+    }
+  }
+
+  async function runCancel() {
+    if (!taskId) return;
+    setActioning("cancel");
+    try {
+      const r = await cancelTask(taskId);
+      if (!r.ok) throw new Error(r.error || "request_failed");
+      toast.success(
+        r.data?.note ? `Cancel sent — ${r.data.note}` : "Task cancelled",
+      );
+      qc.invalidateQueries({ queryKey: qk.task(taskId) });
+      qc.invalidateQueries({ queryKey: qk.tasks });
+    } catch (e: any) {
+      toast.error(`Cancel failed: ${e?.message || e}`);
+    } finally {
+      setActioning(null);
+    }
+  }
+
   const task: Task | undefined = detail.data?.task;
   const events = detail.data?.events ?? [];
   const artifacts = detail.data?.artifacts ?? [];
@@ -152,7 +196,7 @@ export function TaskDetailDialog({
             <Loader2 className="size-4 animate-spin" /> Loading task detail…
           </div>
         ) : detail.isError ? (
-          <div className="px-5 py-8 text-sm text-red-400">
+          <div className="px-5 py-8 text-sm text-rose-300">
             Failed to load: {String(detail.error)}
           </div>
         ) : (
@@ -231,11 +275,54 @@ export function TaskDetailDialog({
                 <section className="flex flex-wrap gap-2">
                   <Button
                     size="sm"
-                    variant="destructive"
-                    disabled={actioning === "/cancel"}
-                    onClick={() => act("/cancel", {}, "Task cancelled")}
+                    variant="outline"
+                    disabled={actioning === "hang"}
+                    onClick={() => runHangResume("hang")}
                   >
-                    {actioning === "/cancel" ? (
+                    {actioning === "hang" ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Pause className="size-3.5" />
+                    )}
+                    Hang
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    disabled={actioning === "cancel"}
+                    onClick={runCancel}
+                  >
+                    {actioning === "cancel" ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <XCircle className="size-3.5" />
+                    )}
+                    Cancel
+                  </Button>
+                </section>
+              ) : null}
+              {task.state === "hung" ? (
+                <section className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={actioning === "resume"}
+                    onClick={() => runHangResume("resume")}
+                  >
+                    {actioning === "resume" ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Play className="size-3.5" />
+                    )}
+                    Resume
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    disabled={actioning === "cancel"}
+                    onClick={runCancel}
+                  >
+                    {actioning === "cancel" ? (
                       <Loader2 className="size-3.5 animate-spin" />
                     ) : (
                       <XCircle className="size-3.5" />
@@ -372,14 +459,9 @@ export function TaskDetailDialog({
 
 function Meta({ k, v }: { k: string; v: string }) {
   return (
-    <div className="rounded-md border border-border/40 bg-card/30 px-2 py-1.5">
-      <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
-        {k}
-      </p>
-      <p className="mt-0.5 font-mono text-xs text-foreground/90">{v}</p>
+    <div className="glass-soft rounded-lg px-2 py-1.5">
+      <p className="text-[10px] uppercase tracking-wide text-fg-3">{k}</p>
+      <p className="mt-0.5 font-mono text-xs text-fg">{v}</p>
     </div>
   );
 }
-
-// keep AlertTriangle import referenced for tree-shaking friendliness
-void AlertTriangle;

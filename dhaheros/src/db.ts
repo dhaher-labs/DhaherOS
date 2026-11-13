@@ -84,7 +84,10 @@ export interface EventRow {
 // re-run aman krn idempoten; tanpa key = butuh keputusan manusia, task tetap uncertain).
 export const TRANSITIONS: Record<string, string[]> = {
   planned: ["running", "cancelled"],
-  running: ["succeeded", "failed", "cancelled", "uncertain"],
+  // Fungsi hang (mandat pemilik 2026-11-12): running → hung (suspend proses),
+  // hung → running (resume) ATAU langsung ke keputusan akhir bila proses berakhir saat hang.
+  running: ["succeeded", "failed", "cancelled", "uncertain", "hung"],
+  hung: ["running", "succeeded", "failed", "cancelled", "uncertain"],
   uncertain: ["planned"],
   succeeded: [],
   failed: ["planned"],
