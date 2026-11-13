@@ -64,3 +64,10 @@
 - **run-12** (siklus 2, 2026-11-09 22:50 WIB; rekonstruksi ringkas): `verify_at.sh` **40/40 PASS** mandiri → EVIDENCE ts 2026-11-09T15:50:25+00:00; audit debt 0; compile 12 file 0 error; header verify_at.sh dibuat generik per-maintenance.
 
 - **run-11** (siklus 1, 2026-11-09 22:20 WIB; rekonstruksi ringkas): `verify_at.sh` **40/40 PASS** + `ops/stop_safely.sh` **7/7 PASS** (keduanya penuh di siklus pertama); audit debt 0 (src 12 file 3.042 baris); compile 12 file 0 error; label stop_safely AT-OS-07 dikoreksi dinamis.
+
+## run-59 (2026-11-13, mandat pemilik 2026-11-12: UI Herald-OS → Dhaher OS + fungsi hang)
+- **Fungsi hang** (interpretasi terdokumentasi board item-49a — tidak ada fitur bernama "hang" di kode Herald-OS): state `hung` di state machine; executor SIGSTOP/SIGCONT process group; timer timeout/budget DIPAUSE saat hang; runtime akunting tanpa waktu hang (AT-HG-02: duration_ms=9867 vs wall ~14 dtk); API POST /api/tasks/:id/hang|resume deny-by-default 409 ter-audit; cancel-hung efektif (SIGKILL+SIGCONT).
+- **UI shell "Dhaher OS"** (subagent 59-b): glass design ala Herald OS (wallpaper hidup, menu bar, sidebar, dock magnifikasi, command bar Ctrl/Cmd+K, boot flash, toast); semua fitur wiring lama dipertahankan; tombol Hang/Resume/Batal + badge hung; atribusi NOTICE.md + Settings; browser-verified (shell, navigasi, command bar, dispatch task, hang→hung→resume→succeeded E2E, runtime_used jujur 60227ms).
+- **Bug diperbaiki**: ReferenceError budgetStopped (executor hang→cancel crash CP — tertangkap subagent 59-b); deadlock AT-RC-01 (`wait` kosong menunggu job service bun); flaky AT-GW-02 (schedule sc-ok sisa test SC memicu event di jendela GW → fixture reset schedules via db sebelum blok GW).
+- **Bukti**: verify_at.sh **79 PASS / 0 FAIL** (75 lama + AT-HG-01..04) → docs/EVIDENCE.md; compile `bun build --target=bun` 0 error; lint file UI baru bersih; commit lokal repo induk 0325560 (dhaheros/.git tetap hilang — G-GIT2).
+- Push ke remotes DhaherOS: menyusul task push berikutnya (pola 58-e).
