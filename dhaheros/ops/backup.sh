@@ -2,6 +2,7 @@
 # ops/backup.sh — Fase 10 (task 58-b) — AT-BK-01/02 (plan AT-22: Pemulihan backup terisolasi).
 #
 # Mode:
+#   bash ops/backup.sh --help                  → bantuan (exit 0); argumen tak dikenal → usage + exit 2
 #   bash ops/backup.sh [dest_dir]              → snapshot data/dhaheros.db + artifacts/ + knowledge/
 #                                                ke backups/<ts>/ (atau dest_dir). Snapshot db via
 #                                                bun:sqlite "VACUUM INTO" (mtime-safe — TIDAK
@@ -30,6 +31,18 @@ BK_ROOT="$ROOT/backups"
 mkdir -p "$BK_ROOT"
 
 mode="${1:-backup}"
+
+usage() {
+  echo "Usage: bash ops/backup.sh [--help | [dest_dir] | restore <backup_dir> <scratch_root>]"
+  echo "  --help → bantuan (exit 0) | [dest_dir] → snapshot backup (dest_dir WAJIB path absolut) | restore <bk> <scratch>"
+}
+
+case "$mode" in
+  -h|--help) usage; exit 0 ;;
+  restore|backup) ;;
+  /*) ;;
+  *) echo "backup.sh: argumen bogus: '$mode' (dest_dir harus path absolut; lihat --help)" >&2; usage >&2; exit 2 ;;
+esac
 
 if [ "$mode" = "restore" ]; then
   BK_DIR="${2:-}"

@@ -7,6 +7,12 @@ mkdirSync(DATA_DIR, { recursive: true });
 
 export const db = new Database(`${DATA_DIR}/dhaheros.db`);
 db.exec("PRAGMA journal_mode = WAL;");
+// R103: pragma tuning aman — busy_timeout (ms) mencegah error "database is locked"
+// saat lock WAL singkat; foreign_keys=ON utk integritas referensial.
+// Keduanya per-connection (reset saat reopen), wajib diset di boot. R93 belum ubah
+// synchronous/WAL autocheckpoint — menunggu eksperimen durabilitas.
+db.exec("PRAGMA busy_timeout = 5000;");
+db.exec("PRAGMA foreign_keys = ON;");
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS tasks (
