@@ -171,3 +171,10 @@
 
 > **REKONSTRUKSI pasca-insiden recycle 2026-11-10 12:43+08**: entri eval 02:48–10:33 WIB (31 entri) hilang bersama rollback file. Pola tercatat dari siklus run-17..run-30: rotasi verify/stop_safely terkonfirmasi berkala (interval < 1 jam terjaga), IDLE di antara siklus, dev:200 sepanjang window, supervisor 1472 + daemon 1487 stabil s.d. mati massal 12:43+08. Entri penuh terakhir yang selamat: di bawah.
 
+
+## 2026-11-15 (WIB) — External audit intake + Deep Audit v1 kickoff
+- Owner minta proses review eksternal (ChatGPT static audit, repo GitLab mulkymalikuldhr/dhaheros @ c84be7d): 3 P0 (dual control-plane D1 vs TS; contract mismatch `verifying`/criteria; security bind + sandbox), 2 P1 (identity binding; federation adapters), repo hygiene (0 pipeline GitLab, angka test stale, commit raksasa).
+- Verifikasi lokal: SEMUA klaim P0 terkonfirmasi (index.ts Bun.serve tanpa hostname; executor sukses = exitCode 0, criteria tidak pernah dievaluasi; no .gitlab-ci.yml; TESTING.md 375/2026-07-04 stale; README 366 stale; G-BSTACK OPEN vs D1 Accepted).
+- Fix langsung: API :3031 + 3 mock server bind 127.0.0.1 (kedua copy, compile recheck OK); .gitlab-ci.yml (3 job: control-plane AT, python, rust); docs/STATUS.md = sumber status kanonis; TESTING.md/README diannotasi; D1 vs G-BSTACK direkonsiliasi (G-BSTACK = perencanaan eksekusi migrasi Rust, owner-gated — bukan keputusan bahasa).
+- Kicks off: Deep Audit v1 wave-1 = 8 sub-agent paralel (54-a Python, 54-b Rust, 54-c TS control-plane, 54-d Security, 54-e Docs, 54-f UI wiring, 54-g Supply-chain, 54-h Autonomy) → hasil diintegrasikan ke docs/DEEP_AUDIT_V1.md (roadmap DA-xx).
+- Da 02 (P0, next batch): state `verifying` + criteria evaluator di executor (design spec oleh 54-c).
