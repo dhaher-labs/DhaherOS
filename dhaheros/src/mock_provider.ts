@@ -9,6 +9,7 @@ const CRED = "x-dhos-credential";
 
 Bun.serve({
   port,
+  hostname: "127.0.0.1", // P0 fix (audit 2026-11-15): mock server loopback only
   async fetch(req) {
     const url = new URL(req.url);
     const gotAuth = req.headers.has(CRED);

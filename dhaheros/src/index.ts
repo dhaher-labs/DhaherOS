@@ -1050,6 +1050,9 @@ async function handle(req: Request): Promise<Response> {
 
 Bun.serve({
   port: PORT,
+  // P0 fix (external audit 2026-11-15): bind loopback ONLY. API :3031 tidak boleh
+  // terekspos jaringan — akses resmi via gateway :3032 (token + rate limit).
+  hostname: "127.0.0.1",
   async fetch(req) {
     try {
       return await handle(req);
