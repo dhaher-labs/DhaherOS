@@ -189,3 +189,11 @@
 - Control-plane src + verify_at.sh disinkronkan working → repo publik (compile OK) — menutup divergensi run-58 vs daily driver.
 - 8 cron per tugas dibuat (platform limit 3 run/hari/job): da04-authn 533460, da11-supply 533458, da15-gw 533461, da18-selfimprove 533459, da10-ui 533462, da13-quarantine 533463, da14-pysec 533464, da17-backup 533465 — jam diselingi 01-08 WIB, semua gate bukti + larangan push/token/blackhornet.
 - Runtime: daemon supervisor UP (pid via health log), control plane pid 9173, gateway pid 9249 (401 deny-by-default), :3000 UI OK.
+
+## 2026-11-17 — DA-18 self-improvement loop (cron dhos-da18-selfimprove, job 533459)
+- Pre-condition OK: DA-02 sudah DONE di ledger (84/84 AT) → DA-18 dieksekusi, scope HANYA DA-18, zero push/git-fetch, zero token, blackhornet tidak disentuh, TANPA cron platform baru.
+- Runtime: control plane :3031 ditemukan MATI saat cron fire → dipulihkan via ops/start_daemon.sh (supervisor pid 1670, health beat 30s) — prosedur standar S6, bukan bypass.
+- Loop hidup (semua via API gate yang sudah ada, tanpa kode control-plane baru): schedule 'daily-self-audit' id 63f08afd (interval_sec 86400, workspace ws-selfaudit, command 'bash self_audit_suite.sh', capability-gated org-alpha/agent-a1/task.create, next_run 2026-11-17T16:05Z) → suite murah 8 probe ke :3031 hidup (BUKAN verify_at penuh) → POST /api/eval-runs angka real dari skrip → failed>0 → task 'fix:self-audit-daily' (x-idempotency-key per-hari + capability_context — gate AT-08/Fase 5 TETAP) → lesson knowledge/self-audit/lesson-<ts>.md (AT-32 path gate) → POST /api/knowledge/sources 201.
+- Gate '1 siklus penuh' TERPENUHI: task gated 20910519 (goal daily-self-audit, idempotency da18-gate-cycle-20261117) → events task_created→running→started→succeeded→artifacts_written; stdout artifact 'SELF_AUDIT_SUMMARY passed=8 failed=0 eval_run=6f8c55e4 lesson=lesson-20261116T160556Z.md'; eval_runs row 6f8c55e4 passed=8 failed=0 (real); knowledge source a9fff1ed granted; run uji manual pra-gate juga jujur terekam (eval-run 36a4dafe passed=8 failed=0).
+- Dokumen: EVIDENCE.md entry wave-3 DA-18; DEEP_AUDIT_V1.md DA-18 → DONE 2026-11-17. Commit lokal tanpa push.
+- Sisa DA terbuka (bukan scope cron ini): DA-04, DA-10, DA-11, DA-13, DA-14, DA-15, DA-17 (auto) + owner-gated DA-03/05/06/07/16 + DL-34.

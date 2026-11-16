@@ -68,7 +68,7 @@ Created: 2026-11-15 (WIB). Last updated: 2026-11-15 wave-1 complete.
 | DA-15 | Gateway fairness (per-token bucket) + body caps + LLM cost accounting pre-egress | auto | rate-limit PoC; cost fields in eval-runs |
 | DA-16 | GitLab CI first green run (runner config) | **owner** | pipeline green badge |
 | DA-17 | Backup durability: delete cp_raw fallback; sha256 + integrity_check in manifest/restore | auto | restore drill evidence |
-| DA-18 | Honest self-improvement loop on TS control plane: daily schedule → suite run → auto eval-runs → follow-up task on failure → knowledge ingest (provenance) | auto (after DA-02) | one full cycle evidence in EVIDENCE.md |
+| DA-18 | Honest self-improvement loop on TS control plane: daily schedule → suite run → auto eval-runs → follow-up task on failure → knowledge ingest (provenance) — **DONE 2026-11-17: schedule 'daily-self-audit' (86400s, capability-gated org-alpha/task.create) hidup + suite 8 probe murah + 1 siklus penuh terbukti (task 20910519, eval-run 6f8c55e4 passed=8 failed=0 real, lesson self-audit ingested dgn provenance)** | auto (after DA-02) | one full cycle evidence in EVIDENCE.md — TERPENUHI (entry wave-3 DA-18) |
 
 ## Batch plan (orchestra, 12 roles/run)
 
