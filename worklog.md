@@ -2433,3 +2433,8 @@ Task ID: 60 run-60 swarm | mandat pemilik: professional-ready + LLM/gateway fix 
 - Wave-1: 8 sub-agent audit (Python/Rust/TS/Sec/Docs/UI/Supply/Autonomy). 8 P0 baru terdokumentasi di docs/DEEP_AUDIT_V1.md (DA-01..DA-18, gate auto/owner).
 - Runtime: supervisor restart pid 1379; control plane :3031 UP (supervisor 5061); gateway :3032 UP token-gated; UI :3000→:3031 probe 200.
 - Security: 7 TG token env-ified (0 residu); rotasi + git history purge = owner action.
+## 2026-11-16 — V3 plan, wave-2 (DA-02 + DA-12), 8 cron per tugas
+- V3DhaherOS_Plan.md (b67d632 publik / cac8ed7+8037393 my-project): merge v1.5+v1.6+bukti implementasi §20-23. P26 share unread (Cloudflare block; 5 jalur coba gagal).
+- DA-02: verifying+criteria evaluator, 84/84 AT (79 tanpa regresi + VF-01..05). DA-12: kanonisasi 14 file, sweep 0 stale. Control-plane src disinkron ke repo publik.
+- Cron baru: 533460/533458/533461/533459/533462/533463/533464/533465 (DA-04/11/15/18/10/13/14/17, 3x/hari, jam 01-08 WIB staggered).
+- Runtime: :3031 UP (pid 9173 + supervisor), :3032 UP (pid 9249), UI :3000 OK.
