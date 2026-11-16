@@ -1,0 +1,62 @@
+FINGERPRINT — Tailscale node: dhaheros-sandbox-2
+=================================================
+Tanggal pencatatan : 2026-11-15 21:24 WIB (Asia/Jakarta)
+Dibuat oleh        : run-60d (audit stabilitas + restore FINGERPRINT/presence)
+                     — pemulihan pola lama Task 56-b/58-a yang hilang pasca
+                     recycle sandbox 2026-11-15 ~21:09 WIB (G-GIT2/insiden keluarga).
+File ini hanya berisi data PUBLIK. No private keys in this file
+(tidak ada auth key, secret, node key privat, maupun private key di file ini).
+
+IDENTITAS
+  hostname (tailscale) : dhaheros-sandbox-2
+  tailnet              : kymulky@
+  IP AKTIF             : 100.86.62.69
+  DNS name             : dhaheros-sandbox-2.tail429060.ts.net.
+  Riwayat IP ringkas   : 100.118.62.94 (node awal "dhaheros-sandbox", offline)
+                         -> 100.86.255.48 (ts-restore task 58-b, 2026-11-11 20:23 WIB, offline)
+                         -> 100.94.96.22 (pasca recycle 2026-11-12 00:08 WIB, node "dhaheros-sandbox-1", offline)
+                         -> 100.119.40.62 (docs-sync 58-a, 2026-11-12 ~10:42 WIB, node "dhaheros-sandbox-1")
+                         -> 100.86.62.69 (pasca recycle 2026-11-15 ~21:09 WIB, node "dhaheros-sandbox-2") [saat ini]
+  Catatan              : IP tailscale berubah setiap recycle sandbox — gunakan DNS name /
+                         cek file ini + presence/presence.json, JANGAN hardcode IP lama.
+
+KUNCI PUBLIK (bukan secret)
+  nodekey (publik)     : nodekey:cf0399aa1ebe1058b371fb692d8fa36ee431cd828c796462b88fdf496f163e45
+
+TAILSCALE VERSION OUTPUT
+  Perintah (dijalankan 2026-11-15 21:22 WIB):
+    $ /home/z/my-project/tools/tailscale/tailscale \
+        --socket=/home/z/my-project/tools/tailscale/tailscaled.sock version
+  Output aktual:
+    1.104.6
+      tailscale commit: 3b273a64cef3fe6d3d495afae7bb6a553344ce64
+
+STATUS (bukti online LIVE, 2026-11-15 21:22 WIB)
+  Perintah:
+    $ .../tailscale --socket=.../tailscaled.sock status | head -1
+  Output aktual (baris-1 = self, tanpa marker offline):
+    100.86.62.69    dhaheros-sandbox-2  kymulky@  linux    -
+  `tailscale status --json` Self.Online = true.
+  Konteks re-auth: pasca recycle 2026-11-15, keepalive mencatat
+  "dhos-tailscale re-auth NeedsLogin -> up OK hostname=dhaheros-sandbox-2
+  ip=100.86.62.69 2026-11-15 21:10 WIB" (sumber: /home/z/my-project/keepalive.log).
+
+KOMPONEN DHACHEROS DI NODE INI (port, saat FINGERPRINT ditulis)
+  control plane :3031  — src/index.ts via ops/start_daemon.sh (bun), health
+                         GET /api/events?limit=1; beat 200; pid tercatat di
+                         logs/daemon-cp.pid / ops/.daemon.pid
+  gateway      :3032  — src/gateway.ts, 127.0.0.1:3032 -> upstream :3031,
+                         health GET /gateway/health; deny-by-default token
+                         (401 tanpa token valid); pid di logs/gateway.log
+  UI (dev)     :3000  — Next.js dev server, dijaga ecosystem supervisor
+                         (/home/z/my-project/scripts/ecosystem_supervisor.sh)
+
+REFERENSI TERKAIT (pola lama yang dipulihkan)
+  /home/z/my-project/tools/tailscale/FINGERPRINT.txt   (format asal 58-a/58-b, node lama)
+  /home/z/my-project/.dhaheros-presence.json           (presence JSON node lama)
+  dhaheros/presence/presence.json                      (presence node ini, di repo)
+
+PERNYATAAN AKHIR
+  No private keys in this file — hanya hostname, IP tailscale, DNS name,
+  nodekey PUBLIK, tailnet, versi, status perintah, dan port komponen.
+  Data sensitif tidak pernah ditulis ke file ini.

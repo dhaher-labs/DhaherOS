@@ -1,0 +1,812 @@
+     1→"use client";
+     2→
+     3→/**
+     4→ * Tasks page — left = creation form + last-dispatch status, right = task list.
+     5→ * Click a task → detail dialog (events timeline + artifacts + state machine).
+     6→ * Per-task actions: Hang (only while running) / Resume (only while hung) /
+     7→ * Cancel (while running or hung) — all refetch the list and toast the result.
+     8→ *
+     9→ * run-60h: provider dispatch — the form sends `provider` (default BUILTIN
+    10→ * "zai-local" = real LLM in-process via the local SDK, deny-by-default on the
+    11→ * control plane). The provider dropdown is fed by GET /api/providers (name,
+    12→ * protocol, builtin/registered — no sensitive detail). The last dispatched task
+    13→ * gets a lightweight status panel (poll 4s, paused while the tab is hidden to
+    14→ * save CPU on the 2-core box) showing state + LLM evidence + artifact names.
+    15→ */
+    16→import * as React from "react";
+    17→import {
+    18→  useQuery,
+    19→  useQueryClient,
+    20→  type UseQueryResult,
+    21→} from "@tanstack/react-query";
+    22→import { Button } from "@/components/ui/button";
+    23→import { Input } from "@/components/ui/input";
+    24→import { Textarea } from "@/components/ui/textarea";
+    25→import {
+    26→  Select,
+    27→  SelectContent,
+    28→  SelectItem,
+    29→  SelectTrigger,
+    30→  SelectValue,
+    31→} from "@/components/ui/select";
+    32→import {
+    33→  Activity,
+    34→  FileText,
+    35→  Loader2,
+    36→  ListChecks,
+    37→  Pause,
+    38→  Play,
+    39→  Plus,
+    40→  RefreshCw,
+    41→  Terminal,
+    42→  XCircle,
+    43→} from "lucide-react";
+    44→import { toast } from "sonner";
+    45→import {
+    46→  api,
+    47→  cancelTask,
+    48→  hangTask,
+    49→  idKey,
+    50→  qk,
+    51→  relTime,
+    52→  resumeTask,
+    53→  RUNTIMES,
+    54→  shortId,
+    55→  WORKSPACES_ROOT_PREFIX,
+    56→  type Provider,
+    57→  type Task,
+    58→  type TaskDetail,
+    59→  type TaskState,
+    60→  type WorkspaceEntry,
+    61→} from "./lib";
+    62→import {
+    63→  EmptyState,
+    64→  ErrorBanner,
+    65→  Field,
+    66→  LoadingRows,
+    67→  SCROLL_LIST,
+    68→  SectionCard,
+    69→  StateBadge,
+    70→} from "./ui-bits";
+    71→import { TaskDetailDialog } from "./task-detail-dialog";
+    72→
+    73→type TaskAction = "hang" | "resume" | "cancel";
+    74→
+    75→const ACTION_LABEL: Record<TaskAction, string> = {
+    76→  hang: "Hang",
+    77→  resume: "Resume",
+    78→  cancel: "Cancel",
+    79→};
+    80→
+    81→/** run-60h: default dispatch target — BUILTIN provider (LLM nyata in-process). */
+    82→const DEFAULT_PROVIDER = "zai-local";
+    83→
+    84→/** Fallback saat GET /api/providers gagal/kosong — dispatch tetap bisa jalan. */
+    85→const FALLBACK_PROVIDER: Provider = {
+    86→  name: DEFAULT_PROVIDER,
+    87→  protocol: "zai-local",
+    88→  endpoint: "builtin://zai-local",
+    89→  capabilities: ["chat.completions"],
+    90→  model_id: null,
+    91→  has_secret: false,
+    92→  builtin: true,
+    93→};
+    94→
+    95→/**
+    96→ * run-60h: pause polling while the tab is hidden (document.visibilitychange).
+    97→ * The 2-core box must not burn CPU on background refetches when blurred.
+    98→ */
+    99→function useTabVisible(): boolean {
+   100→  const [visible, setVisible] = React.useState<boolean>(
+   101→    typeof document === "undefined" || document.visibilityState === "visible",
+   102→  );
+   103→  React.useEffect(() => {
+   104→    const onChange = () => setVisible(document.visibilityState === "visible");
+   105→    document.addEventListener("visibilitychange", onChange);
+   106→    return () => document.removeEventListener("visibilitychange", onChange);
+   107→  }, []);
+   108→  return visible;
+   109→}
+   110→
+   111→/**
+   112→ * run-60h: status panel for the last dispatched task — lightweight poll (4s,
+   113→ * stopped while the tab is hidden). Shows state + LLM evidence (model, bytes,
+   114→ * latency — or failure reason) + artifact names, and opens the full detail
+   115→ * dialog (the status link). Artifact *content* preview needs a read-only
+   116→ * artifact-content endpoint on the control plane (noted for a later run).
+   117→ */
+   118→function LastDispatchPanel({
+   119→  taskId,
+   120→  detail,
+   121→  visible,
+   122→  onOpen,
+   123→}: {
+   124→  taskId: string;
+   125→  detail: UseQueryResult<TaskDetail>;
+   126→  visible: boolean;
+   127→  onOpen: (id: string) => void;
+   128→}) {
+   129→  const task = detail.data?.task;
+   130→  const events = detail.data?.events ?? [];
+   131→  const artifacts = detail.data?.artifacts ?? [];
+   132→  const okEv = [...events]
+   133→    .reverse()
+   134→    .find((e) => e.type === "llm_call_succeeded");
+   135→  const failEv = [...events]
+   136→    .reverse()
+   137→    .find((e) => e.type === "llm_call_failed");
+   138→
+   139→  return (
+   140→    <SectionCard
+   141→      title="Last dispatched"
+   142→      description={task?.goal || shortId(taskId, 12)}
+   143→      icon={Activity}
+   144→      actions={
+   145→        <Button
+   146→          variant="ghost"
+   147→          size="sm"
+   148→          aria-label="Refresh last task status"
+   149→          className="hit"
+   150→          onClick={() => detail.refetch()}
+   151→          disabled={detail.isFetching}
+   152→        >
+   153→          <RefreshCw
+   154→            className={`size-3.5 ${detail.isFetching ? "animate-spin" : ""}`}
+   155→          />
+   156→        </Button>
+   157→      }
+   158→    >
+   159→      <div className="flex flex-col gap-2.5">
+   160→        <div className="flex flex-wrap items-center gap-2">
+   161→          <span className="break-all rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-fg-2">
+   162→            {taskId}
+   163→          </span>
+   164→          {task ? <StateBadge state={task.state as TaskState} /> : null}
+   165→          {detail.isFetching ? (
+   166→            <Loader2 className="size-3.5 animate-spin text-fg-3" />
+   167→          ) : null}
+   168→        </div>
+   169→
+   170→        {okEv ? (
+   171→          <p className="font-mono text-[11px] text-emerald-300">
+   172→            LLM ok · model {okEv.payload?.model ?? "?"} ·{" "}
+   173→            {okEv.payload?.content_bytes ?? "?"} bytes ·{" "}
+   174→            {okEv.payload?.call_ms ?? "?"} ms
+   175→          </p>
+   176→        ) : null}
+   177→        {failEv ? (
+   178→          <p className="break-all font-mono text-[11px] text-rose-300">
+   179→            LLM failed · {failEv.payload?.reason ?? "unknown"}
+   180→          </p>
+   181→        ) : null}
+   182→        {!okEv && !failEv && task?.state === "running" ? (
+   183→          <p className="font-mono text-[11px] text-cyan-300">
+   184→            LLM call in progress…
+   185→          </p>
+   186→        ) : null}
+   187→
+   188→        {artifacts.length > 0 ? (
+   189→          <div className="flex flex-wrap gap-1.5">
+   190→            {artifacts.map((a) => (
+   191→              <span
+   192→                key={a}
+   193→                className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-fg-3"
+   194→              >
+   195→                <FileText className="mr-1 inline size-3 align-[-2px]" />
+   196→                {a}
+   197→              </span>
+   198→            ))}
+   199→          </div>
+   200→        ) : null}
+   201→
+   202→        <Button
+   203→          size="sm"
+   204→          variant="outline"
+   205→          className="hit w-fit"
+   206→          onClick={() => onOpen(taskId)}
+   207→        >
+   208→          <FileText className="size-3.5" />
+   209→          Open status detail
+   210→        </Button>
+   211→        {!visible ? (
+   212→          <p className="text-[10px] text-fg-3">
+   213→            Polling paused — tab hidden (saves CPU).
+   214→          </p>
+   215→        ) : null}
+   216→      </div>
+   217→    </SectionCard>
+   218→  );
+   219→}
+   220→
+   221→/** Tiny honest runtime/budget chips — omitted entirely when data is absent. */
+   222→function MetaChip({ label, value }: { label: string; value: string | number }) {
+   223→  return (
+   224→    <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-fg-3">
+   225→      {label} {value}
+   226→    </span>
+   227→  );
+   228→}
+   229→
+   230→function TaskCard({
+   231→  task,
+   232→  busyKey,
+   233→  onOpen,
+   234→  onAction,
+   235→}: {
+   236→  task: Task;
+   237→  busyKey: string | null;
+   238→  onOpen: (id: string) => void;
+   239→  onAction: (t: Task, action: TaskAction) => void;
+   240→}) {
+   241→  const busy = (a: TaskAction) => busyKey === `${task.id}:${a}`;
+   242→  const canCancel = task.state === "running" || task.state === "hung";
+   243→
+   244→  return (
+   245→    <div
+   246→      role="button"
+   247→      tabIndex={0}
+   248→      onClick={() => onOpen(task.id)}
+   249→      onKeyDown={(e) => {
+   250→        if (e.key === "Enter" || e.key === " ") {
+   251→          e.preventDefault();
+   252→          onOpen(task.id);
+   253→        }
+   254→      }}
+   255→      className="glass-card glass-card-hover cursor-pointer p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300/50"
+   256→    >
+   257→      <div className="flex items-start justify-between gap-2">
+   258→        <div className="min-w-0 flex-1">
+   259→          <p className="truncate text-sm font-medium text-fg">{task.goal}</p>
+   260→          <p className="mt-0.5 font-mono text-[10px] text-fg-3">
+   261→            {shortId(task.id, 10)} • {task.runtime || "bun"} •{" "}
+   262→            {relTime(task.created_at)}
+   263→          </p>
+   264→        </div>
+   265→        <StateBadge state={task.state as TaskState} />
+   266→      </div>
+   267→      <p className="mt-1.5 truncate font-mono text-[11px] text-fg-2">
+   268→        <Terminal className="mr-1 inline size-3 align-[-2px] text-teal-300/80" />
+   269→        {task.command}
+   270→      </p>
+   271→
+   272→      {/* honest runtime/budget/provider info — rendered only when the plane reports it */}
+   273→      {(task.budget_sec != null ||
+   274→        task.timeout_sec != null ||
+   275→        (task.runtime_used_ms != null && task.runtime_used_ms > 0) ||
+   276→        task.provider) && (
+   277→        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+   278→          {task.provider ? (
+   279→            <MetaChip label="provider" value={task.provider} />
+   280→          ) : null}
+   281→          {task.timeout_sec != null ? (
+   282→            <MetaChip label="timeout" value={`${task.timeout_sec}s`} />
+   283→          ) : null}
+   284→          {task.budget_sec != null ? (
+   285→            <MetaChip label="budget" value={`${task.budget_sec}s`} />
+   286→          ) : null}
+   287→          {task.runtime_used_ms != null && task.runtime_used_ms > 0 ? (
+   288→            <MetaChip label="used" value={`${task.runtime_used_ms}ms`} />
+   289→          ) : null}
+   290→        </div>
+   291→      )}
+   292→
+   293→      {/* per-task actions */}
+   294→      {(task.state === "running" || task.state === "hung") && (
+   295→        <div
+   296→          className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5"
+   297→          onClick={(e) => e.stopPropagation()}
+   298→          onKeyDown={(e) => e.stopPropagation()}
+   299→        >
+   300→          {task.state === "running" ? (
+   301→            <Button
+   302→              size="sm"
+   303→              variant="outline"
+   304→              className="hit h-7 border-amber-400/30 bg-amber-400/10 px-2.5 text-amber-300 hover:bg-amber-400/20 hover:text-amber-200"
+   305→              disabled={busy("hang")}
+   306→              onClick={() => onAction(task, "hang")}
+   307→              aria-label={`Hang task ${shortId(task.id, 8)}`}
+   308→            >
+   309→              {busy("hang") ? (
+   310→                <Loader2 className="size-3.5 animate-spin" />
+   311→              ) : (
+   312→                <Pause className="size-3.5" />
+   313→              )}
+   314→              Hang
+   315→            </Button>
+   316→          ) : null}
+   317→          {task.state === "hung" ? (
+   318→            <Button
+   319→              size="sm"
+   320→              variant="outline"
+   321→              className="hit h-7 border-cyan-400/30 bg-cyan-400/10 px-2.5 text-cyan-300 hover:bg-cyan-400/20 hover:text-cyan-200"
+   322→              disabled={busy("resume")}
+   323→              onClick={() => onAction(task, "resume")}
+   324→              aria-label={`Resume task ${shortId(task.id, 8)}`}
+   325→            >
+   326→              {busy("resume") ? (
+   327→                <Loader2 className="size-3.5 animate-spin" />
+   328→              ) : (
+   329→                <Play className="size-3.5" />
+   330→              )}
+   331→              Resume
+   332→            </Button>
+   333→          ) : null}
+   334→          {canCancel ? (
+   335→            <Button
+   336→              size="sm"
+   337→              variant="outline"
+   338→              className="hit h-7 border-rose-400/30 bg-rose-400/10 px-2.5 text-rose-300 hover:bg-rose-400/20 hover:text-rose-200"
+   339→              disabled={busy("cancel")}
+   340→              onClick={() => onAction(task, "cancel")}
+   341→              aria-label={`Cancel task ${shortId(task.id, 8)}`}
+   342→            >
+   343→              {busy("cancel") ? (
+   344→                <Loader2 className="size-3.5 animate-spin" />
+   345→              ) : (
+   346→                <XCircle className="size-3.5" />
+   347→              )}
+   348→              Cancel
+   349→            </Button>
+   350→          ) : null}
+   351→        </div>
+   352→      )}
+   353→    </div>
+   354→  );
+   355→}
+   356→
+   357→export function TasksTab() {
+   358→  const qc = useQueryClient();
+   359→  const tabVisible = useTabVisible(); // run-60h: polling dimatikan saat tab blur
+   360→  const [form, setForm] = React.useState({
+   361→    goal: "",
+   362→    workspace: "", // run-60e (W-11): diisi dinamis dari GET /api/workspaces
+   363→    command: "echo dhaheros > out.txt",
+   364→    runtime: "bun",
+   365→    timeout_sec: "30",
+   366→    budget_sec: "",
+   367→    provider: DEFAULT_PROVIDER, // run-60h: default BUILTIN zai-local (LLM nyata)
+   368→  });
+   369→  const [creating, setCreating] = React.useState(false);
+   370→  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+   371→  const [dialogOpen, setDialogOpen] = React.useState(false);
+   372→  const [busyKey, setBusyKey] = React.useState<string | null>(null);
+   373→  const [lastTaskId, setLastTaskId] = React.useState<string | null>(null);
+   374→  const goalRef = React.useRef<HTMLInputElement>(null);
+   375→
+   376→  const tasks = useQuery<{ count: number; tasks: Task[] }>({
+   377→    queryKey: qk.tasks,
+   378→    queryFn: async () => {
+   379→      const r = await api<{ count: number; tasks: Task[] }>("/api/tasks");
+   380→      if (!r.ok || !r.data) throw new Error(r.error || "fetch_failed");
+   381→      return r.data;
+   382→    },
+   383→    // run-60h: poll 4s hanya saat tab visible — berhenti penuh saat blur.
+   384→    refetchInterval: tabVisible ? 4_000 : false,
+   385→  });
+   386→
+   387→  // run-60e (W-11): workspace list dari control plane (bukan hardcoded) — server-side
+   388→  // listing subtree workspaces/, respons {name, exists} tanpa path absolut. Gagal/ kosong
+   389→  // SELALU ditampilkan eksplisit di form (tidak ada silent failure saat dispatch).
+   390→  const workspaces = useQuery<{ count: number; workspaces: WorkspaceEntry[] }>({
+   391→    queryKey: qk.workspaces,
+   392→    queryFn: async () => {
+   393→      const r = await api<{
+   394→        count: number;
+   395→        workspaces: WorkspaceEntry[];
+   396→      }>("/api/workspaces");
+   397→      if (!r.ok || !r.data) throw new Error(r.error || "fetch_failed");
+   398→      return r.data;
+   399→    },
+   400→    refetchInterval: 30_000,
+   401→  });
+   402→  const usableWorkspaces =
+   403→    workspaces.data?.workspaces.filter((w) => w.exists) ?? [];
+   404→
+   405→  // run-60h: dropdown provider dari GET /api/providers (read-only; UI hanya
+   406→  // menampilkan name/protocol/builtin — tanpa detail sensitif). Saat list
+   407→  // gagal/ kosong → fallback zai-local agar dispatch tetap bisa jalan.
+   408→  const providers = useQuery<{ count: number; providers: Provider[] }>({
+   409→    queryKey: qk.providers,
+   410→    queryFn: async () => {
+   411→      const r = await api<{ count: number; providers: Provider[] }>(
+   412→        "/api/providers",
+   413→      );
+   414→      if (!r.ok || !r.data) throw new Error(r.error || "fetch_failed");
+   415→      return r.data;
+   416→    },
+   417→    staleTime: 30_000,
+   418→  });
+   419→  const providerOptions = React.useMemo<Provider[]>(() => {
+   420→    const list = providers.data?.providers ?? [];
+   421→    const out = [...list];
+   422→    if (!out.some((p) => p.name === form.provider)) {
+   423→      out.unshift(
+   424→        form.provider === DEFAULT_PROVIDER
+   425→          ? FALLBACK_PROVIDER
+   426→          : {
+   427→              ...FALLBACK_PROVIDER,
+   428→              name: form.provider,
+   429→              protocol: "http-json",
+   430→              builtin: false,
+   431→            },
+   432→      );
+   433→    }
+   434→    return out;
+   435→  }, [providers.data, form.provider]);
+   436→
+   437→  // run-60h: status task terakhir — poll ringan 4s (≥3s per mandat), BERHENTI
+   438→  // saat tab blur. Menampilkan state + bukti LLM (event) + nama artefak.
+   439→  const lastDetail = useQuery<TaskDetail>({
+   440→    queryKey: qk.task(lastTaskId || "__none__"),
+   441→    queryFn: async () => {
+   442→      const r = await api<TaskDetail>(`/api/tasks/${lastTaskId}`);
+   443→      if (!r.ok || !r.data) throw new Error(r.error || "fetch_failed");
+   444→      return r.data;
+   445→    },
+   446→    enabled: !!lastTaskId,
+   447→    refetchInterval: tabVisible ? 4_000 : false,
+   448→  });
+   449→
+   450→  // Auto-pilih workspace pertama yang ada bila pilihan saat ini tidak valid/kosong.
+   451→  React.useEffect(() => {
+   452→    if (
+   453→      usableWorkspaces.length > 0 &&
+   454→      !usableWorkspaces.some((w) => w.name === form.workspace)
+   455→    ) {
+   456→      setForm((f) => ({ ...f, workspace: usableWorkspaces[0].name }));
+   457→    }
+   458→    // eslint-disable-next-line react-hooks/exhaustive-deps
+   459→  }, [workspaces.data, form.workspace]);
+   460→
+   461→  // Command bar "Buat task" → switch to Tasks page then focus the form.
+   462→  React.useEffect(() => {
+   463→    const onCreate = () => {
+   464→      goalRef.current?.scrollIntoView({ block: "center" });
+   465→      goalRef.current?.focus();
+   466→    };
+   467→    window.addEventListener("dhos:create-task", onCreate);
+   468→    return () => window.removeEventListener("dhos:create-task", onCreate);
+   469→  }, []);
+   470→
+   471→  async function submit(e: React.FormEvent) {
+   472→    e.preventDefault();
+   473→    if (!form.goal.trim() || !form.command.trim()) {
+   474→      toast.error("Goal and command are required");
+   475→      return;
+   476→    }
+   477→    if (!form.workspace) {
+   478→      // W-11: jangan dispatch diam-diam — workspace wajib dipilih dari listing server.
+   479→      toast.error(
+   480→        "No workspace selected — the workspace list is empty or not loaded yet",
+   481→      );
+   482→      return;
+   483→    }
+   484→    setCreating(true);
+   485→    try {
+   486→      const body: Record<string, unknown> = {
+   487→        goal: form.goal.trim(),
+   488→        workspace: `${WORKSPACES_ROOT_PREFIX}/${form.workspace}`,
+   489→        command: form.command.trim(),
+   490→        runtime: form.runtime,
+   491→        timeout_sec: Number(form.timeout_sec) || 30,
+   492→        // run-60h: eksekusi via provider registry (deny-by-default di control
+   493→        // plane — provider wajib terdaftar; BUILTIN zai-local = LLM nyata).
+   494→        provider: form.provider,
+   495→      };
+   496→      if (form.budget_sec.trim()) {
+   497→        body.budget_sec = Number(form.budget_sec);
+   498→      }
+   499→      const r = await api<{ task?: { id?: string }; id?: string }>(
+   500→        "/api/tasks",
+   501→        {
+   502→          method: "POST",
+   503→          headers: { "x-idempotency-key": idKey("task") },
+   504→          body: JSON.stringify(body),
+   505→        },
+   506→      );
+   507→      if (!r.ok || !r.data) throw new Error(r.error || "create_failed");
+   508→      // POST /api/tasks membalas { task: {...} } — parse id dengan fallback lama.
+   509→      const newId = r.data.task?.id ?? r.data.id ?? "";
+   510→      if (newId) setLastTaskId(newId);
+   511→      toast.success(`Task created — ${shortId(newId, 8)}`);
+   512→      setForm((f) => ({
+   513→        ...f,
+   514→        goal: "",
+   515→        // provider task tidak mengeksekusi command — reset ke no-op jujur.
+   516→        command: f.provider ? "true" : "echo dhaheros > out.txt",
+   517→      }));
+   518→      qc.invalidateQueries({ queryKey: qk.tasks });
+   519→    } catch (e: any) {
+   520→      toast.error(`Create failed: ${e?.message || e}`);
+   521→    } finally {
+   522→      setCreating(false);
+   523→    }
+   524→  }
+   525→
+   526→  async function runAction(t: Task, action: TaskAction) {
+   527→    const fn =
+   528→      action === "hang"
+   529→        ? hangTask
+   530→        : action === "resume"
+   531→          ? resumeTask
+   532→          : cancelTask;
+   533→    setBusyKey(`${t.id}:${action}`);
+   534→    try {
+   535→      const r: Awaited<ReturnType<typeof fn>> = await fn(t.id);
+   536→      if (!r.ok) throw new Error(r.error || "request_failed");
+   537→      const note =
+   538→        r.data?.note && typeof r.data.note === "string"
+   539→          ? ` — ${r.data.note}`
+   540→          : "";
+   541→      toast.success(`${ACTION_LABEL[action]}: ${shortId(t.id, 8)}${note}`);
+   542→      qc.invalidateQueries({ queryKey: qk.tasks });
+   543→      qc.invalidateQueries({ queryKey: qk.task(t.id) });
+   544→    } catch (e: any) {
+   545→      toast.error(`${ACTION_LABEL[action]} failed: ${e?.message || e}`);
+   546→    } finally {
+   547→      setBusyKey(null);
+   548→    }
+   549→  }
+   550→
+   551→  function openTask(id: string) {
+   552→    setSelectedId(id);
+   553→    setDialogOpen(true);
+   554→  }
+   555→
+   556→  const list = tasks.data?.tasks ?? [];
+   557→
+   558→  return (
+   559→    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
+   560→      {/* left — creation form + last-dispatch status (run-60h) */}
+   561→      <div className="flex min-w-0 flex-col gap-4">
+   562→        <SectionCard
+   563→          title="Create task"
+   564→          description="Dispatch a new goal to the runtime."
+   565→          icon={Plus}
+   566→        >
+   567→          <form onSubmit={submit} className="flex flex-col gap-3">
+   568→            <Field label="Goal" htmlFor="task-goal">
+   569→              <Input
+   570→                id="task-goal"
+   571→                ref={goalRef}
+   572→                placeholder="e.g. compile and verify dashboard build"
+   573→                value={form.goal}
+   574→                onChange={(e) => setForm({ ...form, goal: e.target.value })}
+   575→              />
+   576→            </Field>
+   577→            <Field
+   578→              label="Workspace"
+   579→              htmlFor="task-ws"
+   580→              hint={`From GET /api/workspaces — sent as ${WORKSPACES_ROOT_PREFIX}/<name>.`}
+   581→            >
+   582→              <Select
+   583→                value={form.workspace}
+   584→                onValueChange={(v) => setForm({ ...form, workspace: v })}
+   585→                disabled={workspaces.isLoading || usableWorkspaces.length === 0}
+   586→              >
+   587→                <SelectTrigger id="task-ws" className="w-full">
+   588→                  <SelectValue
+   589→                    placeholder={
+   590→                      workspaces.isLoading
+   591→                        ? "Loading workspaces…"
+   592→                        : "Select workspace"
+   593→                    }
+   594→                  />
+   595→                </SelectTrigger>
+   596→                <SelectContent>
+   597→                  {usableWorkspaces.map((w) => (
+   598→                    <SelectItem key={w.name} value={w.name}>
+   599→                      {w.name}
+   600→                    </SelectItem>
+   601→                  ))}
+   602→                </SelectContent>
+   603→              </Select>
+   604→            </Field>
+   605→            {workspaces.isError ? (
+   606→              <ErrorBanner
+   607→                message={`Cannot reach /api/workspaces — ${
+   608→                  workspaces.error instanceof Error
+   609→                    ? workspaces.error.message
+   610→                    : "unknown"
+   611→                }`}
+   612→                onRetry={() => workspaces.refetch()}
+   613→              />
+   614→            ) : null}
+   615→            {!workspaces.isError &&
+   616→            workspaces.isSuccess &&
+   617→            usableWorkspaces.length === 0 ? (
+   618→              <p className="rounded-md border border-amber-400/30 bg-amber-400/10 px-2.5 py-2 text-xs text-amber-200">
+   619→                No workspaces available — the server lists no directories under
+   620→                workspaces/. Create one, then hit retry (dispatch is blocked
+   621→                instead of failing silently).
+   622→              </p>
+   623→            ) : null}
+   624→            <Field
+   625→              label="Provider"
+   626→              htmlFor="task-provider"
+   627→              hint={
+   628→                providers.isError
+   629→                  ? "Provider list unreachable — default zai-local (BUILTIN) still dispatchable."
+   630→                  : "Execution target — zai-local runs a real LLM in-process (local SDK); deny-by-default on the plane."
+   631→              }
+   632→            >
+   633→              <Select
+   634→                value={form.provider}
+   635→                onValueChange={(v) => setForm({ ...form, provider: v })}
+   636→              >
+   637→                <SelectTrigger id="task-provider" className="w-full">
+   638→                  <SelectValue placeholder="Select provider" />
+   639→                </SelectTrigger>
+   640→                <SelectContent>
+   641→                  {providerOptions.map((p) => (
+   642→                    <SelectItem key={p.name} value={p.name}>
+   643→                      {p.name}
+   644→                      <span className="ml-1.5 font-mono text-[10px] text-fg-3">
+   645→                        {p.protocol} · {p.builtin ? "builtin" : "registered"}
+   646→                      </span>
+   647→                    </SelectItem>
+   648→                  ))}
+   649→                </SelectContent>
+   650→              </Select>
+   651→            </Field>
+   652→            {providers.isError ? (
+   653→              <ErrorBanner
+   654→                message={`Cannot reach /api/providers — ${
+   655→                  providers.error instanceof Error
+   656→                    ? providers.error.message
+   657→                    : "unknown"
+   658→                }`}
+   659→                onRetry={() => providers.refetch()}
+   660→              />
+   661→            ) : null}
+   662→            <Field
+   663→              label="Command"
+   664→              htmlFor="task-cmd"
+   665→              hint={
+   666→                form.provider
+   667→                  ? "Metadata only — NOT executed for provider tasks (the LLM prompt = goal)."
+   668→                  : undefined
+   669→              }
+   670→            >
+   671→              <Textarea
+   672→                id="task-cmd"
+   673→                rows={3}
+   674→                className="font-mono text-xs"
+   675→                value={form.command}
+   676→                onChange={(e) => setForm({ ...form, command: e.target.value })}
+   677→              />
+   678→            </Field>
+   679→            <div className="grid grid-cols-2 gap-2">
+   680→              <Field label="Runtime" htmlFor="task-rt">
+   681→                <Select
+   682→                  value={form.runtime}
+   683→                  onValueChange={(v) => setForm({ ...form, runtime: v })}
+   684→                >
+   685→                  <SelectTrigger id="task-rt" className="w-full">
+   686→                    <SelectValue />
+   687→                  </SelectTrigger>
+   688→                  <SelectContent>
+   689→                    {RUNTIMES.map((r) => (
+   690→                      <SelectItem key={r} value={r}>
+   691→                        {r}
+   692→                      </SelectItem>
+   693→                    ))}
+   694→                  </SelectContent>
+   695→                </Select>
+   696→              </Field>
+   697→              <Field label="Timeout (s)" htmlFor="task-to">
+   698→                <Input
+   699→                  id="task-to"
+   700→                  type="number"
+   701→                  min={1}
+   702→                  value={form.timeout_sec}
+   703→                  onChange={(e) =>
+   704→                    setForm({ ...form, timeout_sec: e.target.value })
+   705→                  }
+   706→                />
+   707→              </Field>
+   708→            </div>
+   709→            <Field
+   710→              label="Budget (s)"
+   711→              htmlFor="task-budget"
+   712→              hint="Optional global cap."
+   713→            >
+   714→              <Input
+   715→                id="task-budget"
+   716→                type="number"
+   717→                min={1}
+   718→                placeholder="leave empty for default"
+   719→                value={form.budget_sec}
+   720→                onChange={(e) =>
+   721→                  setForm({ ...form, budget_sec: e.target.value })
+   722→                }
+   723→              />
+   724→            </Field>
+   725→            <Button
+   726→              type="submit"
+   727→              disabled={creating}
+   728→              className="bg-teal-600 text-white hover:bg-teal-500"
+   729→            >
+   730→              {creating ? (
+   731→                <Loader2 className="size-4 animate-spin" />
+   732→              ) : (
+   733→                <Plus className="size-4" />
+   734→              )}
+   735→              Dispatch task
+   736→            </Button>
+   737→          </form>
+   738→        </SectionCard>
+   739→
+   740→        {lastTaskId ? (
+   741→          <LastDispatchPanel
+   742→            taskId={lastTaskId}
+   743→            detail={lastDetail}
+   744→            visible={tabVisible}
+   745→            onOpen={openTask}
+   746→          />
+   747→        ) : null}
+   748→      </div>
+   749→
+   750→      {/* right — task list */}
+   751→      <SectionCard
+   752→        title="Tasks"
+   753→        description={`${list.length} task${list.length === 1 ? "" : "s"} in the plane.`}
+   754→        icon={ListChecks}
+   755→        actions={
+   756→          <Button
+   757→            variant="ghost"
+   758→            size="sm"
+   759→            aria-label="Refresh tasks"
+   760→            className="hit"
+   761→            onClick={() => tasks.refetch()}
+   762→            disabled={tasks.isFetching}
+   763→          >
+   764→            <RefreshCw
+   765→              className={`size-3.5 ${tasks.isFetching ? "animate-spin" : ""}`}
+   766→            />
+   767→          </Button>
+   768→        }
+   769→      >
+   770→        {tasks.isLoading ? (
+   771→          <LoadingRows rows={5} />
+   772→        ) : tasks.isError ? (
+   773→          <ErrorBanner
+   774→            message={`Cannot reach /api/tasks — ${tasks.error instanceof Error ? tasks.error.message : "unknown"}`}
+   775→            onRetry={() => tasks.refetch()}
+   776→          />
+   777→        ) : list.length === 0 ? (
+   778→          <EmptyState
+   779→            title="No tasks yet"
+   780→            hint="Dispatch a goal on the left and it will appear here."
+   781→          />
+   782→        ) : (
+   783→          <div className={`${SCROLL_LIST} flex flex-col gap-3`}>
+   784→            {list.map((t, i) => (
+   785→              <div
+   786→                key={t.id}
+   787→                className={`animate-page-enter stagger-${(i % 6) + 1}`}
+   788→              >
+   789→                <TaskCard
+   790→                  task={t}
+   791→                  busyKey={busyKey}
+   792→                  onOpen={openTask}
+   793→                  onAction={runAction}
+   794→                />
+   795→              </div>
+   796→            ))}
+   797→          </div>
+   798→        )}
+   799→      </SectionCard>
+   800→
+   801→      <TaskDetailDialog
+   802→        taskId={selectedId}
+   803→        open={dialogOpen}
+   804→        onOpenChange={(v) => {
+   805→          setDialogOpen(v);
+   806→          if (!v) setSelectedId(null);
+   807→        }}
+   808→      />
+   809→    </div>
+   810→  );
+   811→}
+   812→

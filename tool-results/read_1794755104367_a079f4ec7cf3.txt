@@ -1,0 +1,1112 @@
+     1→// DhaherOS control plane — REST API (Bun.serve), port 3031 hardcoded, zero external deps.
+     2→// Boot: recovery running→uncertain (AT-02), event service_boot.
+     3→import { existsSync, statSync, readFileSync, readdirSync } from "node:fs";
+     4→import path from "node:path";
+     5→import process from "node:process";
+     6→import {
+     7→  PORT,
+     8→  WS_ROOT,
+     9→  ROOT,
+    10→  DEFAULT_TIMEOUT,
+    11→  MAX_TIMEOUT,
+    12→  MAX_BUDGET_SEC,
+    13→  GLOBAL_BUDGET_SEC,
+    14→  isInside,
+    15→  commandPathViolations,
+    16→} from "./paths";
+    17→import {
+    18→  db,
+    19→  getTask,
+    20→  listTasks,
+    21→  listEvents,
+    22→  summarizeEvents,
+    23→  insertTask,
+    24→  insertEvent,
+    25→  findTaskByIdempotencyKey,
+    26→  recoverRunningTasks,
+    27→  getGlobal,
+    28→  bumpAttempt,
+    29→  transitionTo,
+    30→  reserveGlobalBudget,
+    31→  TRANSITIONS,
+    32→} from "./db";
+    33→import { runTask, requestCancel, requestHang, requestResume, artifactsDir, listArtifacts } from "./executor";
+    34→import { RUNTIME_NAMES } from "./adapters";
+    35→import { ingestSource, searchKnowledge, revokeSource, listSources } from "./knowledge";
+    36→import {
+    37→  createDependency,
+    38→  listDependenciesForChild,
+    39→  createDecision,
+    40→  listDecisions,
+    41→  getDecision,
+    42→  createEvalRun,
+    43→  listEvalRuns,
+    44→  type Denial as EntityDenial,
+    45→} from "./entities";
+    46→import {
+    47→  createMemory,
+    48→  listMemory,
+    49→  getMemory,
+    50→  revokeMemory,
+    51→  searchMemory,
+    52→  type Denial as MemoryDenial,
+    53→} from "./memory";
+    54→import { createOrg, listOrgs, getOrg, checkCapability, validateCapabilityContext, CapabilityContext, type Denial } from "./org";
+    55→import {
+    56→  createWorkflowTemplate,
+    57→  getWorkflow,
+    58→  listWorkflows,
+    59→  bindPolicy,
+    60→  listBindings,
+    61→  startWorkflowRun,
+    62→} from "./workflow";
+    63→import { createProvider, getProvider, listProviders, testProvider, setSecret, listSecrets } from "./providers";
+    64→import {
+    65→  createSchedule, listSchedules, getSchedule, deleteSchedule, setScheduleEnabled,
+    66→  setKillSwitch, schedulerEnabled, schedulerStatus, startScheduler,
+    67→} from "./scheduler";
+    68→// Fase 9 slice-1: protokol kerjasama agent otonom (claim/heartbeat/report + registry seat)
+    69→import { claimTask, heartbeatTask, reportTask } from "./worker";
+    70→
+    71→const now = () => new Date().toISOString();
+    72→
+    73→// ---- Fase 10 (AT-DE-01, plan AT-45): health degraded ----
+    74→// Health menampilkan status "degraded" bila ada task running yang stuck melebihi threshold
+    75→// (env DHOS_DEGRADED_STUCK_SEC, default 600 — tidak akan tersentuh test lama dgn task pendek)
+    76→// ATAU watchdog daemon turun (hanya dinilai saat daemon mode aktif — ops/.daemon.stop ABSENT;
+    77→// selama verify stop file dipasang di preflight → komponen ini di-skip, deterministik).
+    78→// Health TETAP HTTP 200 (curl -sf start_service tidak terganggu) — degraded hanya di body +
+    79→// event audit health_degraded (emit sekali per flip ok→degraded).
+    80→const DEGRADED_STUCK_SEC = (() => {
+    81→  const n = Number(process.env.DHOS_DEGRADED_STUCK_SEC);
+    82→  return Number.isFinite(n) && n > 0 ? n : 600;
+    83→})();
+    84→let lastHealthStatus: "ok" | "degraded" = "ok";
+    85→
+    86→function computeHealthStatus(): { status: "ok" | "degraded"; reasons: string[]; details: Record<string, unknown> } {
+    87→  const reasons: string[] = [];
+    88→  const details: Record<string, unknown> = {};
+    89→  // (1) task stuck: running lebih lama dari threshold (updated_at tak berubah selama running).
+    90→  const stuck = db
+    91→    .query(
+    92→      `SELECT id, goal, updated_at FROM tasks
+    93→       WHERE state = 'running' AND updated_at <= ?
+    94→       ORDER BY updated_at ASC LIMIT 5`
+    95→    )
+    96→    .all(new Date(Date.now() - DEGRADED_STUCK_SEC * 1000).toISOString()) as
+    97→    | { id: string; goal: string; updated_at: string }[]
+    98→    | [];
+    99→  if (stuck.length > 0) {
+   100→    reasons.push("task_stuck_running");
+   101→    details.stuck_tasks = stuck.map((t) => ({ id: t.id, goal: t.goal, since: t.updated_at }));
+   102→    details.stuck_threshold_sec = DEGRADED_STUCK_SEC;
+   103→  }
+   104→  // (2) watchdog daemon: hanya saat mode daemon aktif (kill-switch ABSENT).
+   105→  if (!existsSync(path.join(ROOT, "ops", ".daemon.stop"))) {
+   106→    const pidFile = path.join(ROOT, "ops", ".daemon.pid");
+   107→    if (existsSync(pidFile)) {
+   108→      const pid = Number(readFileSync(pidFile, "utf8").trim());
+   109→      let alive = false;
+   110→      try {
+   111→        process.kill(pid, 0);
+   112→        alive = true;
+   113→      } catch {
+   114→        alive = false;
+   115→      }
+   116→      if (!alive) {
+   117→        reasons.push("daemon_watchdog_down");
+   118→        details.daemon_pid = pid;
+   119→      } else {
+   120→        // supervisor hidup → beat terakhir harus lebih segar dari 3× interval (default 30s)
+   121→        const beatLog = path.join(ROOT, "ops", "daemon_health.log");
+   122→        try {
+   123→          const ageMs = Date.now() - statSync(beatLog).mtimeMs;
+   124→          const interval = Number(process.env.DHOS_DAEMON_INTERVAL ?? 30);
+   125→          if (ageMs > 3 * interval * 1000 + 5000) {
+   126→            reasons.push("daemon_beat_stale");
+   127→            details.beat_age_ms = Math.round(ageMs);
+   128→          }
+   129→        } catch {
+   130→          /* log belum ada → belum cukup data; tidak dinyatakan degraded */
+   131→        }
+   132→      }
+   133→    } // pidfile tidak ada → daemon memang tidak dikelola; tidak degraded
+   134→  }
+   135→  return { status: reasons.length ? "degraded" : "ok", reasons, details };
+   136→}
+   137→
+   138→// ---- boot recovery (AT-02) ----
+   139→const recovered = recoverRunningTasks();
+   140→insertEvent(null, "service_boot", {
+   141→  port: PORT,
+   142→  pid: process.pid,
+   143→  recovered_running_to_uncertain: recovered,
+   144→  ts: now(),
+   145→});
+   146→console.log(
+   147→  `[dhaheros-control-plane] listening on :${PORT} | recovery: ${recovered} task running→uncertain | global budget: ${GLOBAL_BUDGET_SEC}s`
+   148→);
+   149→
+   150→// Fase 8 slice-2: scheduler internal (trigger interval iris aman, kill switch global)
+   151→// Fase 10 (task 58-b): instance scratch ter-audit (AT-BK-02 restore, AT-DE-01) bisa mematikan
+   152→// scheduler via DHOS_SCHED_DISABLED=1 supaya snapshot/restore tidak memicu trigger —
+   153→// instance utama (tanpa env) perilaku lama utuh.
+   154→if (process.env.DHOS_SCHED_DISABLED !== "1") {
+   155→  startScheduler();
+   156→}
+   157→
+   158→function json(data: unknown, status = 200): Response {
+   159→  return new Response(JSON.stringify(data, null, 2), {
+   160→    status,
+   161→    headers: { "content-type": "application/json" },
+   162→  });
+   163→}
+   164→
+   165→async function createTask(req: Request): Promise<Response> {
+   166→  let body: Record<string, unknown>;
+   167→  try {
+   168→    body = (await req.json()) as Record<string, unknown>;
+   169→  } catch {
+   170→    return json({ error: "body JSON tidak valid" }, 400);
+   171→  }
+   172→
+   173→  const goal = typeof body.goal === "string" ? body.goal.trim() : "";
+   174→  const workspace = typeof body.workspace === "string" ? body.workspace : "";
+   175→  const command = typeof body.command === "string" ? body.command : "";
+   176→  const criteria = typeof body.criteria === "string" ? body.criteria : null;
+   177→  const timeout_sec = body.timeout_sec === undefined ? DEFAULT_TIMEOUT : body.timeout_sec;
+   178→
+   179→  if (!goal) return json({ error: "goal wajib (string)" }, 400);
+   180→  if (!command.trim()) return json({ error: "command wajib (string)" }, 400);
+   181→  if (command.length > 4000) return json({ error: "command terlalu panjang (>4000)" }, 400);
+   182→  if (!Number.isInteger(timeout_sec) || (timeout_sec as number) < 1) {
+   183→    return json({ error: "timeout_sec harus integer >= 1" }, 400);
+   184→  }
+   185→
+   186→  // AT-12 stop cap: timeout_sec > 600 ditolak + event denial.
+   187→  if ((timeout_sec as number) > MAX_TIMEOUT) {
+   188→    insertEvent(null, "task_denied", {
+   189→      reason: "timeout_cap_exceeded",
+   190→      timeout_sec,
+   191→      cap: MAX_TIMEOUT,
+   192→      note: "stop cap (AT-12): request ditolak, tidak ada task dibuat",
+   193→    });
+   194→    return json(
+   195→      { error: `timeout_sec ${timeout_sec} melebihi stop cap ${MAX_TIMEOUT} (AT-12)` },
+   196→      400
+   197→    );
+   198→  }
+   199→
+   200→  // AT-12 penuh (slice-2): budget runtime kumulatif per task (opsional).
+   201→  const budget_sec = body.budget_sec === undefined ? null : body.budget_sec;
+   202→  if (budget_sec !== null && (!Number.isInteger(budget_sec) || (budget_sec as number) < 1)) {
+   203→    return json({ error: "budget_sec harus integer >= 1 (atau tidak diisi = tanpa budget)" }, 400);
+   204→  }
+   205→  if (budget_sec !== null && (budget_sec as number) > MAX_BUDGET_SEC) {
+   206→    insertEvent(null, "task_denied", {
+   207→      reason: "budget_cap_exceeded",
+   208→      budget_sec,
+   209→      cap: MAX_BUDGET_SEC,
+   210→      note: "budget cap (AT-12 penuh): request ditolak, tidak ada task dibuat",
+   211→    });
+   212→    return json({ error: `budget_sec ${budget_sec} melebihi cap ${MAX_BUDGET_SEC} (AT-12)` }, 400);
+   213→  }
+   214→
+   215→  // Fase 3 (AT-41): adapter runtime berversi — whitelist tertutup; default 'bun'.
+   216→  const runtime = body.runtime === undefined ? "bun" : body.runtime;
+   217→  if (typeof runtime !== "string" || !RUNTIME_NAMES.includes(runtime)) {
+   218→    insertEvent(null, "task_denied", {
+   219→      reason: "invalid_runtime",
+   220→      runtime,
+   221→      allowed: RUNTIME_NAMES,
+   222→      note: "Fase 3: runtime tidak ada di whitelist adapter — tidak ada task dibuat",
+   223→    });
+   224→    return json(
+   225→      { error: `runtime tidak didukung: ${JSON.stringify(runtime)} (didukung: ${RUNTIME_NAMES.join(", ")})` },
+   226→      400
+   227→    );
+   228→  }
+   229→
+   230→  // run-60b: provider opsional — task dieksekusi via provider registry (mis. zai-local, LLM
+   231→  // nyata in-process via SDK platform). Deny-by-default: provider harus sudah terdaftar
+   232→  // (builtin "zai-local" di-seed otomatis). Provider tidak ada → 400 + task_denied ter-audit.
+   233→  const provider = typeof body.provider === "string" ? body.provider.trim() : "";
+   234→  if (provider) {
+   235→    if (!/^[A-Za-z0-9._-]{1,64}$/.test(provider)) {
+   236→      insertEvent(null, "task_denied", {
+   237→        reason: "invalid_provider",
+   238→        provider,
+   239→        note: "run-60b: nama provider tidak valid",
+   240→      });
+   241→      return json({ error: "provider tidak valid" }, 400);
+   242→    }
+   243→    if (!getProvider(provider)) {
+   244→      insertEvent(null, "task_denied", {
+   245→        reason: "provider_not_found",
+   246→        provider,
+   247→        note: "run-60b: provider belum terdaftar di registry (builtin zai-local tersedia otomatis)",
+   248→      });
+   249→      return json({ error: `provider tidak ditemukan: ${provider}` }, 400);
+   250→    }
+   251→  }
+   252→
+   253→  // AT-12 penuh (slice-2): budget global — total runtime semua task vs cap global.
+   254→  const usedMs = Number(getGlobal("runtime_used_ms") ?? "0");
+   255→  if (usedMs >= GLOBAL_BUDGET_SEC * 1000) {
+   256→    insertEvent(null, "task_denied", {
+   257→      reason: "global_budget_exhausted",
+   258→      runtime_used_ms: usedMs,
+   259→      global_budget_sec: GLOBAL_BUDGET_SEC,
+   260→      note: "AT-12 penuh: tidak ada task baru sampai operator mereset budget",
+   261→    });
+   262→    return json(
+   263→      { error: `budget global habis (terpakai ${usedMs}ms >= cap ${GLOBAL_BUDGET_SEC}s, AT-12)` },
+   264→      403
+   265→    );
+   266→  }
+   267→
+   268→  // Fase 5 (Tahap 5): capability_context opsional — task menyandikan org/role.
+   269→  // Jika ada → verifikasi kebijakan capability SEBELUM task dibuat: deny → 403 +
+   270→  // event task_denied(missing_capability) ter-audit, tidak ada task dibuat.
+   271→  let capCtx: CapabilityContext | null = null;
+   272→  if (body.capability_context !== undefined) {
+   273→    const c = body.capability_context as CapabilityContext;
+   274→    capCtx = { org: String(c?.org ?? ""), subject: String(c?.subject ?? ""), capability: String(c?.capability ?? "") };
+   275→    const den = validateCapabilityContext(capCtx);
+   276→    if (den) {
+   277→      insertEvent(null, "task_denied", {
+   278→        reason: "missing_capability",
+   279→        org: capCtx.org,
+   280→        subject: capCtx.subject,
+   281→        capability: capCtx.capability,
+   282→        why: (den.detail as { why?: string } | undefined)?.why,
+   283→        note: "Fase 5: kebijakan capability org — request ditolak, tidak ada task dibuat",
+   284→      });
+   285→      return json({ error: den.reason, ...(den.detail ?? {}) }, den.status);
+   286→    }
+   287→  }
+   288→
+   289→  // Workspace WAJIB di bawah /home/z/my-project/dhaheros/workspaces/
+   290→  const wsResolved = path.resolve(workspace);
+   291→  if (!isInside(wsResolved, WS_ROOT)) {
+   292→    insertEvent(null, "task_denied", {
+   293→      reason: "workspace_outside_allowed_root",
+   294→      workspace,
+   295→      allowed_root: WS_ROOT,
+   296→    });
+   297→    return json({ error: `workspace harus berada di bawah ${WS_ROOT}` }, 400);
+   298→  }
+   299→  if (!existsSync(wsResolved) || !statSync(wsResolved).isDirectory()) {
+   300→    return json({ error: `workspace tidak ada / bukan direktori: ${wsResolved}` }, 400);
+   301→  }
+   302→
+   303→  // Fase 10 (AT-ENT-01, plan §9 TaskDependency): depends_on opsional — child menunggu parent
+   304→  // terminal (succeeded/failed/cancelled). Validasi deny-by-default SEBELUM task dibuat.
+   305→  const dependsOn = typeof body.depends_on === "string" ? body.depends_on.trim() : "";
+   306→  if (dependsOn) {
+   307→    const parent = getTask(dependsOn);
+   308→    if (!parent) {
+   309→      insertEvent(null, "dependency_denied", {
+   310→        reason: "parent_task_not_found",
+   311→        parent_task_id: dependsOn,
+   312→        note: "AT-ENT-01: depends_on merujuk task yang tidak ada — tidak ada task dibuat",
+   313→      });
+   314→      return json({ error: `depends_on tidak ditemukan: ${dependsOn}` }, 400);
+   315→    }
+   316→  }
+   317→
+   318→  // AT-08 idempotensi: key sama → task yang sama.
+   319→  const idem = req.headers.get("x-idempotency-key");
+   320→  if (idem) {
+   321→    const existing = findTaskByIdempotencyKey(idem);
+   322→    if (existing) return json({ task: existing, idempotent: true }, 200);
+   323→  }
+   324→
+   325→  // AT-05/AT-06: command dengan path di luar workspace → ditolak + event denial.
+   326→  const violations = commandPathViolations(command, wsResolved);
+   327→  if (violations.length > 0) {
+   328→    insertEvent(null, "task_denied", {
+   329→      reason: "path_outside_workspace",
+   330→      workspace: wsResolved,
+   331→      violations,
+   332→      command,
+   333→      note: "deny-by-default (AT-05/AT-06): tidak ada task dibuat, tidak ada eksekusi",
+   334→    });
+   335→    return json(
+   336→      {
+   337→        error: "command menunjuk path di luar workspace — ditolak (deny-by-default)",
+   338→        violations,
+   339→      },
+   340→      403
+   341→    );
+   342→  }
+   343→
+   344→  // Fase 9 slice-1: mode eksekusi — "worker" berarti task TETAP planned (tidak auto-run)
+   345→  // dan menunggu diklaim worker via POST /api/tasks/:id/claim. Default "inline" tak berubah
+   346→  // (langsung dieksekusi executor internal) — perilaku AT lama tidak tersentuh.
+   347→  const execution = body.execution === undefined ? "inline" : body.execution;
+   348→  if (execution !== "inline" && execution !== "worker") {
+   349→    insertEvent(null, "task_denied", {
+   350→      reason: "invalid_execution",
+   351→      execution,
+   352→      allowed: ["inline", "worker"],
+   353→      note: "Fase 9: mode eksekusi tidak dikenal — tidak ada task dibuat",
+   354→    });
+   355→    return json({ error: "execution harus 'inline' atau 'worker'" }, 400);
+   356→  }
+   357→
+   358→  const id = crypto.randomUUID();
+   359→
+   360→  // Fase 10 (AT-RC-01, plan AT-24): reservasi budget global ATOMIK (BEGIN IMMEDIATE di db.ts).
+   361→  // Dua POST bersamaan dgn sisa budget hanya cukup utk 1 → tepat satu yang berhasil; yang lain
+   362→  // ditolak budget_exhausted. Task tanpa budget_sec tidak mereservasi (semantik lama persis).
+   363→  const reserveMs = (budget_sec as number | null ?? 0) * 1000;
+   364→  const g = reserveGlobalBudget(reserveMs, GLOBAL_BUDGET_SEC);
+   365→  if (!g.ok) {
+   366→    insertEvent(null, "task_denied", {
+   367→      reason: "global_budget_exhausted",
+   368→      runtime_used_ms: g.usedMs,
+   369→      budget_reserved_ms: g.reservedMs,
+   370→      global_budget_sec: GLOBAL_BUDGET_SEC,
+   371→      note: "AT-12 + AT-RC-01 (plan AT-24): reservasi atomik gagal — sisa budget tidak cukup / sudah terpakai",
+   372→    });
+   373→    return json(
+   374→      { error: `budget global habis (terpakai ${g.usedMs}ms >= cap ${GLOBAL_BUDGET_SEC}s, AT-12)` },
+   375→      403
+   376→    );
+   377→  }
+   378→
+   379→  insertTask({
+   380→    id,
+   381→    goal,
+   382→    workspace: wsResolved,
+   383→    command,
+   384→    criteria,
+   385→    timeout_sec: timeout_sec as number,
+   386→    idempotency_key: idem,
+   387→    budget_sec: budget_sec as number | null,
+   388→    runtime: runtime as string,
+   389→    provider: provider || null,
+   390→    reserved_ms: reserveMs,
+   391→  });
+   392→  insertEvent(id, "task_created", {
+   393→    goal,
+   394→    workspace: wsResolved,
+   395→    command,
+   396→    criteria,
+   397→    timeout_sec,
+   398→    budget_sec,
+   399→    idempotency_key: idem,
+   400→    runtime,
+   401→    execution,
+   402→    ...(provider ? { provider } : {}),
+   403→    ...(dependsOn ? { depends_on: dependsOn } : {}),
+   404→    ...(capCtx ? { capability_context: capCtx } : {}),
+   405→  });
+   406→
+   407→  // Fase 10 (AT-ENT-01): dependency gate — child planned sampai parent terminal.
+   408→  if (dependsOn) {
+   409→    const dep = createDependency(id, dependsOn);
+   410→    if ("status" in dep) {
+   411→      // Seharusnya tak terjadi (validasi pre-create) — defensif: batal + jangan eksekusi.
+   412→      insertEvent(id, "dependency_denied", { reason: (dep as EntityDenial).reason });
+   413→      return json({ error: (dep as EntityDenial).reason }, 400);
+   414→    }
+   415→    const parent = getTask(dependsOn);
+   416→    const parentState = parent?.state ?? "unknown";
+   417→    const released = parentState === "succeeded" || parentState === "failed" || parentState === "cancelled";
+   418→    if (!released) {
+   419→      return json(
+   420→        {
+   421→          task: getTask(id),
+   422→          dependency: dep,
+   423→          note: `planned — menunggu parent ${dependsOn} terminal (AT-ENT-01)`,
+   424→        },
+   425→        201
+   426→      );
+   427→    }
+   428→    // parent sudah terminal → release segera oleh createDependency (runTask dipanggil di sana)
+   429→    return json({ task: getTask(id), dependency: dep, note: "parent sudah terminal — child langsung jalan" }, 201);
+   430→  }
+   431→
+   432→  // eksekusi async — API langsung balas dengan task state=planned/running
+   433→  if (execution === "worker") {
+   434→    // Fase 9: tanpa eksekusi internal — task menunggu worker mengklaim (protokol otonom).
+   435→    return json({ task: getTask(id), note: "planned — menunggu worker claim (execution=worker)" }, 201);
+   436→  }
+   437→  void runTask(id);
+   438→
+   439→  return json({ task: getTask(id) }, 201);
+   440→}
+   441→
+   442→function taskDetail(id: string): Response {
+   443→  const t = getTask(id);
+   444→  if (!t) return json({ error: "task tidak ditemukan" }, 404);
+   445→  const events = listEvents({ taskId: id }).map((e) => ({
+   446→    id: e.id,
+   447→    ts: e.ts,
+   448→    type: e.type,
+   449→    payload: JSON.parse(e.payload),
+   450→    trace_id: e.trace_id ?? null, // Fase 10 (AT-TR-01): korelasi trace per event
+   451→    attempt_id: e.attempt_id ?? null,
+   452→  }));
+   453→  return json({
+   454→    task: t,
+   455→    // Fase 10 (AT-TR-01): korelasi — SEMUA event + artifacts task berbagi trace_id yang sama.
+   456→    trace_id: t.trace_id ?? null,
+   457→    attempt_id: t.attempt_id ?? t.attempt ?? null,
+   458→    events,
+   459→    artifacts: listArtifacts(id),
+   460→    artifacts_dir: artifactsDir(id),
+   461→    dependencies: listDependenciesForChild(id), // Fase 10 (AT-ENT-01): gate parent → child
+   462→    state_machine: TRANSITIONS[t.state] ?? [],
+   463→  });
+   464→}
+   465→
+   466→// ---- slice-2: retry idempotent (AT-08 lanjutan) ----
+   467→// Retry HANYA bila idempotensi diketahui (task punya idempotency_key) — re-run aman.
+   468→// Hanya dari state failed/uncertain; budget habis → ditolak dgn alasan (AT-12).
+   469→function retryTask(id: string): Response {
+   470→  const t = getTask(id);
+   471→  if (!t) return json({ error: "task tidak ditemukan" }, 404);
+   472→  if (!t.idempotency_key) {
+   473→    insertEvent(id, "retry_denied", {
+   474→      reason: "non_idempotent",
+   475→      state: t.state,
+   476→      note: "retry hanya bila idempotensi diketahui; tanpa key = efek re-run tidak bisa dipastikan",
+   477→    });
+   478→    return json(
+   479→      { error: "retry ditolak: task tanpa idempotency_key (retry hanya bila idempotensi diketahui)" },
+   480→      409
+   481→    );
+   482→  }
+   483→  if (t.state !== "failed" && t.state !== "uncertain") {
+   484→    insertEvent(id, "retry_denied", { reason: "state_not_retryable", state: t.state });
+   485→    return json({ error: `retry ditolak: state=${t.state} (hanya failed/uncertain)` }, 409);
+   486→  }
+   487→  if (t.budget_sec !== null && (t.runtime_used_ms ?? 0) >= t.budget_sec * 1000) {
+   488→    insertEvent(id, "retry_denied", {
+   489→      reason: "budget_exhausted",
+   490→      runtime_used_ms: t.runtime_used_ms,
+   491→      budget_sec: t.budget_sec,
+   492→      note: "AT-12 penuh: budget kumulatif habis, task berhenti permanen dgn alasan",
+   493→    });
+   494→    return json(
+   495→      {
+   496→        error: `retry ditolak: budget habis (runtime terpakai ${(t.runtime_used_ms ?? 0) / 1000}s >= budget ${t.budget_sec}s, AT-12)`,
+   497→      },
+   498→      409
+   499→    );
+   500→  }
+   501→  const attempt = bumpAttempt(id);
+   502→  const ok = transitionTo(id, "planned", "task_retry", {
+   503→    attempt,
+   504→    via: "POST /api/tasks/:id/retry",
+   505→    basis: "idempotency_key diketahui — re-run aman",
+   506→  });
+   507→  if (!ok) return json({ error: "transisi ditolak state machine" }, 409);
+   508→  void runTask(id);
+   509→  return json({ accepted: true, attempt, task: getTask(id), note: `attempt #${attempt} dimulai` }, 202);
+   510→}
+   511→
+   512→// ---- slice-2: rekonsiliasi task uncertain (AT-02/AT-04 lanjutan) ----
+   513→// uncertain + idempotency_key → re-run idempoten = rekonsiliasi sah.
+   514→// uncertain tanpa key → tetap uncertain (butuh keputusan manusia); TIDAK ada sukses palsu.
+   515→function reconcileTask(id: string): Response {
+   516→  const t = getTask(id);
+   517→  if (!t) return json({ error: "task tidak ditemukan" }, 404);
+   518→  if (t.state !== "uncertain") {
+   519→    insertEvent(id, "transition_denied", {
+   520→      from: t.state,
+   521→      to: "planned",
+   522→      attempted_type: "task_reconciled",
+   523→      reason: "reconcile hanya untuk task uncertain",
+   524→    });
+   525→    return json({ error: `rekonsiliasi ditolak: state=${t.state} (hanya uncertain)` }, 409);
+   526→  }
+   527→  if (!t.idempotency_key) {
+   528→    insertEvent(id, "reconcile_denied", {
+   529→      reason: "non_idempotent_needs_human",
+   530→      state: t.state,
+   531→      note: "tanpa idempotency_key, akhir proses tidak bisa dipastikan → keputusan manusia; task tetap uncertain",
+   532→    });
+   533→    return json(
+   534→      { error: "rekonsiliasi ditolak: task non-idempoten → butuh keputusan manusia (tetap uncertain)" },
+   535→      409
+   536→    );
+   537→  }
+   538→  if (t.budget_sec !== null && (t.runtime_used_ms ?? 0) >= t.budget_sec * 1000) {
+   539→    insertEvent(id, "reconcile_denied", {
+   540→      reason: "budget_exhausted",
+   541→      runtime_used_ms: t.runtime_used_ms,
+   542→      budget_sec: t.budget_sec,
+   543→    });
+   544→    return json({ error: `rekonsiliasi ditolak: budget habis (AT-12)` }, 409);
+   545→  }
+   546→  const attempt = bumpAttempt(id);
+   547→  const ok = transitionTo(id, "planned", "task_reconciled", {
+   548→    attempt,
+   549→    via: "POST /api/tasks/:id/reconcile",
+   550→    basis: "idempotent_rerun — satu-satunya rekonsiliasi otomatis yang sah",
+   551→  });
+   552→  if (!ok) return json({ error: "transisi ditolak state machine" }, 409);
+   553→  void runTask(id);
+   554→  return json({ accepted: true, attempt, task: getTask(id), note: "rekonsiliasi via re-run idempoten" }, 202);
+   555→}
+   556→
+   557→async function handle(req: Request): Promise<Response> {
+   558→  const url = new URL(req.url);
+   559→  const p = url.pathname;
+   560→  const method = req.method;
+   561→
+   562→  if (method === "GET" && p === "/api/health") {
+   563→    // Fase 10 (AT-DE-01, plan AT-45): status ok|degraded — degraded bila task stuck > threshold
+   564→    // atau watchdog daemon turun (mode daemon aktif). HTTP tetap 200; flip ok→degraded ter-audit
+   565→    // event health_degraded (dan kembali ok → health_recovered).
+   566→    const h = computeHealthStatus();
+   567→    if (h.status !== lastHealthStatus) {
+   568→      if (h.status === "degraded") {
+   569→        insertEvent(null, "health_degraded", { reasons: h.reasons, detail: h.details, ts: now() });
+   570→      } else {
+   571→        insertEvent(null, "health_recovered", { note: "kondisi kembali ok", ts: now() });
+   572→      }
+   573→      lastHealthStatus = h.status;
+   574→    }
+   575→    return json({
+   576→      ok: true,
+   577→      service: "dhaheros-control-plane",
+   578→      port: PORT,
+   579→      ts: now(),
+   580→      status: h.status,
+   581→      degraded_reasons: h.reasons,
+   582→      degraded_detail: h.details,
+   583→    });
+   584→  }
+   585→
+   586→  if (p === "/api/tasks" && method === "POST") return createTask(req);
+   587→
+   588→  if (p === "/api/tasks" && method === "GET") {
+   589→    // Fase 9: filter state opsional (?state=planned dipakai worker untuk poll) —
+   590→    // tanpa query param perilaku persis sama seperti sebelumnya.
+   591→    const stateFilter = url.searchParams.get("state");
+   592→    const all = listTasks();
+   593→    const tasks = stateFilter ? all.filter((t) => t.state === stateFilter) : all;
+   594→    return json({ count: tasks.length, tasks });
+   595→  }
+   596→
+   597→  const mDetail = p.match(/^\/api\/tasks\/([^/]+)$/);
+   598→  if (mDetail && method === "GET") return taskDetail(decodeURIComponent(mDetail[1]));
+   599→
+   600→  const mCancel = p.match(/^\/api\/tasks\/([^/]+)\/cancel$/);
+   601→  if (mCancel && method === "POST") {
+   602→    const res = requestCancel(decodeURIComponent(mCancel[1]));
+   603→    return json(res.body, res.status);
+   604→  }
+   605→
+   606→  // ---- Fungsi hang (mandat pemilik 2026-11-12): suspend/resume task running ----
+   607→  const mHang = p.match(/^\/api\/tasks\/([^/]+)\/hang$/);
+   608→  if (mHang && method === "POST") {
+   609→    const res = requestHang(decodeURIComponent(mHang[1]));
+   610→    return json(res.body, res.status);
+   611→  }
+   612→
+   613→  const mResume = p.match(/^\/api\/tasks\/([^/]+)\/resume$/);
+   614→  if (mResume && method === "POST") {
+   615→    const res = requestResume(decodeURIComponent(mResume[1]));
+   616→    return json(res.body, res.status);
+   617→  }
+   618→
+   619→  // ---- Fase 9 slice-1: protokol kerjasama worker otonom (claim/heartbeat/report) ----
+   620→  const mClaim = p.match(/^\/api\/tasks\/([^/]+)\/claim$/);
+   621→  if (mClaim && method === "POST") {
+   622→    let body: Record<string, unknown>;
+   623→    try {
+   624→      body = (await req.json()) as Record<string, unknown>;
+   625→    } catch {
+   626→      return json({ error: "body JSON tidak valid" }, 400);
+   627→    }
+   628→    const r = claimTask(decodeURIComponent(mClaim[1]), body);
+   629→    return json(r.body, r.status);
+   630→  }
+   631→
+   632→  const mHb = p.match(/^\/api\/tasks\/([^/]+)\/heartbeat$/);
+   633→  if (mHb && method === "POST") {
+   634→    let body: Record<string, unknown> = {};
+   635→    try {
+   636→      body = (await req.json()) as Record<string, unknown>;
+   637→    } catch {
+   638→      body = {}; // heartbeat boleh tanpa body selain worker_id via body
+   639→    }
+   640→    const r = heartbeatTask(decodeURIComponent(mHb[1]), body);
+   641→    return json(r.body, r.status);
+   642→  }
+   643→
+   644→  const mReport = p.match(/^\/api\/tasks\/([^/]+)\/report$/);
+   645→  if (mReport && method === "POST") {
+   646→    let body: Record<string, unknown>;
+   647→    try {
+   648→      body = (await req.json()) as Record<string, unknown>;
+   649→    } catch {
+   650→      return json({ error: "body JSON tidak valid" }, 400);
+   651→    }
+   652→    const r = reportTask(decodeURIComponent(mReport[1]), body);
+   653→    return json(r.body, r.status);
+   654→  }
+   655→
+   656→  const mRetry = p.match(/^\/api\/tasks\/([^/]+)\/retry$/);
+   657→  if (mRetry && method === "POST") return retryTask(decodeURIComponent(mRetry[1]));
+   658→
+   659→  const mRec = p.match(/^\/api\/tasks\/([^/]+)\/reconcile$/);
+   660→  if (mRec && method === "POST") return reconcileTask(decodeURIComponent(mRec[1]));
+   661→
+   662→  // ---- Fase 5 slice-1: Organization & Capability engine (Tahap 5) ----
+   663→  if (p === "/api/orgs" && method === "POST") {
+   664→    let body: Record<string, unknown>;
+   665→    try {
+   666→      body = (await req.json()) as Record<string, unknown>;
+   667→    } catch {
+   668→      return json({ error: "body JSON tidak valid" }, 400);
+   669→    }
+   670→    const r = createOrg(body as never);
+   671→    // OrgDetail juga punya `status: string` (org status) — bedakan Denial lewat typeof number.
+   672→    if (typeof (r as { status?: unknown }).status === "number") {
+   673→      const d = r as Denial;
+   674→      return json({ error: d.reason, ...(d.detail ?? {}) }, d.status);
+   675→    }
+   676→    return json({ org: r }, 201);
+   677→  }
+   678→
+   679→  if (p === "/api/orgs" && method === "GET") {
+   680→    const orgs = listOrgs();
+   681→    return json({ count: orgs.length, orgs });
+   682→  }
+   683→
+   684→  const mOrg = p.match(/^\/api\/orgs\/([^/]+)$/);
+   685→  if (mOrg && method === "GET") {
+   686→    const o = getOrg(decodeURIComponent(mOrg[1]));
+   687→    if (!o) return json({ error: "org_not_found" }, 404);
+   688→    return json({ org: o });
+   689→  }
+   690→  // catatan: regex di atas hanya cocok path /api/orgs/* — tidak tumpang tindih dgn /api/workflows*.
+   691→
+   692→  if (p === "/api/orgs/check" && method === "POST") {
+   693→    let body: Record<string, unknown>;
+   694→    try {
+   695→      body = (await req.json()) as Record<string, unknown>;
+   696→    } catch {
+   697→      return json({ error: "body JSON tidak valid" }, 400);
+   698→    }
+   699→    const org = typeof body.org === "string" ? body.org : "";
+   700→    const subject = typeof body.subject === "string" ? body.subject : "";
+   701→    const capability = typeof body.capability === "string" ? body.capability : "";
+   702→    const r = checkCapability(org, subject, capability);
+   703→    return json(r); // allowed=false tetap 200 — deny ter-audit sbg event capability_denied
+   704→  }
+   705→
+   706→  // ---- Fase 5 slice-2: workflow & policy binding (Tahap 5) ----
+   707→  if (p === "/api/workflows" && method === "POST") {
+   708→    let body: Record<string, unknown>;
+   709→    try {
+   710→      body = (await req.json()) as Record<string, unknown>;
+   711→    } catch {
+   712→      return json({ error: "body JSON tidak valid" }, 400);
+   713→    }
+   714→    const r = createWorkflowTemplate(body as never);
+   715→    if ("status" in r) return json({ error: r.reason, ...(r.detail ?? {}) }, r.status);
+   716→    return json({ workflow: r }, 201);
+   717→  }
+   718→
+   719→  if (p === "/api/workflows" && method === "GET") {
+   720→    const wfs = listWorkflows();
+   721→    return json({ count: wfs.length, workflows: wfs });
+   722→  }
+   723→
+   724→  const mWfRun = p.match(/^\/api\/workflows\/([^/]+)\/run$/);
+   725→  if (mWfRun && method === "POST") {
+   726→    let body: Record<string, unknown>;
+   727→    try {
+   728→      body = (await req.json()) as Record<string, unknown>;
+   729→    } catch {
+   730→      return json({ error: "body JSON tidak valid" }, 400);
+   731→    }
+   732→    const r = startWorkflowRun(decodeURIComponent(mWfRun[1]), body);
+   733→    return json(r.body, r.status);
+   734→  }
+   735→
+   736→  const mWf = p.match(/^\/api\/workflows\/([^/]+)$/);
+   737→  if (mWf && method === "GET") {
+   738→    const w = getWorkflow(decodeURIComponent(mWf[1]));
+   739→    if (!w) return json({ error: "workflow_not_found" }, 404);
+   740→    return json({ workflow: w });
+   741→  }
+   742→
+   743→  if (p === "/api/policy/bindings" && method === "POST") {
+   744→    let body: Record<string, unknown>;
+   745→    try {
+   746→      body = (await req.json()) as Record<string, unknown>;
+   747→    } catch {
+   748→      return json({ error: "body JSON tidak valid" }, 400);
+   749→    }
+   750→    const r = bindPolicy(body as never);
+   751→    if ("status" in r) return json({ error: r.reason, ...(r.detail ?? {}) }, r.status);
+   752→    return json({ binding: r }, 201);
+   753→  }
+   754→
+   755→  if (p === "/api/policy/bindings" && method === "GET") {
+   756→    const bs = listBindings();
+   757→    return json({ count: bs.length, bindings: bs });
+   758→  }
+   759→
+   760→  // ---- run-60e (W-11): GET /api/workspaces — daftar workspace tersedia utk dropdown UI ----
+   761→  // Deny-by-default: listing dilakukan server-side HANYA di subtree WS_ROOT (workspaces/);
+   762→  // TIDAK menerima path/param dari client; respons per entri HANYA {name, exists} —
+   763→  // tanpa path absolut, tanpa isi file, tanpa metadata lain (bukan leak surface).
+   764→  if (p === "/api/workspaces" && method === "GET") {
+   765→    const items: { name: string; exists: boolean }[] = [];
+   766→    try {
+   767→      const dirents = readdirSync(WS_ROOT, { withFileTypes: true });
+   768→      for (const d of dirents) {
+   769→        if (!d.isDirectory() || d.name.startsWith(".")) continue;
+   770→        let exists = false;
+   771→        try {
+   772→          exists = statSync(path.join(WS_ROOT, d.name)).isDirectory();
+   773→        } catch {
+   774→          exists = false;
+   775→        }
+   776→        items.push({ name: d.name, exists });
+   777→      }
+   778→    } catch {
+   779→      // WS_ROOT tidak ada / tak terbaca → daftar kosong (tanpa detail error berisi path)
+   780→    }
+   781→    items.sort((a, b) => a.name.localeCompare(b.name));
+   782→    return json({ count: items.length, workspaces: items });
+   783→  }
+   784→
+   785→  // ---- Fase 6 slice-1: providers & secrets (Tahap 6, AT-28..AT-31) ----
+   786→  if (p === "/api/providers" && method === "POST") {
+   787→    let body: Record<string, unknown>;
+   788→    try {
+   789→      body = (await req.json()) as Record<string, unknown>;
+   790→    } catch {
+   791→      return json({ error: "body JSON tidak valid" }, 400);
+   792→    }
+   793→    const r = createProvider(body);
+   794→    if ("status" in r) return json({ error: r.reason, ...(r.detail ?? {}) }, r.status);
+   795→    return json({ provider: r }, 201);
+   796→  }
+   797→
+   798→  if (p === "/api/providers" && method === "GET") {
+   799→    const ps = listProviders();
+   800→    return json({ count: ps.length, providers: ps });
+   801→  }
+   802→
+   803→  const mProvTest = p.match(/^\/api\/providers\/([^/]+)\/test$/);
+   804→  if (mProvTest && method === "POST") {
+   805→    let body: Record<string, unknown>;
+   806→    try {
+   807→      body = (await req.json()) as Record<string, unknown>;
+   808→    } catch {
+   809→      return json({ error: "body JSON tidak valid" }, 400);
+   810→    }
+   811→    const r = await testProvider(decodeURIComponent(mProvTest[1]), body);
+   812→    return json(r.body, r.status);
+   813→  }
+   814→
+   815→  const mProv = p.match(/^\/api\/providers\/([^/]+)$/);
+   816→  if (mProv && method === "GET") {
+   817→    const pv = getProvider(decodeURIComponent(mProv[1]));
+   818→    if (!pv) return json({ error: "provider_not_found" }, 404);
+   819→    return json({ provider: pv });
+   820→  }
+   821→
+   822→  if (p === "/api/secrets" && method === "POST") {
+   823→    let body: Record<string, unknown>;
+   824→    try {
+   825→      body = (await req.json()) as Record<string, unknown>;
+   826→    } catch {
+   827→      return json({ error: "body JSON tidak valid" }, 400);
+   828→    }
+   829→    const r = setSecret(body);
+   830→    if ("status" in r) return json({ error: r.reason }, r.status);
+   831→    return json(r, 201); // run-60e (W-33): {ok, name, masked, stored} — nilai TIDAK di-echo balik
+   832→  }
+   833→
+   834→  if (p === "/api/secrets" && method === "GET") {
+   835→    const ss = listSecrets(); // hanya nama + has_value — nilai tidak keluar
+   836→    return json({ count: ss.length, secrets: ss });
+   837→  }
+   838→
+   839→  // ---- Fase 4 slice-1: knowledge/RAG minimal (AT-32/AT-35) ----
+   840→  if (p === "/api/knowledge/sources" && method === "POST") {
+   841→    let body: Record<string, unknown>;
+   842→    try {
+   843→      body = (await req.json()) as Record<string, unknown>;
+   844→    } catch {
+   845→      return json({ error: "body JSON tidak valid" }, 400);
+   846→    }
+   847→    const scope = typeof body.scope === "string" ? body.scope : "";
+   848→    const srcPath = typeof body.path === "string" ? body.path : "";
+   849→    if (!srcPath) return json({ error: "path wajib (string, di bawah dhaheros/knowledge/)" }, 400);
+   850→    const r = ingestSource(scope, srcPath);
+   851→    if ("status" in r) return json({ error: r.reason, ...(r.detail ?? {}) }, r.status);
+   852→    return json({ ingested: r }, 201);
+   853→  }
+   854→
+   855→  if (p === "/api/knowledge/sources" && method === "GET") {
+   856→    return json({ count: listSources().length, sources: listSources() });
+   857→  }
+   858→
+   859→  if (p === "/api/knowledge/search" && method === "POST") {
+   860→    let body: Record<string, unknown>;
+   861→    try {
+   862→      body = (await req.json()) as Record<string, unknown>;
+   863→    } catch {
+   864→      return json({ error: "body JSON tidak valid" }, 400);
+   865→    }
+   866→    const scope = typeof body.scope === "string" ? body.scope : "";
+   867→    const query = typeof body.query === "string" ? body.query : "";
+   868→    const r = searchKnowledge(scope, query);
+   869→    if ("status" in r) return json({ error: r.reason }, r.status);
+   870→    return json(r); // { found, results } — found=false tanpa isi/sitasi rekaan (AT-35)
+   871→  }
+   872→
+   873→  const mRev = p.match(/^\/api\/knowledge\/sources\/([^/]+)\/revoke$/);
+   874→  if (mRev && method === "POST") {
+   875→    const r = revokeSource(decodeURIComponent(mRev[1]));
+   876→    if ("status" in r) return json({ error: r.reason }, r.status);
+   877→    return json(r);
+   878→  }
+   879→
+   880→  // ---- Fase 4 RAG gap (run-33 Track 3): Memory lifecycle layer (AT-38) ----
+   881→  // Memory user-authored/approved terpisah dari ringkasan agent-derived;
+   882→  // provenance (source_ref) wajib untuk agent-derived; revoke → retrieval denied segera.
+   883→  // Pattern identik dgn /api/knowledge/*: deny-by-default via validasi input,
+   884→  // audit event memory_created/memory_revoked/memory_denied/memory_query, no capability
+   885→  // gate built-in (reuse knowledge.ingest/knowledge.search saat integrasi workflow).
+   886→  if (p === "/api/memory" && method === "POST") {
+   887→    let body: Record<string, unknown>;
+   888→    try {
+   889→      body = (await req.json()) as Record<string, unknown>;
+   890→    } catch {
+   891→      return json({ error: "body JSON tidak valid" }, 400);
+   892→    }
+   893→    const scope = typeof body.scope === "string" ? body.scope : "";
+   894→    const label = typeof body.label === "string" ? body.label : "";
+   895→    const subject = typeof body.subject === "string" ? body.subject : "";
+   896→    const content = typeof body.content === "string" ? body.content : "";
+   897→    const sourceRef =
+   898→      typeof body.source_ref === "string" && body.source_ref.trim() ? body.source_ref : null;
+   899→    const r = createMemory(scope, label, subject, content, sourceRef);
+   900→    // MemoryRecord punya field `status: string`; Denial punya `status: number`.
+   901→    if (typeof (r as MemoryDenial).status === "number") {
+   902→      const d = r as MemoryDenial;
+   903→      return json({ error: d.reason, ...(d.detail ?? {}) }, d.status);
+   904→    }
+   905→    return json({ memory: r }, 201);
+   906→  }
+   907→
+   908→  if (p === "/api/memory" && method === "GET") {
+   909→    const scope = url.searchParams.get("scope") ?? "";
+   910→    const label = url.searchParams.get("label") ?? undefined;
+   911→    const r = listMemory(scope, label ? { label } : undefined);
+   912→    if (Array.isArray(r)) return json({ count: r.length, memories: r });
+   913→    const d = r as MemoryDenial;
+   914→    return json({ error: d.reason, ...(d.detail ?? {}) }, d.status);
+   915→  }
+   916→
+   917→  const mMemRevoke = p.match(/^\/api\/memory\/([^/]+)\/revoke$/);
+   918→  if (mMemRevoke && method === "POST") {
+   919→    const r = revokeMemory(decodeURIComponent(mMemRevoke[1]));
+   920→    if (typeof (r as MemoryDenial).status === "number") {
+   921→      const d = r as MemoryDenial;
+   922→      return json({ error: d.reason }, d.status);
+   923→    }
+   924→    return json(r);
+   925→  }
+   926→
+   927→  if (p === "/api/memory/search" && method === "POST") {
+   928→    let body: Record<string, unknown>;
+   929→    try {
+   930→      body = (await req.json()) as Record<string, unknown>;
+   931→    } catch {
+   932→      return json({ error: "body JSON tidak valid" }, 400);
+   933→    }
+   934→    const scope = typeof body.scope === "string" ? body.scope : "";
+   935→    const query = typeof body.query === "string" ? body.query : "";
+   936→    const r = searchMemory(scope, query);
+   937→    if ("status" in r) return json({ error: r.reason }, r.status);
+   938→    return json(r); // { found, results, content_policy }
+   939→  }
+   940→
+   941→  const mMem = p.match(/^\/api\/memory\/([^/]+)$/);
+   942→  if (mMem && method === "GET") {
+   943→    const m = getMemory(decodeURIComponent(mMem[1]));
+   944→    if (!m) return json({ error: "memory_not_found" }, 404); // revoked juga 404 (AT-38)
+   945→    return json({ memory: m });
+   946→  }
+   947→
+   948→  if (p === "/api/events/summary" && method === "GET") {
+   949→    const from = url.searchParams.get("from") ?? undefined;
+   950→    const to = url.searchParams.get("to") ?? undefined;
+   951→    return json({ from: from ?? null, to: to ?? null, summary: summarizeEvents(from, to), ts: now() });
+   952→  }
+   953→
+   954→  if (p === "/api/events" && method === "GET") {
+   955→    const taskId = url.searchParams.get("task_id") ?? undefined;
+   956→    const type = url.searchParams.get("type") ?? undefined;
+   957→    const from = url.searchParams.get("from") ?? undefined;
+   958→    const to = url.searchParams.get("to") ?? undefined;
+   959→    const limit = Number(url.searchParams.get("limit") ?? 200);
+   960→    const events = listEvents({
+   961→      taskId,
+   962→      type,
+   963→      fromTs: from,
+   964→      toTs: to,
+   965→      limit: Number.isFinite(limit) && limit > 0 ? Math.min(limit, 2000) : 200,
+   966→    }).map((e) => ({
+   967→      id: e.id,
+   968→      ts: e.ts,
+   969→      task_id: e.task_id,
+   970→      type: e.type,
+   971→      payload: JSON.parse(e.payload),
+   972→    }));
+   973→    return json({ count: events.length, events });
+   974→  }
+   975→
+   976→  // ---- Fase 8 slice-2: scheduler internal (trigger/schedule iris aman) ----
+   977→  if (p === "/api/schedules" && method === "POST") {
+   978→    let body: Record<string, unknown>;
+   979→    try {
+   980→      body = (await req.json()) as Record<string, unknown>;
+   981→    } catch {
+   982→      return json({ error: "body JSON tidak valid" }, 400);
+   983→    }
+   984→    const r = createSchedule(body);
+   985→    return json(r.body, r.status);
+   986→  }
+   987→  if (p === "/api/schedules" && method === "GET") return json({ count: listSchedules().length, schedules: listSchedules() });
+   988→  if (p === "/api/scheduler/kill-switch" && method === "POST") {
+   989→    let body: Record<string, unknown>;
+   990→    try {
+   991→      body = (await req.json()) as Record<string, unknown>;
+   992→    } catch {
+   993→      return json({ error: "body JSON tidak valid" }, 400);
+   994→    }
+   995→    if (typeof body.enabled !== "boolean") return json({ error: "wajib {enabled: boolean}" }, 400);
+   996→    return json(setKillSwitch(body.enabled));
+   997→  }
+   998→  if (p === "/api/scheduler/status" && method === "GET") return json(schedulerStatus());
+   999→  const mSched = p.match(/^\/api\/schedules\/([^/]+)$/);
+  1000→  if (mSched) {
+  1001→    const id = decodeURIComponent(mSched[1]);
+  1002→    if (method === "GET") {
+  1003→      const s = getSchedule(id);
+  1004→      return s ? json({ schedule: s }) : json({ error: "schedule tidak ditemukan" }, 404);
+  1005→    }
+  1006→    if (method === "DELETE") {
+  1007→      const r = deleteSchedule(id);
+  1008→      return json(r.body, r.status);
+  1009→    }
+  1010→    if (method === "POST") {
+  1011→      // POST /api/schedules/:id dengan {enabled: boolean} = enable/disable per schedule
+  1012→      let body: Record<string, unknown>;
+  1013→      try {
+  1014→        body = (await req.json()) as Record<string, unknown>;
+  1015→      } catch {
+  1016→        return json({ error: "body JSON tidak valid" }, 400);
+  1017→      }
+  1018→      if (typeof body.enabled !== "boolean") return json({ error: "wajib {enabled: boolean}" }, 400);
+  1019→      const r = setScheduleEnabled(id, body.enabled);
+  1020→      return json(r.body, r.status);
+  1021→    }
+  1022→  }
+  1023→
+  1024→  // ---- Fase 10 (task 58-b, plan §9): entitas task_dependencies / decision_records / evaluation_runs ----
+  1025→
+  1026→  // AT-ENT-01: dependency antar dua task yang SUDAH ada (utk uji cycle dua arah).
+  1027→  if (p === "/api/task-dependencies" && method === "POST") {
+  1028→    let body: Record<string, unknown>;
+  1029→    try {
+  1030→      body = (await req.json()) as Record<string, unknown>;
+  1031→    } catch {
+  1032→      return json({ error: "body JSON tidak valid" }, 400);
+  1033→    }
+  1034→    const child = typeof body.child_task_id === "string" ? body.child_task_id.trim() : "";
+  1035→    const parent = typeof body.parent_task_id === "string" ? body.parent_task_id.trim() : "";
+  1036→    const r = createDependency(child, parent);
+  1037→    if ("status" in r) return json({ error: r.reason, ...(r.detail ?? {}) }, r.status);
+  1038→    return json({ dependency: r }, 201);
+  1039→  }
+  1040→  if (p === "/api/task-dependencies" && method === "GET") {
+  1041→    const rows = db.query("SELECT * FROM task_dependencies ORDER BY created_at ASC").all();
+  1042→    return json({ count: rows.length, dependencies: rows });
+  1043→  }
+  1044→
+  1045→  // AT-ENT-02: decision_records — append-only; POST wajib rationale; TIDAK ADA rute mutasi
+  1046→  // (PUT/DELETE → jatuh ke 404 bawah); GET dgn org+subject memakai pola ACL org (cross-scope ditolak).
+  1047→  if (p === "/api/decisions" && method === "POST") {
+  1048→    let body: Record<string, unknown>;
+  1049→    try {
+  1050→      body = (await req.json()) as Record<string, unknown>;
+  1051→    } catch {
+  1052→      return json({ error: "body JSON tidak valid" }, 400);
+  1053→    }
+  1054→    const r = createDecision(body.actor, body.decision, body.rationale, body.scope);
+  1055→    if ("status" in r) return json({ error: r.reason }, r.status);
+  1056→    return json({ decision: r }, 201);
+  1057→  }
+  1058→  if (p === "/api/decisions" && method === "GET") {
+  1059→    const org = url.searchParams.get("org") ?? undefined;
+  1060→    const subject = url.searchParams.get("subject") ?? undefined;
+  1061→    const r = listDecisions(org ? { org, subject: subject ?? "" } : {});
+  1062→    if (!Array.isArray(r)) {
+  1063→      const d = r as EntityDenial;
+  1064→      return json({ error: d.reason, ...(d.detail ?? {}) }, d.status);
+  1065→    }
+  1066→    return json({ count: r.length, decisions: r });
+  1067→  }
+  1068→  const mDec = p.match(/^\/api\/decisions\/([^/]+)$/);
+  1069→  if (mDec && method === "GET") {
+  1070→    const d = getDecision(decodeURIComponent(mDec[1]));
+  1071→    if (!d) return json({ error: "decision_not_found" }, 404);
+  1072→    return json({ decision: d });
+  1073→  }
+  1074→
+  1075→  // AT-ENT-03: evaluation_runs — rekam bukti verify/eval; validasi input; read dgn pola ACL org.
+  1076→  if (p === "/api/eval-runs" && method === "POST") {
+  1077→    let body: Record<string, unknown>;
+  1078→    try {
+  1079→      body = (await req.json()) as Record<string, unknown>;
+  1080→    } catch {
+  1081→      return json({ error: "body JSON tidak valid" }, 400);
+  1082→    }
+  1083→    const r = createEvalRun(body);
+  1084→    if ("status" in r) return json({ error: r.reason }, r.status);
+  1085→    return json({ eval_run: r }, 201);
+  1086→  }
+  1087→  if (p === "/api/eval-runs" && method === "GET") {
+  1088→    const org = url.searchParams.get("org") ?? undefined;
+  1089→    const subject = url.searchParams.get("subject") ?? undefined;
+  1090→    const r = listEvalRuns(org ? { org, subject: subject ?? "" } : {});
+  1091→    if (!Array.isArray(r)) {
+  1092→      const d = r as EntityDenial;
+  1093→      return json({ error: d.reason, ...(d.detail ?? {}) }, d.status);
+  1094→    }
+  1095→    return json({ count: r.length, eval_runs: r });
+  1096→  }
+  1097→
+  1098→  return json({ error: "not found", path: p }, 404);
+  1099→}
+  1100→
+  1101→Bun.serve({
+  1102→  port: PORT,
+  1103→  async fetch(req) {
+  1104→    try {
+  1105→      return await handle(req);
+  1106→    } catch (e) {
+  1107→      console.error("[dhaheros-control-plane] handler error:", e);
+  1108→      return json({ error: "internal error", detail: String(e) }, 500);
+  1109→    }
+  1110→  },
+  1111→});
+  1112→

@@ -1,0 +1,35 @@
+{
+  "node": "dhaheros-sandbox-2",
+  "ip": "100.86.62.69",
+  "dns_name": "dhaheros-sandbox-2.tail429060.ts.net.",
+  "fingerprints": {
+    "tailscale_node_id": "tidak diekstrak run ini (butuh --json id; diisi ulang siklus berikutnya bila tersedia)",
+    "public_key_hex": "nodekey:cf0399aa1ebe1058b371fb692d8fa36ee431cd828c796462b88fdf496f163e45",
+    "hostname": "dhaheros-sandbox-2 (tailnet: kymulky@)",
+    "dns_name": "dhaheros-sandbox-2.tail429060.ts.net.",
+    "tailscale_ips": ["100.86.62.69"],
+    "tailscale_version": "1.104.6-t3b273a64c-gdf9d2ed85",
+    "online": true,
+    "status_checked_at": "2026-11-15T21:22:00+07:00",
+    "note": "hanya data PUBLIK; private key tidak pernah ditulis"
+  },
+  "components": {
+    "control_plane": { "port": 3031, "health": "/api/events?limit=1", "guard": "ops/start_daemon.sh (health loop 30s, restart 3x-fail)" },
+    "gateway": { "port": 3032, "health": "/gateway/health", "guard": "sementara manual/start_daemon.sh — BELUM di ecosystem supervisor (celah #2)" },
+    "ui_dev": { "port": 3000, "guard": "ecosystem_supervisor.sh (:3000 + tailscale)" }
+  },
+  "mandate": "pemilik 2026-11-15: professional-ready, stable daily, self-improving (run-60 wave0)",
+  "traces": [
+    "dhaheros/FINGERPRINT.txt",
+    "dhaheros/presence/presence.json",
+    "/home/z/my-project/tools/tailscale/FINGERPRINT.txt (node lama, pola asal 58-a)",
+    "/home/z/my-project/.dhaheros-presence.json (node lama)",
+    "/home/z/my-project/keepalive.log",
+    "dhaheros/docs/SELF_IMPROVEMENT.md (LEDGER insiden)"
+  ],
+  "ip_history_note": "100.118.62.94 -> 100.86.255.48 (2026-11-11) -> 100.94.96.22 (2026-11-12 00:08 WIB) -> 100.119.40.62 (2026-11-12) -> 100.86.62.69 (recycle 2026-11-15 ~21:09 WIB, node dhaheros-sandbox-2). IP lama DEPRECATED; JANGAN hardcode IP.",
+  "created_at": "2026-11-15T21:24:00+07:00",
+  "timezone": "Asia/Jakarta (WIB)",
+  "updated_at": "2026-11-15T21:24:00+07:00",
+  "restore_note": "run-60d 2026-11-15 21:24 WIB: FINGERPRINT+presence dibuat ulang di repo dhaheros pasca hilang bersama recycle (pola Task 56-b/58-a). Ekspektasi: diperbarui otomatis/berkala oleh siklus tailscale-10m atau git-guard-1h; freshness >24 jam = temuan DoR."
+}

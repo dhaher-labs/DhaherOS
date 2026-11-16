@@ -1,0 +1,608 @@
+     1→// DhaherOS — Fase 6 slice-1: Tools/provider/credential, iris aman zero-egress (gate Tahap 6
+     2→// plan §13 AT-28..AT-31). Prototipe minimal (provider remote/biaya/egress TETAP OPEN —
+     3→// hanya endpoint LOKAL (127.0.0.1/localhost) yang diizinkan di slice ini).
+     4→//   - Registry provider dengan KONTRAK eksplisit: protokol, versi, model_id, endpoint,
+     5→//     dan HANYA capability yang ada di whitelist kontrak protokol (teruji via mock lokal).
+     6→//     Nama "compatible" TIDAK dianggap parity (AT-28): protokol di luar kontrak ditolak.
+     7→//   - Secret REFERENCE server-side: registry hanya menyimpan NAMA referensi; nilai disimpan
+     8→//     di tabel secrets dan TIDAK PERNAH keluar via API/event/log (AT-09/AT-30).
+     9→//   - Connection test HANYA payload sintetis aman via fetch ke endpoint terdaftar (AT-31);
+    10→//     hasil yang benar-benar diuji (endpoint, status, redirect chain, latency) dilaporkan
+    11→//     apa adanya — tanpa sukses palsu.
+    12→//   - Unsupported capability/field → request GAGAL eksplisit menyebut capability/field,
+    13→//     TANPA silent-ignore (AT-29).
+    14→//   - Origin pinning (AT-30): credential custom-header HANYA dikirim ke request pertama
+    15→//     (host terkonfigurasi); redirect diikuti dengan redirect:'manual' dan re-fetch ke
+    16→//     location TANPA credential header — redirect host lain tidak membocorkan credential.
+    17→//
+    18→// run-33 Track 2 (P23 direct request, Tahap 6 §10): dua jalur provider terpisah eksplisit —
+    19→// klaim "compatible" TIDAK parity:
+    20→//   - openai-compatible v1: endpoint custom /v1/chat/completions + /v1/models,
+    21→//     auth "Authorization: Bearer <secret_ref>".
+    22→//   - anthropic-messages v1: native Messages API /v1/messages,
+    23→//     auth "x-api-key: <secret_ref>" + header "anthropic-version: 2023-06-01".
+    24→// Mock lokal 127.0.0.1 saja di slice ini; egress eksternal TETAP OPEN (plan DL-34).
+    25→//
+    26→// run-60b: provider BUILTIN "zai-local" — LLM NYATA via SDK lokal platform
+    27→// `z-ai-web-dev-sdk` yang berjalan IN-PROCESS di control plane (mandat pemilik task 60-b:
+    28→// "sambungan ke LLM masih bermasalah" — WAJIB end-to-end). Ini BUKAN pembukaan egress:
+    29→//   - endpoint yang sah HANYA sentinel "builtin://zai-local" (tidak ada host jaringan);
+    30→//   - kredensial tidak lewat registry/secret DhaherOS — SDK membaca konfigurasi platform
+    31→//     sendiri (nilai TIDAK pernah disentuh kode ini);
+    32→//   - gate isLocalHttp untuk SEMUA protokol lain TIDAK berubah — endpoint remote tetap
+    33→//     ditolak endpoint_not_local (termasuk protokol zai-local dgn endpoint selain sentinel).
+    34→import { db, insertEvent } from "./db";
+    35→import { zaiChatComplete } from "./zai_local";
+    36→
+    37→export interface ProtocolContract {
+    38→  version: string;
+    39→  capabilities: readonly string[];
+    40→  request_fields: readonly string[];
+    41→  credential_header: string;
+    42→  // P23 (run-33 Track 2): utk openai-compatible, nilai header = "Bearer <secret>".
+    43→  credential_value_prefix?: string;
+    44→  // P23 (run-33 Track 2): utk anthropic-messages, header tambahan "anthropic-version: 2023-06-01"
+    45→  // dikirim pada hop pertama (bind ke host terkonfigurasi — AT-30 origin pinning).
+    46→  extra_headers?: Record<string, string>;
+    47→  // P23 (run-33 Track 2): true → secret_ref WAJIB utk SEMUA capability (openai/anthropic).
+    48→  // http-json: false (capability http.json.header_probe punya cek khusus eksplisit).
+    49→  credential_required: boolean;
+    50→}
+    51→
+    52→// Per-capability response validation kind — bagaimana body respons diuji.
+    53→//   echo             : body.echo === payload (mock http-json AT-47).
+    54→//   openai-chat      : body.choices[0].message.content (string).
+    55→//   openai-models    : body.data (array).
+    56→//   anthropic-messages: body.content[0].text (string).
+    57→export const CAPABILITY_RESPONSE_KINDS: Record<
+    58→  string,
+    59→  "echo" | "openai-chat" | "openai-models" | "anthropic-messages"
+    60→> = {
+    61→  "http.json.echo": "echo",
+    62→  "http.json.header_probe": "echo",
+    63→  "chat.completions": "openai-chat",
+    64→  "models.list": "openai-models",
+    65→  "messages.create": "anthropic-messages",
+    66→  "messages.stream": "anthropic-messages",
+    67→};
+    68→
+    69→// Whitelist tertutup di kode — satu-satunya sumber kebenaran capability TERUJI.
+    70→// Menambah protokol/capability = mengubah kontrak ini lewat perubahan kode + uji nyata.
+    71→export const PROTOCOL_CONTRACTS: Record<string, ProtocolContract> = {
+    72→  "http-json": {
+    73→    version: "1",
+    74→    capabilities: ["http.json.echo", "http.json.header_probe"],
+    75→    request_fields: ["payload", "timeout_ms"],
+    76→    credential_header: "x-dhos-credential",
+    77→    credential_required: false,
+    78→  },
+    79→  "openai-compatible": {
+    80→    version: "1",
+    81→    capabilities: ["chat.completions", "models.list"],
+    82→    request_fields: ["payload", "timeout_ms"],
+    83→    credential_header: "authorization",
+    84→    credential_value_prefix: "Bearer ",
+    85→    credential_required: true,
+    86→  },
+    87→  "anthropic-messages": {
+    88→    version: "1",
+    89→    capabilities: ["messages.create", "messages.stream"],
+    90→    request_fields: ["payload", "timeout_ms"],
+    91→    credential_header: "x-api-key",
+    92→    extra_headers: { "anthropic-version": "2023-06-01" },
+    93→    credential_required: true,
+    94→  },
+    95→  // run-60b: protokol in-process via SDK platform (satu-satunya protokol yang TIDAK
+    96→  // memakai fetch — dieksekusi zai_local.ts). Endpoint wajib sentinel builtin://zai-local.
+    97→  "zai-local": {
+    98→    version: "1",
+    99→    capabilities: ["chat.completions"],
+   100→    request_fields: ["payload", "timeout_ms"],
+   101→    credential_header: "x-dhos-credential", // tidak dipakai (kredensial di kelola SDK platform)
+   102→    credential_required: false,
+   103→  },
+   104→};
+   105→
+   106→// run-60b: provider BUILTIN — di-seed idempotent saat modul dimuat (registry tidak wajib
+   107→// diisi manual; seeding ter-audit event provider_builtin_seeded sekali saja).
+   108→export const ZAI_LOCAL_PROVIDER = "zai-local";
+   109→export const ZAI_LOCAL_ENDPOINT = "builtin://zai-local";
+   110→const BUILTIN_PROVIDERS: ReadonlySet<string> = new Set([ZAI_LOCAL_PROVIDER]);
+   111→
+   112→db.exec(`
+   113→CREATE TABLE IF NOT EXISTS providers (
+   114→  name TEXT PRIMARY KEY,
+   115→  protocol TEXT NOT NULL,
+   116→  endpoint TEXT NOT NULL,
+   117→  capabilities TEXT NOT NULL,
+   118→  model_id TEXT,
+   119→  secret_ref TEXT,
+   120→  created_at TEXT NOT NULL
+   121→);
+   122→CREATE TABLE IF NOT EXISTS secrets (
+   123→  name TEXT PRIMARY KEY,
+   124→  value TEXT NOT NULL,
+   125→  created_at TEXT NOT NULL
+   126→);
+   127→`);
+   128→
+   129→// run-60b: seed provider BUILTIN zai-local (idempotent — tidak menimpa baris yang sudah ada).
+   130→function seedBuiltinZaiLocal(): void {
+   131→  if (db.query("SELECT name FROM providers WHERE name = ?").get(ZAI_LOCAL_PROVIDER)) return;
+   132→  db.query(
+   133→    "INSERT INTO providers (name, protocol, endpoint, capabilities, model_id, secret_ref, created_at) VALUES (?, ?, ?, ?, NULL, NULL, ?)"
+   134→  ).run(ZAI_LOCAL_PROVIDER, "zai-local", ZAI_LOCAL_ENDPOINT, JSON.stringify(["chat.completions"]), now());
+   135→  insertEvent(null, "provider_builtin_seeded", {
+   136→    provider: ZAI_LOCAL_PROVIDER,
+   137→    protocol: "zai-local",
+   138→    endpoint: ZAI_LOCAL_ENDPOINT,
+   139→    capabilities: ["chat.completions"],
+   140→    note: "run-60b: LLM nyata via SDK lokal platform (in-process) — bukan egress baru; gate localhost protokol lain tetap ketat",
+   141→    ts: now(),
+   142→  });
+   143→}
+   144→
+   145→const now = () => new Date().toISOString();
+   146→seedBuiltinZaiLocal();
+   147→
+   148→export interface ProviderDetail {
+   149→  name: string;
+   150→  protocol: string;
+   151→  protocol_version: string;
+   152→  endpoint: string;
+   153→  capabilities: string[];
+   154→  model_id: string | null;
+   155→  has_secret: boolean;
+   156→  builtin?: boolean; // run-60b: true untuk provider seeded in-process (zai-local)
+   157→  created_at: string;
+   158→}
+   159→
+   160→export type Denial = { status: number; reason: string; detail?: Record<string, unknown> };
+   161→
+   162→type ProviderRow = {
+   163→  name: string;
+   164→  protocol: string;
+   165→  endpoint: string;
+   166→  capabilities: string;
+   167→  model_id: string | null;
+   168→  secret_ref: string | null;
+   169→  created_at: string;
+   170→};
+   171→
+   172→function rowToDetail(row: ProviderRow): ProviderDetail {
+   173→  const contract = PROTOCOL_CONTRACTS[row.protocol];
+   174→  return {
+   175→    name: row.name,
+   176→    protocol: row.protocol,
+   177→    protocol_version: contract?.version ?? "?",
+   178→    endpoint: row.endpoint,
+   179→    capabilities: JSON.parse(row.capabilities) as string[],
+   180→    model_id: row.model_id,
+   181→    has_secret: !!row.secret_ref && !!db.query("SELECT name FROM secrets WHERE name = ?").get(row.secret_ref),
+   182→    ...(BUILTIN_PROVIDERS.has(row.name) ? { builtin: true } : {}),
+   183→    created_at: row.created_at,
+   184→  };
+   185→}
+   186→
+   187→function nameValid(s: string): boolean {
+   188→  return /^[A-Za-z0-9._-]{1,64}$/.test(s);
+   189→}
+   190→
+   191→function isLocalHttp(u: URL): boolean {
+   192→  return (u.protocol === "http:" || u.protocol === "https:") && (u.hostname === "127.0.0.1" || u.hostname === "localhost");
+   193→}
+   194→
+   195→// ---------- secrets (nilai TIDAK pernah keluar) ----------
+   196→// run-60e (W-33): respons provisioning {ok, name, masked, stored} — TIDAK ada echo nilai
+   197→// (AT-09/AT-30); masked = placeholder statis (tanpa panjang/jumlah karakter nilai asli).
+   198→export function setSecret(spec: { name?: unknown; value?: unknown }):
+   199→  | { ok: true; name: string; masked: string; stored: true }
+   200→  | Denial {
+   201→  const name = typeof spec.name === "string" ? spec.name.trim() : "";
+   202→  const value = typeof spec.value === "string" ? spec.value : "";
+   203→  if (!nameValid(name)) return { status: 400, reason: "secret_name_invalid" };
+   204→  if (!value || value.length > 512) return { status: 400, reason: "secret_value_invalid" };
+   205→  db.query(
+   206→    "INSERT INTO secrets (name, value, created_at) VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value"
+   207→  ).run(name, value, now());
+   208→  // event TANPA nilai (AT-09/AT-30): hanya nama referensi
+   209→  insertEvent(null, "secret_set", { name, ts: now() });
+   210→  return { ok: true, name, masked: "***", stored: true };
+   211→}
+   212→
+   213→export function listSecrets(): { name: string; has_value: boolean }[] {
+   214→  return (db.query("SELECT name FROM secrets ORDER BY name").all() as { name: string }[]).map((r) => ({
+   215→    name: r.name,
+   216→    has_value: true,
+   217→  }));
+   218→}
+   219→
+   220→// ---------- registry provider ----------
+   221→export function createProvider(spec: {
+   222→  name?: unknown;
+   223→  protocol?: unknown;
+   224→  endpoint?: unknown;
+   225→  capabilities?: unknown;
+   226→  model_id?: unknown;
+   227→  secret_ref?: unknown;
+   228→}): ProviderDetail | Denial {
+   229→  const name = typeof spec.name === "string" ? spec.name.trim() : "";
+   230→  if (!nameValid(name)) return { status: 400, reason: "provider_name_invalid", detail: { name } };
+   231→  if (db.query("SELECT name FROM providers WHERE name = ?").get(name)) {
+   232→    return { status: 409, reason: "provider_exists", detail: { name } };
+   233→  }
+   234→
+   235→  const protocol = typeof spec.protocol === "string" ? spec.protocol.trim() : "";
+   236→  const contract = PROTOCOL_CONTRACTS[protocol];
+   237→  if (!contract) {
+   238→    // AT-28: protokol tak dikenal — termasuk yang mengaku "compatible" — TIDAK dianggap parity.
+   239→    insertEvent(null, "provider_denied", {
+   240→      reason: "unknown_protocol",
+   241→      provider: name,
+   242→      protocol,
+   243→      note: "protokol tidak ada di kontrak tertutup; klaim compatibility bukan parity",
+   244→      ts: now(),
+   245→    });
+   246→    return { status: 400, reason: "unknown_protocol", detail: { protocol } };
+   247→  }
+   248→
+   249→  const endpoint = typeof spec.endpoint === "string" ? spec.endpoint.trim() : "";
+   250→  if (protocol === "zai-local") {
+   251→    // run-60b: satu-satunya endpoint sah untuk zai-local adalah sentinel in-process.
+   252→    // Endpoint host/network APA PUN (termasuk localhost via fetch) ditolak — jalur SDK
+   253→    // in-process tidak boleh dibajak menjadi proxy fetch ke host lain.
+   254→    if (endpoint !== ZAI_LOCAL_ENDPOINT) {
+   255→      insertEvent(null, "provider_denied", {
+   256→        reason: "zai_local_endpoint_invalid",
+   257→        provider: name,
+   258→        endpoint,
+   259→        note: `protokol zai-local hanya menerima sentinel in-process ${ZAI_LOCAL_ENDPOINT} (tanpa host jaringan)`,
+   260→        ts: now(),
+   261→      });
+   262→      return { status: 400, reason: "zai_local_endpoint_invalid", detail: { endpoint } };
+   263→    }
+   264→  } else {
+   265→    let eu: URL;
+   266→    try {
+   267→      eu = new URL(endpoint);
+   268→    } catch {
+   269→      return { status: 400, reason: "endpoint_invalid_url", detail: { endpoint } };
+   270→    }
+   271→    if (!isLocalHttp(eu)) {
+   272→      // Egress ke host non-lokal = keputusan pemilik (plan Tahap 6 OPEN) — ditolak di slice ini.
+   273→      insertEvent(null, "provider_denied", {
+   274→        reason: "endpoint_not_local",
+   275→        provider: name,
+   276→        endpoint,
+   277→        note: "hanya 127.0.0.1/localhost diizinkan; egress eksternal TETAP OPEN",
+   278→        ts: now(),
+   279→      });
+   280→      return { status: 400, reason: "endpoint_not_local", detail: { endpoint } };
+   281→    }
+   282→  }
+   283→
+   284→  if (!Array.isArray(spec.capabilities) || spec.capabilities.length === 0) {
+   285→    return { status: 400, reason: "capabilities_wajib_nonempty", detail: { provider: name } };
+   286→  }
+   287→  for (const c of spec.capabilities as unknown[]) {
+   288→    if (typeof c !== "string" || !contract.capabilities.includes(c)) {
+   289→      insertEvent(null, "provider_denied", {
+   290→        reason: "unknown_capability",
+   291→        provider: name,
+   292→        capability: typeof c === "string" ? c : String(c),
+   293→        protocol,
+   294→        note: "capability di luar whitelist kontrak protokol ditolak",
+   295→        ts: now(),
+   296→      });
+   297→      return { status: 400, reason: "unknown_capability", detail: { capability: c, protocol } };
+   298→    }
+   299→  }
+   300→  const caps = [...new Set(spec.capabilities as string[])].sort();
+   301→
+   302→  let model_id: string | null = null;
+   303→  if (spec.model_id !== undefined && spec.model_id !== null) {
+   304→    if (typeof spec.model_id !== "string" || !nameValid(spec.model_id)) {
+   305→      return { status: 400, reason: "model_id_invalid", detail: { provider: name } };
+   306→    }
+   307→    model_id = spec.model_id;
+   308→  }
+   309→
+   310→  let secret_ref: string | null = null;
+   311→  if (spec.secret_ref !== undefined && spec.secret_ref !== null) {
+   312→    if (protocol === "zai-local") {
+   313→      // run-60b: kredensial dikelola SDK platform — secret DhaherOS tidak dipakai
+   314→      // (mencegah ilusi bahwa registry mengontrol auth LLM).
+   315→      return { status: 400, reason: "secret_ref_unused_for_zai_local", detail: { provider: name } };
+   316→    }
+   317→    if (typeof spec.secret_ref !== "string" || !nameValid(spec.secret_ref)) {
+   318→      return { status: 400, reason: "secret_ref_invalid", detail: { provider: name } };
+   319→    }
+   320→    if (!db.query("SELECT name FROM secrets WHERE name = ?").get(spec.secret_ref)) {
+   321→      insertEvent(null, "provider_denied", {
+   322→        reason: "unknown_secret_ref",
+   323→        provider: name,
+   324→        secret_ref: spec.secret_ref,
+   325→        note: "secret_ref merujuk secret yang belum terdaftar di store server-side",
+   326→        ts: now(),
+   327→      });
+   328→      return { status: 400, reason: "unknown_secret_ref", detail: { secret_ref: spec.secret_ref } };
+   329→    }
+   330→    secret_ref = spec.secret_ref;
+   331→  }
+   332→
+   333→  db.query(
+   334→    "INSERT INTO providers (name, protocol, endpoint, capabilities, model_id, secret_ref, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+   335→  ).run(name, protocol, endpoint, JSON.stringify(caps), model_id, secret_ref, now());
+   336→  insertEvent(null, "provider_registered", {
+   337→    provider: name,
+   338→    protocol,
+   339→    protocol_version: contract.version,
+   340→    endpoint,
+   341→    capabilities: caps,
+   342→    model_id,
+   343→    has_secret: !!secret_ref,
+   344→    ts: now(),
+   345→  });
+   346→  return rowToDetail(db.query("SELECT * FROM providers WHERE name = ?").get(name) as ProviderRow);
+   347→}
+   348→
+   349→export function listProviders(): ProviderDetail[] {
+   350→  return (db.query("SELECT * FROM providers ORDER BY name").all() as ProviderRow[]).map(rowToDetail);
+   351→}
+   352→
+   353→export function getProvider(name: string): ProviderDetail | null {
+   354→  const row = db.query("SELECT * FROM providers WHERE name = ?").get(name) as ProviderRow | undefined;
+   355→  return row ? rowToDetail(row) : null;
+   356→}
+   357→
+   358→// ---------- connection test (payload sintetis, origin pinning) ----------
+   359→export interface TestResult {
+   360→  ok: boolean;
+   361→  provider: string;
+   362→  endpoint: string;
+   363→  capability: string;
+   364→  reason: string;
+   365→  status: number | null;
+   366→  latency_ms: number;
+   367→  redirects: { status: number; location: string }[];
+   368→  final_got_auth: boolean | null;
+   369→  payload_sha256: string;
+   370→}
+   371→
+   372→export async function testProvider(
+   373→  name: string,
+   374→  spec: Record<string, unknown>
+   375→): Promise<{ status: number; body: Record<string, unknown> }> {
+   376→  const row = db.query("SELECT * FROM providers WHERE name = ?").get(name) as ProviderRow | undefined;
+   377→  if (!row) return { status: 404, body: { error: "provider_not_found" } };
+   378→  const contract = PROTOCOL_CONTRACTS[row.protocol];
+   379→  const deny = (status: number, reason: string, detail?: Record<string, unknown>) => {
+   380→    insertEvent(null, "provider_denied", { reason, provider: name, ...detail, ts: now() });
+   381→    return { status, body: { error: reason, ...(detail ?? {}) } };
+   382→  };
+   383→
+   384→  const capability = typeof spec.capability === "string" ? spec.capability.trim() : "";
+   385→  if (!capability || !contract.capabilities.includes(capability)) {
+   386→    // AT-29: gagal eksplisit menyebut capability — bukan silent-ignore.
+   387→    return deny(400, "unknown_capability", { capability, protocol: row.protocol });
+   388→  }
+   389→  const approved = JSON.parse(row.capabilities) as string[];
+   390→  if (!approved.includes(capability)) {
+   391→    // capability ada di kontrak protokol tapi tidak di-approve utk provider ini.
+   392→    return deny(403, "capability_unsupported", { capability, provider: name });
+   393→  }
+   394→  for (const key of Object.keys(spec)) {
+   395→    if (!contract.request_fields.includes(key) && key !== "capability") {
+   396→      // AT-29: field di luar kontrak → gagal eksplisit menyebut field.
+   397→      return deny(400, "unsupported_field", { field: key, contract_fields: contract.request_fields });
+   398→    }
+   399→  }
+   400→  const payload = spec.payload;
+   401→  if (typeof payload !== "object" || payload === null) {
+   402→    return deny(400, "payload_wajib_object", {});
+   403→  }
+   404→  const payloadStr = JSON.stringify(payload);
+   405→  if (payloadStr.length > 4096) {
+   406→    return deny(400, "payload_too_large", { max: 4096 });
+   407→  }
+   408→
+   409→  let credential: string | null = null;
+   410→  if (capability === "http.json.header_probe" && !row.secret_ref) {
+   411→    return deny(400, "header_probe_requires_secret", { capability, provider: name });
+   412→  }
+   413→  // P23 (run-33 Track 2): protokol openai-compatible & anthropic-messages MENUNTUT secret_ref
+   414→  // utk SEMUA capability (chat.completions / models.list / messages.create / messages.stream).
+   415→  if (contract.credential_required && !row.secret_ref) {
+   416→    return deny(400, "credential_required_for_protocol", {
+   417→      capability,
+   418→      provider: name,
+   419→      protocol: row.protocol,
+   420→      note: "protokol ini menuntut secret_ref utk semua capability (auth header wajib)",
+   421→    });
+   422→  }
+   423→  if (row.secret_ref) {
+   424→    const s = db.query("SELECT value FROM secrets WHERE name = ?").get(row.secret_ref) as { value: string } | undefined;
+   425→    if (!s) return deny(400, "secret_ref_missing", { secret_ref: row.secret_ref });
+   426→    credential = s.value;
+   427→  }
+   428→
+   429→  const timeout_ms = spec.timeout_ms === undefined ? 5000 : spec.timeout_ms;
+   430→  if (typeof timeout_ms !== "number" || !Number.isInteger(timeout_ms) || timeout_ms < 100 || timeout_ms > 15000) {
+   431→    return deny(400, "timeout_ms_invalid", {});
+   432→  }
+   433→
+   434→  const payloadSha = new Bun.CryptoHasher("sha256").update(payloadStr).digest("hex");
+   435→
+   436→  // run-60b: zai-local TIDAK memakai fetch — uji koneksi = chat completion NYATA via SDK
+   437→  // in-process (payload sintetis dari pemanggil; error/timeout dilaporkan jujur, tanpa
+   438→  // sukses palsu). Shape respons SDK = openai-chat (choices[0].message.content).
+   439→  if (row.protocol === "zai-local") {
+   440→    const msgsRaw = (payload as { messages?: unknown }).messages;
+   441→    if (!Array.isArray(msgsRaw) || msgsRaw.length === 0) {
+   442→      return deny(400, "zai_local_payload_messages_required", {
+   443→        note: "payload wajib {messages:[{role:string,content:string}]}",
+   444→      });
+   445→    }
+   446→    const msgs: { role: "system" | "user" | "assistant"; content: string }[] = [];
+   447→    for (const m of msgsRaw) {
+   448→      const mm = m as { role?: unknown; content?: unknown };
+   449→      if (!mm || typeof mm.role !== "string" || typeof mm.content !== "string") {
+   450→        return deny(400, "zai_local_payload_messages_required", {
+   451→          note: "tiap message wajib {role:string, content:string}",
+   452→        });
+   453→      }
+   454→      msgs.push({ role: mm.role as "system" | "user" | "assistant", content: mm.content });
+   455→    }
+   456→    const r = await zaiChatComplete({ messages: msgs, model: row.model_id ?? undefined, timeoutMs: timeout_ms });
+   457→    const result: TestResult = {
+   458→      ok: r.ok,
+   459→      provider: name,
+   460→      endpoint: row.endpoint, // sentinel builtin://zai-local — tanpa host jaringan
+   461→      capability,
+   462→      reason: r.ok ? "ok" : `${r.reason}:${r.detail.slice(0, 120)}`,
+   463→      status: r.ok ? 200 : null,
+   464→      latency_ms: r.call_ms,
+   465→      redirects: [],
+   466→      final_got_auth: null,
+   467→      payload_sha256: payloadSha,
+   468→    };
+   469→    insertEvent(null, "provider_test", { ...result, ts: now() });
+   470→    return { status: 200, body: { test: result } };
+   471→  }
+   472→
+   473→  const t0 = Date.now();
+   474→  const redirects: { status: number; location: string }[] = [];
+   475→  let currentUrl = row.endpoint;
+   476→  let resp: Response | null = null;
+   477→  try {
+   478→    for (;;) {
+   479→      // AT-30 origin pinning: credential header HANYA di hop pertama (host terkonfigurasi).
+   480→      // P23 (run-33 Track 2): utk openai-compatible, nilai = "Bearer <secret>"; utk
+   481→      // anthropic-messages, header "anthropic-version: 2023-06-01" juga dikirim (hanya hop-1).
+   482→      const headers: Record<string, string> = { "content-type": "application/json" };
+   483→      if (redirects.length === 0 && credential) {
+   484→        const credValue = contract.credential_value_prefix
+   485→          ? `${contract.credential_value_prefix}${credential}`
+   486→          : credential;
+   487→        headers[contract.credential_header] = credValue;
+   488→        if (contract.extra_headers) {
+   489→          for (const [k, v] of Object.entries(contract.extra_headers)) {
+   490→            headers[k] = v;
+   491→          }
+   492→        }
+   493→      }
+   494→      const fetchOpts: RequestInit & { redirect: RequestRedirect } = {
+   495→        method: "POST",
+   496→        headers,
+   497→        body: payloadStr,
+   498→        redirect: "manual",
+   499→        signal: AbortSignal.timeout(timeout_ms),
+   500→      };
+   501→      // models.list pada openai-compatible = GET (kontrak publik OpenAI); body tidak dikirim.
+   502→      if (capability === "models.list") {
+   503→        delete (fetchOpts as { body?: string }).body;
+   504→        fetchOpts.method = "GET";
+   505→      }
+   506→      resp = await fetch(currentUrl, fetchOpts);
+   507→      if ([301, 302, 303, 307, 308].includes(resp.status)) {
+   508→        const loc = resp.headers.get("location") ?? "";
+   509→        if (!loc) {
+   510→          return finish(false, "redirect_without_location", resp.status);
+   511→        }
+   512→        redirects.push({ status: resp.status, location: loc });
+   513→        if (redirects.length > 3) return finish(false, "redirect_loop", resp.status);
+   514→        currentUrl = new URL(loc, currentUrl).toString();
+   515→        continue; // re-fetch TANPA credential header
+   516→      }
+   517→      break;
+   518→    }
+   519→  } catch (e) {
+   520→    return finish(false, "fetch_error", null, String((e as Error)?.name ?? e));
+   521→  }
+   522→
+   523→  if (!resp) return finish(false, "no_response", null);
+   524→  const status = resp.status;
+   525→  if (status < 200 || status >= 300) {
+   526→    return finish(false, `http_status_${status}`, status);
+   527→  }
+   528→  let raw: unknown = null;
+   529→  try {
+   530→    raw = await resp.json();
+   531→  } catch {
+   532→    return finish(false, "invalid_response_json", status);
+   533→  }
+   534→  const body = (raw ?? {}) as Record<string, unknown>;
+   535→  // P23 (run-33 Track 2): validasi respons per capability response_kind.
+   536→  //   echo             : body.echo === payload (mock http-json AT-47).
+   537→  //   openai-chat      : body.choices[0].message.content (string).
+   538→  //   openai-models    : body.data (array).
+   539→  //   anthropic-messages: body.content[0].text (string).
+   540→  const responseKind = CAPABILITY_RESPONSE_KINDS[capability] ?? "echo";
+   541→  let validResp = false;
+   542→  if (responseKind === "echo") {
+   543→    if (JSON.stringify(body.echo) === JSON.stringify(payload)) validResp = true;
+   544→  } else if (responseKind === "openai-chat") {
+   545→    const choices = body.choices;
+   546→    if (Array.isArray(choices) && choices.length > 0) {
+   547→      const first = choices[0] as Record<string, unknown> | undefined;
+   548→      const msg = first?.message as Record<string, unknown> | undefined;
+   549→      if (msg && typeof msg.content === "string") validResp = true;
+   550→    }
+   551→  } else if (responseKind === "openai-models") {
+   552→    if (Array.isArray(body.data)) validResp = true;
+   553→  } else if (responseKind === "anthropic-messages") {
+   554→    const content = body.content;
+   555→    if (Array.isArray(content) && content.length > 0) {
+   556→      const first = content[0] as Record<string, unknown> | undefined;
+   557→      if (first && typeof first.text === "string") validResp = true;
+   558→    }
+   559→  }
+   560→  if (!validResp) {
+   561→    return finish(false, "response_shape_invalid", status);
+   562→  }
+   563→  const gotAuth = typeof body.got_auth === "boolean" ? body.got_auth : null;
+   564→  if (capability === "http.json.header_probe" && gotAuth !== true) {
+   565→    return finish(false, "credential_header_not_received", status);
+   566→  }
+   567→  // P23 (run-33 Track 2): utk protokol dgn credential_required=true, header auth WAJIB
+   568→  // diterima host pertama. Bila ada redirect, credential SUDAH divalidasi mock-A (yg
+   569→  // menolak 401 tanpa header) sebelum 302 — maka cek gotAuth HANYA pada kasus no-redirect.
+   570→  // P-run-60 (2026-11-15): cek got_auth hanya bermakna utk endpoint MOCK/echo yang
+   571→  // meng-echo header. Provider REAL (mis. bridge GLM lokal) merespons bentuk OpenAI
+   572→  // sah tanpa got_auth — jadi requirement got_auth dilepas utk responseKind non-echo
+   573→  // (status 200 + response shape valid SUDAH cukup; 401 di-fetch ditangkap di atas).
+   574→  if (
+   575→    redirects.length === 0 &&
+   576→    contract.credential_required &&
+   577→    gotAuth !== true &&
+   578→    responseKind === "echo"
+   579→  ) {
+   580→    return finish(false, "credential_header_not_received", status);
+   581→  }
+   582→  return finish(true, "ok", status, undefined, gotAuth);
+   583→
+   584→  function finish(
+   585→    ok: boolean,
+   586→    reason: string,
+   587→    st: number | null,
+   588→    extraReason?: string,
+   589→    gotAuth: boolean | null = null
+   590→  ): { status: number; body: Record<string, unknown> } {
+   591→    const result: TestResult = {
+   592→      ok,
+   593→      provider: name,
+   594→      endpoint: row!.endpoint,
+   595→      capability,
+   596→      reason: extraReason ? `${reason}:${extraReason}` : reason,
+   597→      status: st,
+   598→      latency_ms: Date.now() - t0,
+   599→      redirects,
+   600→      final_got_auth: gotAuth,
+   601→      payload_sha256: payloadSha,
+   602→    };
+   603→    // event TANPA nilai secret; payload uji = sintetis dari pemanggil (bukan data sumber).
+   604→    insertEvent(null, "provider_test", { ...result, ts: now() });
+   605→    return { status: 200, body: { test: result } };
+   606→  }
+   607→}
+   608→
