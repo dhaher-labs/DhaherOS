@@ -52,7 +52,7 @@ Created: 2026-11-15 (WIB). Last updated: 2026-11-15 wave-1 complete.
 | ID | Item | Gate | Acceptance (evidence required) |
 |---|---|---|---|
 | DA-01 | Python test re-baseline (run suite, record real numbers; unblock CI python job) | auto | STATUS.md updated from real run output |
-| DA-02 | Verifying state + opt-in criteria evaluator (spec above) | auto | verify_at.sh 79/79 + 5 new VF ATs PASS; no existing AT regressed |
+| DA-02 | Verifying state + opt-in criteria evaluator (spec above) — **DONE 2026-11-16: 84/84 AT PASS (79 lama + 5 VF baru)** | auto | verify_at.sh 79/79 + 5 new VF ATs PASS; no existing AT regressed |
 | DA-03 | Real OS boundary: dedicated UID + bwrap/landlock namespace, realpath workspace admit; demote pattern checks to defense-in-depth | **owner** | bypass PoC fails under new boundary; ATs green |
 | DA-04 | AuthN on :3031 (+ rate limit + body cap; UI catch-all routes via :3032 token) | auto | unauth request → 401; UI matrix all green via gateway |
 | DA-05 | Rotate 7 TG tokens + purge Git history | **owner** | tokens revoked at Telegram; history rewritten |
@@ -62,7 +62,7 @@ Created: 2026-11-15 (WIB). Last updated: 2026-11-15 wave-1 complete.
 | DA-09 | Wire memory seam: InfinityHost → UdsMemoryClient + rtd_memory_server spawn | auto (after DA-07) | daemon restart preserves thread state |
 | DA-10 | UI: mount orphaned nexus/kampus AI-chat + role registry into shell; per-schedule enable/disable/delete + secrets page; route via :3032 | auto | browser-evidenced feature list |
 | DA-11 | Supply chain: requirements.lock w/ hashes; drop pandas/sqlalchemy; chmod 600 .env; kill curl|bash; dedupe installers | auto | lockfile committed; installers re-run clean |
-| DA-12 | Docs canonization: all numeric claims → STATUS.md pointers; TASKS T-009f fix; charter 12→8 domains; README_id/zh sync; execution_tool MODES reword; contract Δ table | auto | grep sweep returns zero stale claims |
+| DA-12 | Docs canonization — **DONE 2026-11-16: 14 file, sweep rg 0 stale un-annotated** | auto | grep sweep returns zero stale claims |
 | DA-13 | Python dead-code quarantine: archive ~4.4k LOC twins + selftests decision; fix fake-success trio (sovereign/unified_launcher/run_mvp_tests) | auto | imports green; tests green |
 | DA-14 | Python security wiring: web_server/mesh_bus/radar loopback default; shell.py minimal env + group kill; DockerSandbox timeout+reaper; PermissionEngine wire-or-delete | auto | bind probe evidence; orphan-process test |
 | DA-15 | Gateway fairness (per-token bucket) + body caps + LLM cost accounting pre-egress | auto | rate-limit PoC; cost fields in eval-runs |

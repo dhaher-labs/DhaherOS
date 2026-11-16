@@ -1177,7 +1177,7 @@ Dokumen ini adalah blueprint perencanaan terpadu untuk ditinjau dan dikonfirmasi
 | API :3031 bind | Ya — loopback-only (P0 fix audit eksternal) | `index.ts` hostname fix; commit `2eea600` | OPERASI |
 | UI "Dhaher OS" (Next.js :3000) | Ya — 28 fitur WIRED, 1 partial, 0 unwired | audit 54-f wiring matrix; probe `:3000→:3031` = 200 | OPERASI (36 komponen orphan → DA-10) |
 | Hang/Resume, budget, uncertain/retry/reconcile | Ya | run-59/run-60 AT | OPERASI |
-| Task `verifying` + criteria evaluator | TIDAK (spec siap) | executor.ts:215 exitCode-only; DA-02 | OPEN → DA-02 |
+| Task `verifying` + criteria evaluator | **YA** (opt-in `verify:true`) | verify_at.sh **84/84 AT PASS** (79+5 VF), DA-02 DONE | OPERASI |
 | AuthN pada :3031 | TIDAK (loopback satu-satunya barier) | audit 54-d S1 | OPEN → DA-04 |
 | Runtime federation OpenCode/Hermes (D3) | TIDAK (adapters: bun/node/python3) | `adapters.ts:12-20` | OPEN |
 | Rust control plane (D1) | Sebagian (runtime/bridge 3 crate; tanpa task-state/event-log/scheduler/budget) | audit 54-b; toolchain absen di sandbox | OPEN → DA-07/DA-08 |
@@ -1200,7 +1200,7 @@ Sumber spec lengkap: `docs/DEEP_AUDIT_V1.md`. Gate: **owner** = butuh keputusan/
 | DA | Item | Gate | Cron job (dibuat 2026-11-15) | Acceptance bukti |
 |---|---|---|---|---|
 | DA-01 | Re-baseline test Python | auto | via orchestra | angka real di STATUS.md |
-| DA-02 | State `verifying` + criteria evaluator (opt-in `verify:true`) | auto | sesi langsung (55-a) | 79/79 + 5 AT VF baru PASS |
+| DA-02 | State `verifying` + criteria evaluator (opt-in `verify:true`) | auto | sesi langsung (55-a) | **DONE — 84/84 AT PASS** |
 | DA-04 | AuthN :3031 + rate limit + body cap; UI via gateway | auto | `dhos-da04-authn` | unauth→401; UI matrix hijau |
 | DA-05 | Rotasi 7 token TG + purge history | **owner** | — | token revoked + history bersih |
 | DA-03 | OS boundary eksekusi task (UID/bwrap/landlock) | **owner** | — | PoC bypass gagal; AT hijau |
@@ -1210,7 +1210,7 @@ Sumber spec lengkap: `docs/DEEP_AUDIT_V1.md`. Gate: **owner** = butuh keputusan/
 | DA-09 | Wire memory seam bh-rtd | auto (setelah DA-07) | via orchestra | restart preserve state |
 | DA-10 | UI: mount orphan (AI-chat/role-registry), kontrol schedule, secrets page | auto | `dhos-da10-ui` | bukti browser per fitur |
 | DA-11 | Supply chain: lock+hashes, buang deps mati, chmod 600, kill curl\|bash | auto | `dhos-da11-supply` | lockfile; installer re-run |
-| DA-12 | Kanonisasi dokumen (satu sumber angka) | auto | sesi langsung (55-b) | grep sweep 0 stale |
+| DA-12 | Kanonisasi dokumen (satu sumber angka) | auto | sesi langsung (55-b) | **DONE — sweep 0 stale** |
 | DA-13 | Karantina dead code + fix fake-success trio | auto | `dhos-da13-quarantine` | import hijau; test hijau |
 | DA-14 | Security wiring Python (bind, env, group-kill, timeout) | auto | `dhos-da14-pysec` | bukti probe bind + orphan test |
 | DA-15 | Gateway fairness per-token + cost accounting LLM | auto | `dhos-da15-gw` | PoC rate; field cost |

@@ -70,6 +70,7 @@ export interface TaskRow {
   trace_id: string | null; // Fase 10 (AT-TR-01): korelasi task↔events↔artifacts — unik per task
   attempt_id: number | null; // Fase 10 (AT-TR-01): mirror attempt (naik per retry); NULL = baris lama
   reserved_ms: number | null; // Fase 10 (AT-RC-01): reservasi budget global aktif utk task ini (ms); 0/null = tidak mereservasi
+  verify: number | null; // DA-02: opt-in verifikasi kriteria (1 = eksekusi criteria sbg tahap verifying); 0/NULL = perilaku lama
   created_at: string;
   updated_at: string;
 }
@@ -88,11 +89,17 @@ export interface EventRow {
 // failed→planned HANYA via POST /api/tasks/:id/retry (wajib idempotency_key + budget tersisa).
 // uncertain→planned HANYA via POST /api/tasks/:id/reconcile (wajib idempotency_key —
 // re-run aman krn idempoten; tanpa key = butuh keputusan manusia, task tetap uncertain).
+// DA-02 (kontrak RUNTIME_CONTRACT §1): state `verifying` — OPT-IN via verify:true saat create;
+// task TANPA verify tidak pernah menyentuh state ini (perilaku lama utuh). verifying BUKAN
+// terminal: budget/reservasi tetap dipegang sampai keputusan akhir (succeeded/failed/cancelled).
 export const TRANSITIONS: Record<string, string[]> = {
   planned: ["running", "cancelled"],
   // Fungsi hang (mandat pemilik 2026-11-12): running → hung (suspend proses),
   // hung → running (resume) ATAU langsung ke keputusan akhir bila proses berakhir saat hang.
-  running: ["succeeded", "failed", "cancelled", "uncertain", "hung"],
+  running: ["succeeded", "failed", "cancelled", "uncertain", "hung", "verifying"],
+  // DA-02: verifying = main command exit 0 → evaluasi criteria; keputusan akhir dari bukti
+  // criteria (exit code/timeout), bukan klaim. verifying→uncertain hanya via recovery boot.
+  verifying: ["succeeded", "failed", "cancelled", "uncertain"],
   hung: ["running", "succeeded", "failed", "cancelled", "uncertain"],
   uncertain: ["planned"],
   succeeded: [],
@@ -128,15 +135,17 @@ export interface NewTask {
   runtime: string;
   reserved_ms?: number | null; // Fase 10 (AT-RC-01): reservasi budget global saat create (opsional)
   trace_id?: string | null; // Fase 10 (AT-TR-01): boleh diisi pemanggil; default digenerate di sini
+  verify?: number; // DA-02: 1 bila verify:true (opt-in kriteria evaluator); default 0
 }
 
 export function insertTask(t: NewTask): void {
   const ts = now();
   const traceId = t.trace_id ?? crypto.randomUUID(); // AT-TR-01: trace_id unik per task
   const reserved = t.reserved_ms ?? 0;
+  const verify = t.verify ?? 0; // DA-02: default 0 — task lama/lama-perilaku tak berubah
   db.run(
-    "INSERT INTO tasks (id, goal, workspace, command, criteria, timeout_sec, state, idempotency_key, attempt, budget_sec, runtime_used_ms, runtime, trace_id, attempt_id, reserved_ms, created_at, updated_at) VALUES (?,?,?,?,?,?,'planned',?,1,?,0,?,?,1,?,?,?)",
-    [t.id, t.goal, t.workspace, t.command, t.criteria, t.timeout_sec, t.idempotency_key, t.budget_sec, t.runtime, traceId, reserved, ts, ts]
+    "INSERT INTO tasks (id, goal, workspace, command, criteria, timeout_sec, state, idempotency_key, attempt, budget_sec, runtime_used_ms, runtime, trace_id, attempt_id, reserved_ms, verify, created_at, updated_at) VALUES (?,?,?,?,?,?,'planned',?,1,?,0,?,?,1,?,?,?,?)",
+    [t.id, t.goal, t.workspace, t.command, t.criteria, t.timeout_sec, t.idempotency_key, t.budget_sec, t.runtime, traceId, reserved, verify, ts, ts]
   );
 }
 
@@ -411,6 +420,8 @@ for (const ddl of [
   "ALTER TABLE tasks ADD COLUMN trace_id TEXT",
   "ALTER TABLE tasks ADD COLUMN attempt_id INTEGER",
   "ALTER TABLE tasks ADD COLUMN reserved_ms INTEGER NOT NULL DEFAULT 0",
+  // DA-02: kolom verify (opt-in kriteria evaluator) — idempotent, db lama dapat 0 (perilaku lama)
+  "ALTER TABLE tasks ADD COLUMN verify INTEGER NOT NULL DEFAULT 0",
   "ALTER TABLE events ADD COLUMN trace_id TEXT",
   "ALTER TABLE events ADD COLUMN attempt_id INTEGER",
   "CREATE TABLE IF NOT EXISTS globals (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
@@ -432,15 +443,21 @@ try {
 }
 
 // Recovery saat boot (AT-02): running → uncertain + event recovery. Tidak ada sukses palsu.
+// DA-02: task `verifying` di boot juga → uncertain (aliveness proses kriteria tak diketahui
+// setelah restart; verifying BUKAN terminal sehingga tidak boleh dianggap sukses/gagal).
 export function recoverRunningTasks(): number {
-  const rows = db.query("SELECT id FROM tasks WHERE state = 'running'").all() as { id: string }[];
+  const rows = db
+    .query("SELECT id, state FROM tasks WHERE state = 'running' OR state = 'verifying'")
+    .all() as { id: string; state: string }[];
   for (const r of rows) {
     db.run("UPDATE tasks SET state = 'uncertain', updated_at = ? WHERE id = ?", [now(), r.id]);
     insertEvent(r.id, "recovery", {
-      from: "running",
+      from: r.state,
       to: "uncertain",
       reason:
-        "service restart: aliveness proses tidak diketahui; state tidak dipalsukan sukses (AT-02); butuh rekonsiliasi",
+        r.state === "verifying"
+          ? "service restart: aliveness proses kriteria tidak diketahui; state tidak dipalsukan sukses (AT-02/DA-02); butuh rekonsiliasi"
+          : "service restart: aliveness proses tidak diketahui; state tidak dipalsukan sukses (AT-02); butuh rekonsiliasi",
     });
   }
   return rows.length;

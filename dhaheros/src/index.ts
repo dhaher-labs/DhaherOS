@@ -86,11 +86,12 @@ let lastHealthStatus: "ok" | "degraded" = "ok";
 function computeHealthStatus(): { status: "ok" | "degraded"; reasons: string[]; details: Record<string, unknown> } {
   const reasons: string[] = [];
   const details: Record<string, unknown> = {};
-  // (1) task stuck: running lebih lama dari threshold (updated_at tak berubah selama running).
+  // (1) task stuck: running/verifying lebih lama dari threshold (updated_at tak berubah).
+  // DA-02: verifying ikut diawasi — task yg menunggu keputusan kriteria juga bisa stuck.
   const stuck = db
     .query(
       `SELECT id, goal, updated_at FROM tasks
-       WHERE state = 'running' AND updated_at <= ?
+       WHERE state IN ('running','verifying') AND updated_at <= ?
        ORDER BY updated_at ASC LIMIT 5`
     )
     .all(new Date(Date.now() - DEGRADED_STUCK_SEC * 1000).toISOString()) as
@@ -175,10 +176,17 @@ async function createTask(req: Request): Promise<Response> {
   const command = typeof body.command === "string" ? body.command : "";
   const criteria = typeof body.criteria === "string" ? body.criteria : null;
   const timeout_sec = body.timeout_sec === undefined ? DEFAULT_TIMEOUT : body.timeout_sec;
+  // DA-02: opt-in verifikasi kriteria — verify:true → criteria WAJIB non-kosong + kriteria
+  // tunduk kebijakan path yang sama dgn command (deny-by-default AT-05/06). Tanpa verify,
+  // perilaku create persis seperti sebelumnya (79 AT lama tak tersentuh).
+  const verify = body.verify === true;
 
   if (!goal) return json({ error: "goal wajib (string)" }, 400);
   if (!command.trim()) return json({ error: "command wajib (string)" }, 400);
   if (command.length > 4000) return json({ error: "command terlalu panjang (>4000)" }, 400);
+  if (verify && (!criteria || !criteria.trim())) {
+    return json({ error: "verify=true wajib criteria (string non-kosong) — tanpa criteria tidak ada bukti utk verifying" }, 400);
+  }
   if (!Number.isInteger(timeout_sec) || (timeout_sec as number) < 1) {
     return json({ error: "timeout_sec harus integer >= 1" }, 400);
   }
@@ -318,6 +326,28 @@ async function createTask(req: Request): Promise<Response> {
     );
   }
 
+  // DA-02: criteria (verify=true) tunduk kebijakan path SAMA dgn command — kriteria jalan
+  // sebagai shell command di workspace, jadi path di luar workspace ditolak SEBELUM create.
+  if (verify && criteria) {
+    const cv = commandPathViolations(criteria, wsResolved);
+    if (cv.length > 0) {
+      insertEvent(null, "task_denied", {
+        reason: "criteria_path_outside_workspace",
+        workspace: wsResolved,
+        violations: cv,
+        criteria,
+        note: "DA-02 (AT-05/AT-06): criteria verify menunjuk path di luar workspace — tidak ada task dibuat",
+      });
+      return json(
+        {
+          error: "criteria verify menunjuk path di luar workspace — ditolak (deny-by-default)",
+          violations: cv,
+        },
+        403
+      );
+    }
+  }
+
   // Fase 9 slice-1: mode eksekusi — "worker" berarti task TETAP planned (tidak auto-run)
   // dan menunggu diklaim worker via POST /api/tasks/:id/claim. Default "inline" tak berubah
   // (langsung dieksekusi executor internal) — perilaku AT lama tidak tersentuh.
@@ -364,6 +394,7 @@ async function createTask(req: Request): Promise<Response> {
     budget_sec: budget_sec as number | null,
     runtime: runtime as string,
     reserved_ms: reserveMs,
+    verify: verify ? 1 : 0, // DA-02: opt-in kriteria evaluator (kolom tasks.verify)
   });
   insertEvent(id, "task_created", {
     goal,
@@ -375,6 +406,7 @@ async function createTask(req: Request): Promise<Response> {
     idempotency_key: idem,
     runtime,
     execution,
+    ...(verify ? { verify: true } : {}), // DA-02: sandikan opt-in verify di audit trail
     ...(dependsOn ? { depends_on: dependsOn } : {}),
     ...(capCtx ? { capability_context: capCtx } : {}),
   });

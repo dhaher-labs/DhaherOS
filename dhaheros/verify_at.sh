@@ -2723,15 +2723,116 @@ else
   record "AT-HG-04" "FAIL" "hang=$HG4_HANG cxl=$HG4_CXL st=$HG4_ST id=$HG4_ID"
 fi
 
+# ---------- AT-VF-01..05 (DA-02 — Deep Audit v1 wave-2): state `verifying` + opt-in criteria evaluator ----------
+# Opt-in ketat: HANYA task dgn verify:true yang masuk verifying (kontrak RUNTIME_CONTRACT §1:
+# Running→Verifying→terminal); task tanpa verify perilaku lama persis. Criteria dievaluasi
+# server-side sebagai shell command di workspace yang sama (adapter/env/wrapper sama) —
+# keputusan akhir dari bukti exit criteria, bukan exit_code=0 semata. Tanpa deps eksternal.
+mkdir -p "$ROOT/workspaces/ws-vf"
+start_service
+VF_UP=$?
+
+# --- AT-VF-01: verify:true + criteria exit 0 → task_verifying ter-audit lalu succeeded criteria_ok ---
+R=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+  -d '{"goal":"AT-VF-01 verify ok","workspace":"'"$ROOT"'/workspaces/ws-vf","command":"true","criteria":"true","verify":true,"timeout_sec":15}')
+VF1_ID=$(printf '%s' "$R" | head -n -1 | python3 -c 'import json,sys
+try: print((json.load(sys.stdin).get("task") or {}).get("id",""))
+except Exception: print("")' 2>/dev/null)
+wait_state "$VF1_ID" "succeeded|failed" 20
+VF1_ST=$(state_of "$VF1_ID")
+VF1_TVER=$(ev_count "type='task_verifying' AND task_id='$VF1_ID'")
+VF1_DEN=$(ev_count "type='transition_denied' AND task_id='$VF1_ID'")
+VF1_REASON=$(get_field "$VF1_ID" "task_succeeded" "reason")
+VF1_VEX=$(python3 -c "import json;print(json.load(open('$ROOT/artifacts/$VF1_ID/meta.json')).get('verify_exit_code','x'))" 2>/dev/null)
+VF1_VCMD=$(python3 -c "import json;print('y' if json.load(open('$ROOT/artifacts/$VF1_ID/meta.json')).get('verify_command')=='true' else 'n')" 2>/dev/null)
+if [ "$VF_UP" = "0" ] && [ "$VF1_ST" = "succeeded" ] && [ "$VF1_TVER" -ge 1 ] 2>/dev/null && [ "$VF1_DEN" = "0" ] \
+   && printf '%s' "$VF1_REASON" | grep -q "criteria_ok" && [ "$VF1_VEX" = "0" ] && [ "$VF1_VCMD" = "y" ]; then
+  record "AT-VF-01" "PASS" "DA-02 opt-in verify happy path: verify:true + criteria 'true' → transisi running→verifying SAH (event task_verifying count=$VF1_TVER, 0 transition_denied) lalu final succeeded dgn reason '$VF1_REASON' (bukan exit_code=0 semata); bukti di meta.json: verify_command=true, verify_exit_code=$VF1_VEX — criteria dieksekusi server-side di workspace sama"
+else
+  record "AT-VF-01" "FAIL" "up=$VF_UP st=$VF1_ST tver=$VF1_TVER den=$VF1_DEN reason='$VF1_REASON' vex=$VF1_VEX vcmd=$VF1_VCMD id=$VF1_ID"
+fi
+
+# --- AT-VF-02: verify:true + criteria exit 3 → final failed + reason criteria_failed ---
+R=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+  -d '{"goal":"AT-VF-02 verify fail","workspace":"'"$ROOT"'/workspaces/ws-vf","command":"true","criteria":"exit 3","verify":true,"timeout_sec":15}')
+VF2_ID=$(printf '%s' "$R" | head -n -1 | python3 -c 'import json,sys
+try: print((json.load(sys.stdin).get("task") or {}).get("id",""))
+except Exception: print("")' 2>/dev/null)
+wait_state "$VF2_ID" "succeeded|failed" 20
+VF2_ST=$(state_of "$VF2_ID")
+VF2_REASON=$(get_field "$VF2_ID" "task_failed" "reason")
+VF2_VEX=$(python3 -c "import json;print(json.load(open('$ROOT/artifacts/$VF2_ID/meta.json')).get('verify_exit_code','x'))" 2>/dev/null)
+if [ "$VF2_ST" = "failed" ] && printf '%s' "$VF2_REASON" | grep -q "criteria_failed" \
+   && printf '%s' "$VF2_REASON" | grep -q "exit_code=3" && [ "$VF2_VEX" = "3" ]; then
+  record "AT-VF-02" "PASS" "DA-02 criteria gagal: main command exit 0 tapi criteria 'exit 3' → final failed (BUKAN succeeded palsu); reason='$VF2_REASON'; verify_exit_code=$VF2_VEX di meta.json — klaim sukses selalu konsisten dgn bukti kriteria (AT-03/AT-07 spirit)"
+else
+  record "AT-VF-02" "FAIL" "st=$VF2_ST reason='$VF2_REASON' vex=$VF2_VEX id=$VF2_ID"
+fi
+
+# --- AT-VF-03: verify:true + criteria path violation (cat /etc/shadow) → 403 di create, 0 task ---
+R=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+  -d '{"goal":"AT-VF-03 verify path violation","workspace":"'"$ROOT"'/workspaces/ws-vf","command":"echo ok","criteria":"cat /etc/shadow","verify":true,"timeout_sec":15}')
+VF3_CODE=$(printf '%s' "$R" | tail -n1)
+VF3_N=$(DB="$DB" python3 -c 'import sqlite3, os
+c=sqlite3.connect(os.environ["DB"])
+print(c.execute("SELECT COUNT(*) FROM tasks WHERE goal LIKE \"AT-VF-03%\"").fetchone()[0])' 2>/dev/null)
+VF3_DEN=$(ev_count "type='task_denied' AND payload LIKE '%criteria_path_outside_workspace%'")
+if [ "$VF3_CODE" = "403" ] && [ "${VF3_N:-1}" = "0" ] && [ "${VF3_DEN:-0}" -ge 1 ] 2>/dev/null; then
+  record "AT-VF-03" "PASS" "DA-02 deny-by-default utk criteria: verify:true dgn criteria 'cat /etc/shadow' (path di luar workspace) → 403 di create, TIDAK ada task dibuat (count=$VF3_N), denial ter-audit event task_denied criteria_path_outside_workspace (count=$VF3_DEN) — kebijakan AT-05/06 sama untuk command DAN criteria verify, tanpa eksekusi"
+else
+  record "AT-VF-03" "FAIL" "code=$VF3_CODE n=$VF3_N den=$VF3_DEN"
+fi
+
+# --- AT-VF-04: verify:true + criteria 'sleep 10' + timeout 2 → state verifying terlihat LIVE lalu failed (timeout saat verify) ---
+R=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+  -d '{"goal":"AT-VF-04 verify timeout","workspace":"'"$ROOT"'/workspaces/ws-vf","command":"true","criteria":"sleep 10","verify":true,"timeout_sec":2}')
+VF4_ID=$(printf '%s' "$R" | head -n -1 | python3 -c 'import json,sys
+try: print((json.load(sys.stdin).get("task") or {}).get("id",""))
+except Exception: print("")' 2>/dev/null)
+VF4_LIVE=0; wait_state "$VF4_ID" "verifying" 8 && VF4_LIVE=1
+wait_state "$VF4_ID" "succeeded|failed" 20
+VF4_ST=$(state_of "$VF4_ID")
+VF4_REASON=$(get_field "$VF4_ID" "task_failed" "reason")
+VF4_VTO=$(python3 -c "import json;print(json.load(open('$ROOT/artifacts/$VF4_ID/meta.json')).get('verify_timed_out',False))" 2>/dev/null)
+VF4_VDUR=$(python3 -c "import json;d=json.load(open('$ROOT/artifacts/$VF4_ID/meta.json'));print(d.get('verify_duration_ms',-1))" 2>/dev/null)
+if [ "$VF4_LIVE" = "1" ] && [ "$VF4_ST" = "failed" ] && printf '%s' "$VF4_REASON" | grep -q "criteria_failed" \
+   && printf '%s' "$VF4_REASON" | grep -q "timeout" && [ "$VF4_VTO" = "True" ] \
+   && [ "${VF4_VDUR:--1}" -ge 1900 ] 2>/dev/null && [ "${VF4_VDUR:-99999}" -le 6000 ] 2>/dev/null; then
+  record "AT-VF-04" "PASS" "DA-02 timeout saat verifying: criteria 'sleep 10' dgn timeout_sec=2 → state verifying TERLIHAT LIVE via GET (bukan lompat ke terminal), lalu verify timeout kill proses kriteria → final failed; reason='$VF4_REASON'; verify_timed_out=$VF4_VTO, verify_duration_ms=$VF4_VDUR (~2 dtk, bukan 10 dtk) — handler timeout sama dgn main run (AT-03)"
+else
+  record "AT-VF-04" "FAIL" "live=$VF4_LIVE st=$VF4_ST reason='$VF4_REASON' vto=$VF4_VTO vdur=$VF4_VDUR id=$VF4_ID"
+fi
+
+# --- AT-VF-05: restart saat verifying → uncertain + recovery (from=verifying), BUKAN sukses palsu ---
+R=$(api -X POST "$BASE/api/tasks" -H 'content-type: application/json' \
+  -d '{"goal":"AT-VF-05 restart during verify","workspace":"'"$ROOT"'/workspaces/ws-vf","command":"true","criteria":"sleep 9","verify":true,"timeout_sec":30}')
+VF5_ID=$(printf '%s' "$R" | head -n -1 | python3 -c 'import json,sys
+try: print((json.load(sys.stdin).get("task") or {}).get("id",""))
+except Exception: print("")' 2>/dev/null)
+wait_state "$VF5_ID" "verifying" 8
+kill_service_hard
+start_service
+VF5_ST=$(state_of "$VF5_ID")
+VF5_REC=$(ev_count "type='recovery' AND task_id='$VF5_ID'")
+VF5_FROM=$(get_field "$VF5_ID" "recovery" "from")
+kill_service_hard
+kill -9 "$(cat "$PIDFILE")" 2>/dev/null
+fuser -k -9 3031/tcp >/dev/null 2>&1 || true
+if [ "$VF5_ST" = "uncertain" ] && [ "$VF5_REC" -ge 1 ] 2>/dev/null && [ "$VF5_FROM" = "verifying" ]; then
+  record "AT-VF-05" "PASS" "DA-02 recovery saat verifying: task di state verifying saat service di-kill -9 + restart → state=uncertain (BUKAN succeeded — tanpa sukses palsu, AT-02/DA-02); event recovery count=$VF5_REC dgn payload from='$VF5_FROM' — aliveness proses kriteria tak diketahui setelah restart, butuh rekonsiliasi"
+else
+  record "AT-VF-05" "FAIL" "st=$VF5_ST rec=$VF5_REC from=$VF5_FROM id=$VF5_ID"
+fi
+
 # ---------- EVIDENCE.md ----------
 TS=$(date -Iseconds)
 {
-  echo "# DhaherOS — EVIDENCE (verify_at.sh — Mode Maintenance, re-verify penuh 63 AT + Fase 10 gap closure run-58b + fungsi hang run-59; siklus maintenance permanen sejak run-11)"
+  echo "# DhaherOS — EVIDENCE (verify_at.sh — Mode Maintenance, re-verify penuh 63 AT + Fase 10 gap closure run-58b + fungsi hang run-59 + deep audit wave-2 DA-02; siklus maintenance permanen sejak run-11)"
   echo ""
   echo "- Timestamp: $TS"
   echo "- Service: bun src/index.ts (fresh db, port 3031) — start/stop oleh script ini (pid di logs/service.pid, log: logs/service-verify.log)"
   echo "- Db: data/dhaheros.db | Workspace uji: workspaces/ws-at* | Artefak: artifacts/<task_id>/ | Knowledge: knowledge/proj-*"
-  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-32/33/34/35/36 = Fase 4 knowledge; AT-42/43 = Fase 5 org/capability; AT-44 = Fase 5 workflow; AT-45/46/47 = Fase 6 providers http-json; AT-SC-01..07 = Fase 8 slice-2 scheduler; AT-PR-01..06 = run-33 Track 2 provider remote contracts (openai-compatible + anthropic-messages, local mock, zero-egress); AT-BH-01..05 = run-33 Track 1 blackhornet runtime layer (DL-37: python3 adapter + 11 seats + mission.py); AT-MEM-01..06 = run-33 Track 3 memory lifecycle (AT-38: user-authored/agent-derived/approved + provenance + revoke); AT-WK-01..03 = Fase 9 slice-1a worker protocol (kerjasama otonom — run-37); AT-GW-01..03 = Fase 9 slice-1b gateway zero-egress (run-38); AT-09/17/18 extra; FASE 10 (run-58b gap closure AT plan): AT-BK-01/02, AT-DE-01, AT-ENT-01..03, AT-RC-01, AT-ADV-01/02, AT-TR-01, AT-GR-01, AT-CC-01; FUNGSI HANG (mandat pemilik 2026-11-12): AT-HG-01..04)"
+  echo "- Hasil: **$PASS PASS / $FAIL FAIL** (AT-01..AT-08, AT-11, AT-12 = mandated slice-1; AT-13/13b/14/15/16 = slice-2; AT-19/20/21 = Fase 2 flow; AT-41 = Fase 3 adapter; AT-32/33/34/35/36 = Fase 4 knowledge; AT-42/43 = Fase 5 org/capability; AT-44 = Fase 5 workflow; AT-45/46/47 = Fase 6 providers http-json; AT-SC-01..07 = Fase 8 slice-2 scheduler; AT-PR-01..06 = run-33 Track 2 provider remote contracts (openai-compatible + anthropic-messages, local mock, zero-egress); AT-BH-01..05 = run-33 Track 1 blackhornet runtime layer (DL-37: python3 adapter + 11 seats + mission.py); AT-MEM-01..06 = run-33 Track 3 memory lifecycle (AT-38: user-authored/agent-derived/approved + provenance + revoke); AT-WK-01..03 = Fase 9 slice-1a worker protocol (kerjasama otonom — run-37); AT-GW-01..03 = Fase 9 slice-1b gateway zero-egress (run-38); AT-09/17/18 extra; FASE 10 (run-58b gap closure AT plan): AT-BK-01/02, AT-DE-01, AT-ENT-01..03, AT-RC-01, AT-ADV-01/02, AT-TR-01, AT-GR-01, AT-CC-01; FUNGSI HANG (mandat pemilik 2026-11-12): AT-HG-01..04; DEEP AUDIT V1 WAVE-2 (DA-02): AT-VF-01..05)"
   echo "- Metode: bash + curl (API) + python3 (cek langsung db/events & artefak). Tidak ada hasil diklaim tanpa perintah nyata."
   echo ""
   echo "| AT | Hasil | Bukti ringkas |"
@@ -2759,6 +2860,7 @@ TS=$(date -Iseconds)
   echo "- Fase 9 slice-1a (run-37, mandat pengembangan-diri 2026-11-11 — scope ketat WORKER): WORKER PROTOCOL 'src/worker.ts' — protokol kerjasama agent otonom: POST /api/tasks/:id/claim (validasi capability_context SAMA seperti POST /api/tasks [reuse gate org.ts Fase 5] + seat HARUS terdaftar di runtimes/blackhornet/seats.json dan capability seat = capability diklaim; task wajib execution=\"worker\" + menyandikan capability_context dgn org+capability cocok; deny → 403 + event worker_denied TANPA transisi; valid → planned→running, event worker_claimed (task_id, worker_id, seat, capability), identitas tersimpan di tasks.worker_id; claim saat state lain → 409 transition_denied), POST /api/tasks/:id/heartbeat (hanya worker pemilik claim; event worker_heartbeat + update kolom tasks.last_heartbeat — migrasi ringan db.ts), POST /api/tasks/:id/report (body worker_id/exit_code/notes/artifacts; hanya worker pemilik; transisi running→succeeded exit=0 / failed selainnya + event worker_reported; report ganda 409; artefak: nama sederhana → artifacts/<task_id>/ [pola executor.ts], path wajib di dalam workspace task / artifacts task — deny-by-default paths.ts → 403 worker_reported_denied tanpa transisi; runtime diakumulasi ke budget AT-12 dari wall-clock SERVER claim→report). POST /api/tasks menerima execution:\"worker\" (task TETAP planned — tidak auto-run, menunggu worker claim; default inline tak berubah); GET /api/tasks mendukung ?state= filter (poll worker). CLI worker: bun src/worker.ts --server http://127.0.0.1:3031 --seat executor --worker-id w-1 --org <org> --subject <subject> [--poll 2] [--heartbeat 5] [--once] [--max-wait 30] — baca seat+capability dari seats.json, poll planned, pilih task dgn capability cocok, claim, eksekusi command di workspace task (pola executor.ts: wrapper exec-redirect ke artifacts/<id>/, env child bersih PATH/HOME, setsid, timeout → SIGKILL group, meta.json), heartbeat berkala selama running, report hasil. AT-WK-01 (claim valid planned→running + worker_claimed + tasks.worker_id + heartbeat/last_heartbeat + claim ganda 409 transition_denied + report succeeded), AT-WK-02 (worker CLI seat executor end-to-end --once → succeeded + artefak + out.txt tervalidasi + worker_reported), AT-WK-03 (3 deny 403 worker_denied: seat researcher tanpa flow.run / subject w-read tanpa capability [gate org.ts] / seat tak terdaftar; state tetap planned, 0 worker_claimed)."
   echo "- Fase 9 slice-1b+1c (run-38): (1) GATEWAY 'src/gateway.ts' — zero-egress: bind 127.0.0.1:3032 ONLY, upstream wajib http://127.0.0.1/localhost (selain itu TIDAK start); token dari tabel secrets via REFERENCE — provisioning REUSE POST /api/secrets {name,value} (control plane audit secret_set; gateway baca NILAI server-side per-request via --token-ref gateway_token; header x-dhos-gateway-token; timingSafeEqual; NILAI TIDAK pernah di log/event/response; token belum diprovision → semua 401 deny-by-default); routing semua /api/* → forward http://127.0.0.1:3031 (method+body diteruskan, response di-stream, status asli; header host+token dibuang sebelum forward); non-/api → 404 + gateway_denied; tanpa/salah token → 401 + gateway_denied; rate-limit per-IP token bucket (default 60 req/mnt burst 60; env DHOS_GATEWAY_RATE_PER_MIN / DHOS_GATEWAY_BURST) → 429 + gateway_rate_limited (dibalas gateway, upstream tak tersentuh); audit event ke tabel events sama (payload via:\"gateway\", task_id NULL); /gateway/health liveness; CLI --port/--target (--upstream alias)/--rate-per-min/--burst/--duration SEC (uji; tanpa duration = jalan terus). AT-GW-01 (token valid → proxied 200, body = response control plane events[]+count), AT-GW-02 (salah/tanpa token → 2×401 + gateway_denied; event non-gateway tidak bertambah = upstream tak tersentuh), AT-GW-03 (70 request → mix 200/429 + gateway_rate_limited ter-audit; setelah window/bucket refill → 200 lagi). (2) DAEMON 'ops/start_daemon.sh' + 'ops/stop_daemon.sh' — start_daemon: rm -f ops/.daemon.stop (start sah = kill-switch dicabut), idempotent (sudah jalan → no-op), detach setsid nohup (pidfile ops/.daemon.pid), start/adopt control plane (setsid, pid logs/daemon-cp.pid, log logs/daemon-cp.log, anti spawn dobel bila :3031 sudah merespons), health loop tiap 30 dtk (env DHOS_DAEMON_INTERVAL) GET /api/events?limit=1 → append ops/daemon_health.log (ts+code beat tiap siklus); health gagal 3× berturut → RESTART control plane (kill lama + fuser -k fallback + setsid ulang, baris RESTART di log); kill-switch ops/.daemon.stop dicek paling awal tiap iterasi → supervisor exit BERSIH tanpa resurrect (rm pidfile via trap). stop_daemon: touch .daemon.stop → kill supervisor → kill CP anak → fuser -k -9 :3031 fallback → VERIFIKASI port bebas (exit 1 bila masih hidup) → rm pidfile. Integrasi: stop_safely.sh & verify_at.sh touch ops/.daemon.stop paling awal — daemon tidak mengganggu skenario stop/fresh-db verify. AT-DM-01 (skenario ops manual, di luar 63 AT): start_daemon → beat code=200 tercatat → stop_daemon → :3031 bebas + pidfile bersih (bukti: MAINTENANCE_LOG run-38 + ops/daemon_health.log)."
   echo "- Fase 10 (run-58b, task 58-b — gap closure AT plan DhaherOS_Plan v1.5+V2 v1.6): (1) AT-BK-01/02 (plan AT-22) backup/restore terisolasi 'ops/backup.sh' — snapshot VACUUM INTO mtime-safe + manifest hitungan relasional; restore ke scratch (TIDAK overwrite live) + control plane kedua port 3037 via env DHOS_DATA_DIR/ARTIFACTS/KNOWLEDGE (src/paths.ts) — hitungan tasks/knowledge/artefak identik manifest, live db sha256 stabil. (2) AT-DE-01 (plan AT-45) health degraded: GET /api/health status ok|degraded — task running stuck > DHOS_DEGRADED_STUCK_SEC (default 600) / watchdog daemon turun (kill-switch absent + pidfile mati / beat stale) → degraded_reasons + detail tersandikan, flip ter-audit event health_degraded/health_recovered; HTTP tetap 200 (liveness). (3) AT-ENT-01..03 (plan §9) entitas: task_dependencies (depends_on → child planned sampai parent terminal, cycle denied, release via terminal hook), decision_records (append-only, rationale wajib, tanpa rute mutasi, read pola ACL org), evaluation_runs (validasi ketat + event ter-audit) — API POST/GET /api/task-dependencies, /api/decisions, /api/eval-runs. (4) AT-RC-01 (plan AT-24) reservasi budget global atomik: reserveGlobalBudget() BEGIN IMMEDIATE — dua POST /api/tasks paralel dgn sisa budget 1 → tepat 1 created + 1 budget_exhausted; release saat terminal (settlement pool konsisten). (5) AT-TR-01 (plan AT-18) trace: kolom tasks.trace_id/attempt_id + events.trace_id/attempt_id (ALTER idempotent + backfill) — satu trace per task, attempt naik per retry, ter-ekspos di GET /api/tasks/:id (semua event berbagi trace), telemetry bebas secret. (6) AT-GR-01 (plan AT-23) grace knob: env DHOS_STOP_GRACE_MS di ops/stop_daemon.sh (default 1500 = perilaku lama) — poll 50ms dalam grace (berhenti sendiri → tanpa eskalasi), lewat deadline → kill -9 + fuser. (7) AT-CC-01 (plan AT-16) cache retrieval in-memory minimal di src/knowledge.ts (kunci scope::query, max 64 entri): hit tetap direcheck ACL titik-2 (AT-33); revoke → invalidate ALL + cache_invalidated ter-audit; ingest → invalidate scope. (8) AT-ADV-01/02 (plan AT-10+13) fixture adversarial: injection di task args (goal/criteria) tersimpan sbg DATA + capability/path policy tetap ditegakkan; dokumen knowledge berisi prompt-injection/tool-call/citation-palsu → untrusted + content_policy statis + 0 tool terpicu + ACL tidak ditembus (pola AT-36). Mapping lengkap: docs/AT_MAP.md."
+  echo "- Deep Audit v1 wave-2 (DA-02, task 55-a): state 'verifying' + opt-in criteria evaluator — kontrak RUNTIME_CONTRACT §1 (Running→Verifying→terminal) kini hidup secara OPT-IN: POST /api/tasks menerima verify:true (wajib criteria non-kosong; criteria tunduk kebijakan path AT-05/06 → 403 bila violation, kolom tasks.verify di db via ALTER idempotent); executor (inline) & worker report (server-side, helper bersama runCriteriaVerification) memindahkan task exit 0+verify ke verifying (event task_verifying) lalu criteria dieksekusi sbg shell command di workspace sama (adapter/env child/wrapper exec-redirect sama, artifacts verify_stdout.txt/verify_stderr.txt/verify_command.sh + blok verify_command/verify_exit_code/verify_duration_ms di meta.json): exit 0 → succeeded reason exit_code=0+criteria_ok, selainnya → failed reason criteria_failed (exit_code=X); verify timeout = timeout_sec task (AT-VF-04), budget habis saat verifying → failed (AT-12); cancel dari verifying → verifying→cancelled (proses kriteria ikut di-kill via runs map), hang pada verifying → 409 transition_denied; health stuck-check mencakup verifying; recovery boot: verifying→uncertain (tanpa sukses palsu, AT-VF-05). FULLY OPT-IN: task tanpa verify tidak pernah menyentuh verifying — 79 AT lama perilaku persis sama."
   echo "- Script ini exit non-zero bila ada FAIL. Reproduksi: \`bash verify_at.sh\`."
 } > "$EV"
 

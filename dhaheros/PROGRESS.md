@@ -181,3 +181,11 @@
 - Wave-1 selesai (8 sub-agent: 54-a..h). Temuan P0 baru: :3031 tanpa AuthN (DA-04); 7 TG token hardcoded (contained env-ify, rotasi+purge=DA-05 owner); auto-push surface immortal_daemon/upgrade_loop/self-upgrade + hook propagasi (DA-06 owner); sandbox regex-only dgn symlink bypass (DA-03 owner); PermissionEngine dead; Rust toolchain absen (DA-07 owner); self-upgrade verify theater.
 - ROOT CAUSE komplain "UI tidak tersedia" = control plane :3031/:3032 MATI, bukan wiring (28 fitur WIRED). FIXED: daemon supervisor UP (pid 5061, health 30s) + gateway UP token-gated (deny-by-default 401, provisioned gateway_token → 200) + probe UI :3000→:3031=200.
 - docs/DEEP_AUDIT_V1.md dibuat (spine roadmap DA-01..DA-18, gate auto/owner, batch plan); STATUS.md wave-1 update; dhaher-swarm.sh token env-ified (0 residual, bash -n OK).
+
+## 2026-11-16 — V3 plan + wave-2 implementasi (DA-02, DA-12) + cron per tugas
+- V3DhaherOS_Plan.md v3.0 dibuat (merge v1.5+v1.6+P26 pending+bukti; §20-23; commit b67d632/cac8ed7). P26 share 6afb17ce BELUM TERBACA: IP sandbox diblokir Cloudflare (5 jalur gagal); menunggu owner paste atau akses.
+- DA-02 DONE: state `verifying` + criteria evaluator opt-in (verify:true) di db/executor/worker/index + runCriteriaVerification shared helper; verify_at.sh **84/84 PASS** (79 lama tanpa regresi + AT-VF-01..05 baru: verify-pass, criteria_failed, 403 path-violation, verify-timeout, restart→uncertain).
+- DA-12 DONE: 14 file dokumen dikanonisasi (EVIDENCE/AT_MAP/README/TASKS T-009f fix + 25 SUPERSEDED/ARCHITECTURE/ROADMAP 8.0.0/CHARTER 8 domain/README_id-zh/TESTING tabel real 38 file+581 collected/rust 129 test/execution_tool docstring/changelog header); sweep rg = 0 stale.
+- Control-plane src + verify_at.sh disinkronkan working → repo publik (compile OK) — menutup divergensi run-58 vs daily driver.
+- 8 cron per tugas dibuat (platform limit 3 run/hari/job): da04-authn 533460, da11-supply 533458, da15-gw 533461, da18-selfimprove 533459, da10-ui 533462, da13-quarantine 533463, da14-pysec 533464, da17-backup 533465 — jam diselingi 01-08 WIB, semua gate bukti + larangan push/token/blackhornet.
+- Runtime: daemon supervisor UP (pid via health log), control plane pid 9173, gateway pid 9249 (401 deny-by-default), :3000 UI OK.

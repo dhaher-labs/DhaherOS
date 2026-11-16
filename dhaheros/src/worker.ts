@@ -37,6 +37,7 @@ import process from "node:process";
 import { ROOT, ARTIFACTS_ROOT, isInside } from "./paths";
 import { db, insertEvent, getTask, transitionTo, addRuntime, type TaskRow } from "./db";
 import { adapterForTask } from "./adapters";
+import { runCriteriaVerification } from "./executor"; // DA-02: helper bersama evaluasi criteria
 import { validateCapabilityContext, type CapabilityContext } from "./org";
 
 // ---- tabel claim worker (registry identitas claim: seat/org/subject/capability + last_seen) ----
@@ -409,12 +410,21 @@ export function reportTask(id: string, body: Record<string, unknown>): WorkerEnd
   const claimedAtMs = Date.parse(claim.claimed_at);
   const serverMs = Number.isFinite(claimedAtMs) ? Math.max(0, Date.now() - claimedAtMs) : 0;
 
-  const nextState = timedOut || exitCode !== 0 ? "failed" : "succeeded";
-  const reason = timedOut
-    ? "timeout_exceeded_worker (worker melaporkan timeout → kill di sisi worker)"
-    : exitCode === 0
-      ? "exit_code=0 (worker report)"
-      : `exit_code=${exitCode} (worker report)`;
+  // DA-02: opt-in verify — exit 0 + verify:true + criteria ada → running→verifying, lalu
+  // criteria dieksekusi SERVER-SIDE via helper bersama executor (bukti, bukan klaim worker).
+  const wantsVerify = exitCode === 0 && !timedOut && (t.verify ?? 0) === 1 && !!(t.criteria ?? "").trim();
+  const nextState = wantsVerify
+    ? "verifying"
+    : timedOut || exitCode !== 0
+      ? "failed"
+      : "succeeded";
+  const reason = wantsVerify
+    ? "exit_code=0 (worker report) → verifying: kriteria dieksekusi server-side (DA-02)"
+    : timedOut
+      ? "timeout_exceeded_worker (worker melaporkan timeout → kill di sisi worker)"
+      : exitCode === 0
+        ? "exit_code=0 (worker report)"
+        : `exit_code=${exitCode} (worker report)`;
 
   const ok = transitionTo(id, nextState, "worker_reported", {
     worker_id: workerId,
@@ -442,6 +452,14 @@ export function reportTask(id: string, body: Record<string, unknown>): WorkerEnd
   // Budget AT-12: runtime worker dihitung jujur dari wall-clock SERVER (claim→report),
   // bukan klaim client — akumulasi per task + global.
   addRuntime(id, serverMs);
+  if (wantsVerify) {
+    // DA-02: jalankan kriteria di server (async — report sudah dibalas dgn state=verifying).
+    // Helper bersama menulis meta.json (dgn blok verify, merge meta worker) + event final.
+    void runCriteriaVerification(id, getTask(id) ?? t, adapterForTask(t.runtime), {
+      exit_code: exitCode,
+      duration_ms: durationMs ?? serverMs,
+    });
+  }
   if (artifacts.length > 0) {
     insertEvent(id, "artifacts_written", {
       dir: path.join(ARTIFACTS_ROOT, id),

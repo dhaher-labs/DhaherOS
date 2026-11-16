@@ -196,6 +196,27 @@ export async function runTask(id: string): Promise<void> {
     : "";
   const durationMs = Math.max(0, wallMs - handle.hungTotalMs);
 
+  // DA-02: opt-in verify — main command exit 0 + verify:true + criteria ada → tahap verifying
+  // (evaluasi criteria sebagai BUKTI sebelum klaim sukses; kontrak RUNTIME_CONTRACT §1).
+  // Task TANPA verify TIDAK pernah masuk verifying (perilaku lama persis — AT lama tetap hijau).
+  if (
+    exitCode === 0 &&
+    !handle.timedOut && !handle.budgetStopped && !handle.cancelRequested &&
+    (t.verify ?? 0) === 1 &&
+    (t.criteria ?? "").trim()
+  ) {
+    const vOk = transitionTo(id, "verifying", "task_verifying", {
+      reason: "criteria verification",
+      exit_code: exitCode,
+    });
+    if (vOk) {
+      // keputusan akhir + meta.json (dgn blok verify) ditulis di helper bersama
+      await runCriteriaVerification(id, t, adapter, { exit_code: exitCode, duration_ms: durationMs });
+      return;
+    }
+    // transisi ditolak (mis. task sudah uncertain via cancel race) → jatuh ke jalur keputusan lama
+  }
+
   // Keputusan state: klaim selalu konsisten dengan bukti (AT-03/AT-07).
   let nextState: string;
   let evType: string;
@@ -266,6 +287,198 @@ export async function runTask(id: string): Promise<void> {
   }
 }
 
+// ---- DA-02: evaluasi criteria (opt-in verify:true) — helper BERSAMA executor & worker ----
+// Main command exit 0 → task masuk state verifying (transitionTo oleh pemanggil); criteria
+// dieksekusi sebagai shell command di workspace YANG SAMA, adapter SAMA, env child SAMA
+// (AT-09), pola wrapper SAMA (exec-redirect ke artifacts — workaround pipe Bun). Keputusan
+// akhir dari bukti exit kriteria (bukan klaim):
+//   exit 0     → succeeded (reason exit_code=0+criteria_ok)
+//   selainnya  → failed (reason criteria_failed (exit_code=X))
+// Timeout verify = timeout_sec task; budget habis saat verifying → failed (AT-12, handler sama).
+// Handle verify didaftarkan di runs map → cancel saat verifying mematikan process group kriteria.
+export async function runCriteriaVerification(
+  id: string,
+  t: TaskRow,
+  adapter: RuntimeAdapter,
+  mainCtx?: { exit_code: number | null; duration_ms: number }
+): Promise<void> {
+  const dir = artifactsDir(id);
+  mkdirSync(dir, { recursive: true });
+  const criteria = (t.criteria ?? "").trim();
+  const startedAt = Date.now();
+
+  // wrapper pola executor: output kriteria di-redirect ke verify_stdout.txt/verify_stderr.txt
+  const scriptPath = path.join(dir, "verify_command.sh");
+  writeFileSync(
+    scriptPath,
+    `exec >'${dir}/verify_stdout.txt' 2>'${dir}/verify_stderr.txt'\nexport DHOS_RUNTIME='${adapter.name}'\nexport DHOS_RUNTIME_VERSION='${adapter.version}'\n${criteria}\n`,
+    { mode: 0o600 }
+  );
+  let proc: ReturnType<typeof Bun.spawn>;
+  try {
+    proc = Bun.spawn(["/usr/bin/setsid", "/bin/sh", scriptPath], {
+      cwd: t.workspace,
+      env: childEnv(t.workspace),
+      stdout: "ignore",
+      stderr: "ignore",
+      stdin: "ignore",
+    });
+  } catch (e) {
+    transitionTo(id, "failed", "task_failed", { reason: "spawn_error", phase: "verify", detail: String(e) });
+    return;
+  }
+  insertEvent(id, "verify_started", {
+    pid: proc.pid,
+    timeout_sec: t.timeout_sec,
+    runtime: adapter.name,
+    runtime_version: adapter.version,
+  });
+
+  const handle: RunHandle = {
+    proc,
+    cancelRequested: false,
+    timedOut: false,
+    budgetStopped: false,
+    hung: false,
+    hungAt: null,
+    hungTotalMs: 0,
+    startedAt,
+    timer: null,
+    budgetTimer: null,
+    timeoutLeftMs: startedAt + t.timeout_sec * 1000,
+    budgetLeftMs: 0,
+  };
+  runs.set(id, handle);
+
+  // timeout verify = timeout_sec task (DESIGN DA-02) → kill process group kriteria + failed
+  handle.timer = setTimeout(() => {
+    handle.timedOut = true;
+    killProc(handle, "SIGKILL");
+  }, t.timeout_sec * 1000);
+
+  // Budget saat verifying (AT-12): sisa = budget - (runtime main + kumulatif sebelumnya).
+  // Habis → kill kriteria + failed (handler sama dgn main run; bukan sukses palsu).
+  const budgetMs = (t.budget_sec ?? 0) * 1000;
+  const usedBefore = t.runtime_used_ms ?? 0;
+  const remainingMs = budgetMs > 0 ? budgetMs - usedBefore - (mainCtx?.duration_ms ?? 0) : 0;
+  if (budgetMs > 0 && remainingMs <= 0) {
+    handle.budgetStopped = true;
+    killProc(handle, "SIGKILL");
+  } else if (budgetMs > 0) {
+    handle.budgetLeftMs = startedAt + remainingMs;
+    handle.budgetTimer = setTimeout(() => {
+      handle.budgetStopped = true;
+      killProc(handle, "SIGKILL");
+    }, remainingMs);
+  }
+
+  const exitCode = await proc.exited;
+  if (handle.timer) clearTimeout(handle.timer);
+  if (handle.budgetTimer) clearTimeout(handle.budgetTimer);
+  runs.delete(id);
+  const durationMs = Math.max(0, Date.now() - handle.startedAt);
+  // akunting jujur: runtime kriteria juga dibakar ke budget per task + global (AT-12)
+  addRuntime(id, durationMs);
+
+  // Keputusan akhir dari bukti kriteria (klaim konsisten dgn bukti — AT-03/AT-07).
+  let nextState: string;
+  let evType: string;
+  let reason: string;
+  if (handle.timedOut) {
+    nextState = "failed";
+    evType = "task_failed";
+    reason = `criteria_failed (verify_timeout_exceeded >${t.timeout_sec}s → proses kriteria di-kill)`;
+  } else if (handle.budgetStopped) {
+    nextState = "failed";
+    evType = "task_failed";
+    reason = "criteria_failed (budget_exhausted during verify, AT-12)";
+  } else if (handle.cancelRequested) {
+    nextState = "cancelled";
+    evType = "task_cancelled";
+    reason = "cancel dikonfirmasi saat verifying: proses kriteria berakhir setelah sinyal cancel";
+  } else if (exitCode === 0) {
+    nextState = "succeeded";
+    evType = "task_succeeded";
+    reason = "exit_code=0+criteria_ok";
+  } else {
+    nextState = "failed";
+    evType = "task_failed";
+    reason = `criteria_failed (exit_code=${exitCode})`;
+  }
+
+  // meta.json dgn blok verify — bila meta main run sudah ada (jalur worker), gabungkan
+  // agar identitas worker/seat tidak hilang; final state/reason selalu dari bukti kriteria.
+  let metaBase: Record<string, unknown> = {};
+  try {
+    metaBase = JSON.parse(readFileSync(path.join(dir, "meta.json"), "utf8")) as Record<string, unknown>;
+  } catch {
+    /* meta main belum ada (jalur executor) — mulai kosong */
+  }
+  const verifyStdoutBytes = existsSync(path.join(dir, "verify_stdout.txt"))
+    ? readFileSync(path.join(dir, "verify_stdout.txt"), "utf8").length
+    : 0;
+  const verifyStderrBytes = existsSync(path.join(dir, "verify_stderr.txt"))
+    ? readFileSync(path.join(dir, "verify_stderr.txt"), "utf8").length
+    : 0;
+  writeFileSync(
+    path.join(dir, "meta.json"),
+    JSON.stringify(
+      {
+        ...metaBase,
+        task_id: id,
+        command: t.command,
+        workspace: t.workspace,
+        runtime: adapter.name,
+        runtime_version: adapter.version,
+        ...(mainCtx ? { exit_code: mainCtx.exit_code, duration_ms: mainCtx.duration_ms } : {}),
+        state: nextState,
+        reason,
+        finished_at: new Date().toISOString(),
+        verify_command: criteria,
+        verify_exit_code: exitCode,
+        verify_duration_ms: durationMs,
+        verify_timed_out: handle.timedOut,
+        verify_cancel_requested: handle.cancelRequested,
+        verify_stdout_bytes: verifyStdoutBytes,
+        verify_stderr_bytes: verifyStderrBytes,
+      },
+      null,
+      2
+    )
+  );
+
+  const ok = transitionTo(id, nextState, evType, {
+    reason,
+    exit_code: exitCode,
+    verify_exit_code: exitCode,
+    timed_out: handle.timedOut,
+    budget_stopped: handle.budgetStopped,
+    cancel_requested: handle.cancelRequested,
+    verify_duration_ms: durationMs,
+    runtime: adapter.name,
+    runtime_version: adapter.version,
+  });
+  insertEvent(id, "verify_finished", {
+    exit_code: exitCode,
+    duration_ms: durationMs,
+    state_after: nextState,
+    reason,
+  });
+  insertEvent(id, "artifacts_written", {
+    dir,
+    files: ["task_command.sh", "stdout.txt", "stderr.txt", "meta.json", "verify_command.sh", "verify_stdout.txt", "verify_stderr.txt"],
+    state_after: nextState,
+  });
+  if (!ok) {
+    // contoh: task sudah uncertain (cancel tak terkonfirmasi) lalu kriteria selesai —
+    // state TIDAK diubah (transisi invalid ditolak); bukti tetap tersimpan.
+    insertEvent(id, "artifacts_written_state_mismatch", {
+      note: "proses kriteria berakhir setelah state terminal/uncertain; state tidak diubah",
+      intended_state: nextState,
+    });
+  }
+}
+
 export function requestCancel(id: string): { status: number; body: Record<string, unknown> } {
   const t = getTask(id);
   if (!t) return { status: 404, body: { error: "task tidak ditemukan" } };
@@ -307,6 +520,39 @@ export function requestCancel(id: string): { status: number; body: Record<string
     return {
       status: 202,
       body: { accepted: true, note: "cancel dikirim; konfirmasi menunggu proses berakhir" },
+    };
+  }
+
+  if (t.state === "verifying") {
+    // DA-02: cancel dari verifying diizinkan (verifying→cancelled sah) — proses kriteria
+    // dieksekusi server-side, jadi process group kriteria ikut dihentikan (pola runs map).
+    insertEvent(id, "task_cancel_requested", { state: "verifying" });
+    const r = runs.get(id);
+    if (!r) {
+      // handle kriteria hilang (kasus luar biasa) → uncertain, bukan sukses palsu (AT-04)
+      transitionTo(id, "uncertain", "task_uncertain", {
+        reason: "cancel diminta saat verifying tetapi process handle kriteria tidak ada; butuh rekonsiliasi",
+      });
+      return { status: 202, body: { accepted: true, note: "uncertain (rekonsiliasi)" } };
+    }
+    r.cancelRequested = true;
+    killProc(r, "SIGTERM");
+    // Grace: jika tidak terkonfirmasi berhenti → uncertain (AT-04), bukan sukses palsu.
+    setTimeout(() => {
+      const r2 = runs.get(id);
+      if (!r2) return; // runCriteriaVerification sudah mengonfirmasi exit → cancelled
+      killProc(r2, "SIGKILL");
+      setTimeout(() => {
+        if (runs.has(id)) {
+          transitionTo(id, "uncertain", "task_uncertain", {
+            reason: "cancel saat verifying tidak terkonfirmasi dalam grace period; butuh rekonsiliasi",
+          });
+        }
+      }, CANCEL_GRACE_MS);
+    }, CANCEL_GRACE_MS);
+    return {
+      status: 202,
+      body: { accepted: true, note: "cancel dikirim ke proses kriteria (verifying); konfirmasi menunggu proses berakhir" },
     };
   }
 
@@ -356,6 +602,8 @@ export function requestCancel(id: string): { status: number; body: Record<string
 export function requestHang(id: string): { status: number; body: Record<string, unknown> } {
   const t = getTask(id);
   if (!t) return { status: 404, body: { error: "task tidak ditemukan" } };
+  // DA-02: state verifying otomatis ditolak di sini (bukan "running") → 409 + transition_denied
+  // ter-audit; kriteria dieksekusi cepat di server, suspend/resume tidak berlaku utk verifying.
   if (t.state !== "running") {
     insertEvent(id, "transition_denied", {
       from: t.state,
