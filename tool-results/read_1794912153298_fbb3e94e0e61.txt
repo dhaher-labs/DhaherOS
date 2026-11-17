@@ -1,0 +1,687 @@
+     1→// DhaherOS control plane — executor (Bun.spawn, cwd=workspace, artifacts, timeout, cancel)
+     2→// AT-03: timeout → kill + failed (bukan sukses). AT-04: cancel → cancelled/uncertain.
+     3→// AT-09: child env BERSIH (PATH/HOME saja) — secret di env parent tidak diwarisi proses task.
+     4→// Slice-2 (AT-12 penuh): budget runtime kumulatif per task — timer budget menghentikan proses
+     5→// dgn alasan budget_exhausted; runtime tiap attempt diakumulasi (task + global).
+     6→import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from "node:fs";
+     7→import path from "node:path";
+     8→import process from "node:process";
+     9→import { ARTIFACTS_ROOT } from "./paths";
+    10→import { getTask, insertEvent, transitionTo, addRuntime, TaskRow } from "./db";
+    11→import { adapterForTask, RuntimeAdapter } from "./adapters";
+    12→
+    13→interface RunHandle {
+    14→  proc: ReturnType<typeof Bun.spawn>;
+    15→  cancelRequested: boolean;
+    16→  timedOut: boolean;
+    17→  budgetStopped: boolean;
+    18→  // Fungsi hang (mandat pemilik 2026-11-12): proses di-SIGSTOP; timer timeout/budget
+    19→  // DIPAUSE selama hang (sisa deadline disimpan), runtime tidak membakar waktu hang.
+    20→  hung: boolean;
+    21→  hungAt: number | null;
+    22→  hungTotalMs: number;
+    23→  startedAt: number;
+    24→  timer: ReturnType<typeof setTimeout> | null;
+    25→  budgetTimer: ReturnType<typeof setTimeout> | null;
+    26→  // Deadline ABSOLUT saat berjalan; saat di-hang disimpan sbg SISA (relatif).
+    27→  timeoutLeftMs: number;
+    28→  budgetLeftMs: number; // 0 = tanpa budget timer
+    29→}
+    30→
+    31→const runs = new Map<string, RunHandle>();
+    32→const CANCEL_GRACE_MS = 3000;
+    33→
+    34→// Pause timer timeout+budget: deadline absolut → sisa relatif (disimpan saat hang).
+    35→function pauseTimers(h: RunHandle): void {
+    36→  const nowMs = Date.now();
+    37→  if (h.timer) { clearTimeout(h.timer); h.timer = null; }
+    38→  if (h.budgetTimer) { clearTimeout(h.budgetTimer); h.budgetTimer = null; }
+    39→  h.timeoutLeftMs = Math.max(0, h.timeoutLeftMs - nowMs);
+    40→  if (h.budgetLeftMs > 0) h.budgetLeftMs = Math.max(0, h.budgetLeftMs - nowMs);
+    41→}
+    42→
+    43→// Lanjutkan timer dengan sisa waktu; deadline yang sudah terlewat saat hang diberi
+    44→// grace 250ms lalu kill — bukan sukses palsu (AT-03/AT-12 tetap berlaku).
+    45→function resumeTimers(h: RunHandle): void {
+    46→  const nowMs = Date.now();
+    47→  const tRel = h.timeoutLeftMs;
+    48→  h.timeoutLeftMs = nowMs + tRel;
+    49→  h.timer = setTimeout(() => {
+    50→    h.timedOut = true;
+    51→    killProc(h, "SIGKILL");
+    52→  }, Math.max(250, tRel));
+    53→  if (h.budgetLeftMs > 0) {
+    54→    const bRel = h.budgetLeftMs;
+    55→    h.budgetLeftMs = nowMs + bRel;
+    56→    h.budgetTimer = setTimeout(() => {
+    57→      h.budgetStopped = true;
+    58→      killProc(h, "SIGKILL");
+    59→    }, Math.max(250, bRel));
+    60→  }
+    61→}
+    62→
+    63→export function artifactsDir(taskId: string): string {
+    64→  return path.join(ARTIFACTS_ROOT, taskId);
+    65→}
+    66→
+    67→export function listArtifacts(taskId: string): string[] {
+    68→  const dir = artifactsDir(taskId);
+    69→  if (!existsSync(dir)) return [];
+    70→  return readdirSync(dir).sort();
+    71→}
+    72→
+    73→function childEnv(workspace: string): Record<string, string> {
+    74→  // Sengaja minimal: TIDAK mewarisi env proses kontrol (mencegah kebocoran secret, AT-09).
+    75→  return { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: workspace };
+    76→}
+    77→
+    78→// Kill seluruh process group (setsid menjadikan child session leader) —
+    79→// memastikan child/grandchild (mis. sleep) ikut berhenti, bukan hanya shell-nya.
+    80→// Proses ter-hang (SIGSTOP): SIGTERM baru efektif setelah SIGCONT — kirim CONT setelah sinyal
+    81→// (SIGKILL tetap efektif pada proses ter-STOP; CONT hanya flush agar TERM juga bekerja).
+    82→function killProc(handle: RunHandle, sig: "SIGTERM" | "SIGKILL"): void {
+    83→  try {
+    84→    process.kill(-handle.proc.pid, sig);
+    85→    if (handle.hung) {
+    86→      try { process.kill(-handle.proc.pid, "SIGCONT"); } catch { /* sudah mati */ }
+    87→    }
+    88→  } catch {
+    89→    try {
+    90→      handle.proc.kill(sig);
+    91→    } catch {
+    92→      /* proses sudah mati */
+    93→    }
+    94→  }
+    95→}
+    96→
+    97→export async function runTask(id: string): Promise<void> {
+    98→  const t: TaskRow | null = getTask(id);
+    99→  if (!t) return;
+   100→  const dir = artifactsDir(id);
+   101→  mkdirSync(dir, { recursive: true });
+   102→  const startedAt = Date.now();
+   103→
+   104→  // Fase 3: adapter runtime berversi — versi dideteksi dari binari, bukan diklaim.
+   105→  const adapter: RuntimeAdapter = adapterForTask(t.runtime);
+   106→
+   107→  if (!transitionTo(id, "running", "task_running", { executor: "bun.spawn", cwd: t.workspace, runtime: adapter.name, runtime_version: adapter.version })) {
+   108→    return; // transisi ditolak state machine — jangan paksa
+   109→  }
+   110→
+   111→  let proc: ReturnType<typeof Bun.spawn>;
+   112→  try {
+   113→    // CATATAN runtime (Bun 1.3.14): membaca stdout/stderr "pipe" + kill() membuat proc.exited
+   114→    // menggantung (bug pipe Bun). Solusi: tangkap output via redirect shell ke file artefak
+   115→    // (exec >stdout.txt 2>stderr.txt) — bukti tetap lengkap, tanpa deadlock, tanpa sukses palsu.
+   116→    // Fase 3: wrapper mengekspor DHOS_RUNTIME + DHOS_RUNTIME_VERSION agar versi runtime
+   117→    // ikut tercatat di artefak (stdout task yang memakainya) — bukan hanya di event.
+   118→    const scriptPath = path.join(dir, "task_command.sh");
+   119→    writeFileSync(
+   120→      scriptPath,
+   121→      `exec >'${dir}/stdout.txt' 2>'${dir}/stderr.txt'\nexport DHOS_RUNTIME='${adapter.name}'\nexport DHOS_RUNTIME_VERSION='${adapter.version}'\n${t.command}\n`,
+   122→      { mode: 0o600 }
+   123→    );
+   124→    proc = Bun.spawn(["/usr/bin/setsid", "/bin/sh", scriptPath], {
+   125→      cwd: t.workspace,
+   126→      env: childEnv(t.workspace),
+   127→      stdout: "ignore",
+   128→      stderr: "ignore",
+   129→      stdin: "ignore",
+   130→    });
+   131→  } catch (e) {
+   132→    transitionTo(id, "failed", "task_failed", { reason: "spawn_error", detail: String(e) });
+   133→    return;
+   134→  }
+   135→
+   136→  const handle: RunHandle = {
+   137→    proc,
+   138→    cancelRequested: false,
+   139→    timedOut: false,
+   140→    budgetStopped: false,
+   141→    hung: false,
+   142→    hungAt: null,
+   143→    hungTotalMs: 0,
+   144→    startedAt,
+   145→    timer: null,
+   146→    budgetTimer: null,
+   147→    timeoutLeftMs: startedAt + t.timeout_sec * 1000,
+   148→    budgetLeftMs: 0,
+   149→  };
+   150→  runs.set(id, handle);
+   151→  insertEvent(id, "task_started", { pid: proc.pid, timeout_sec: t.timeout_sec, wrapper: "exec-redirect-to-artifacts", runtime: adapter.name, runtime_bin: adapter.bin, runtime_version: adapter.version });
+   152→
+   153→  handle.timer = setTimeout(() => {
+   154→    handle.timedOut = true;
+   155→    killProc(handle, "SIGKILL");
+   156→  }, t.timeout_sec * 1000);
+   157→
+   158→  // Budget per task (AT-12 penuh): sisa budget = budget_sec*1000 - runtime attempt sebelumnya.
+   159→  // Habis di tengah jalan → kill + failed (bukan sukses), alasan budget_exhausted.
+   160→  const budgetMs = (t.budget_sec ?? 0) * 1000;
+   161→  const usedBefore = t.runtime_used_ms ?? 0;
+   162→  if (budgetMs > 0) {
+   163→    const remainingMs = budgetMs - usedBefore;
+   164→    if (remainingMs <= 0) {
+   165→      // Guard: endpoint retry/reconcile seharusnya sudah menolak; jika lolos, hentikan segera.
+   166→      handle.budgetStopped = true;
+   167→      killProc(handle, "SIGKILL");
+   168→    } else {
+   169→      handle.budgetLeftMs = startedAt + remainingMs;
+   170→      handle.budgetTimer = setTimeout(() => {
+   171→        handle.budgetStopped = true;
+   172→        killProc(handle, "SIGKILL");
+   173→      }, remainingMs);
+   174→    }
+   175→  }
+   176→
+   177→  const exitCode = await proc.exited;
+   178→  if (handle.timer) clearTimeout(handle.timer);
+   179→  if (handle.budgetTimer) clearTimeout(handle.budgetTimer);
+   180→  // Saat proses mati dalam keadaan hung, akhiri sesi hang agar akunting jujur.
+   181→  if (handle.hung && handle.hungAt !== null) {
+   182→    handle.hungTotalMs += Date.now() - handle.hungAt;
+   183→    handle.hungAt = null;
+   184→    handle.hung = false;
+   185→  }
+   186→  runs.delete(id);
+   187→  // Akunting runtime TIDAK menghitung waktu hang (fungsi hang jujur: suspend = waktu berhenti).
+   188→  const wallMs = Date.now() - handle.startedAt;
+   189→  addRuntime(id, Math.max(0, wallMs - handle.hungTotalMs)); // akumulasi budget per task + global (append)
+   190→
+   191→  const stdout = existsSync(path.join(dir, "stdout.txt"))
+   192→    ? readFileSync(path.join(dir, "stdout.txt"), "utf8")
+   193→    : "";
+   194→  const stderr = existsSync(path.join(dir, "stderr.txt"))
+   195→    ? readFileSync(path.join(dir, "stderr.txt"), "utf8")
+   196→    : "";
+   197→  const durationMs = Math.max(0, wallMs - handle.hungTotalMs);
+   198→
+   199→  // DA-02: opt-in verify — main command exit 0 + verify:true + criteria ada → tahap verifying
+   200→  // (evaluasi criteria sebagai BUKTI sebelum klaim sukses; kontrak RUNTIME_CONTRACT §1).
+   201→  // Task TANPA verify TIDAK pernah masuk verifying (perilaku lama persis — AT lama tetap hijau).
+   202→  if (
+   203→    exitCode === 0 &&
+   204→    !handle.timedOut && !handle.budgetStopped && !handle.cancelRequested &&
+   205→    (t.verify ?? 0) === 1 &&
+   206→    (t.criteria ?? "").trim()
+   207→  ) {
+   208→    const vOk = transitionTo(id, "verifying", "task_verifying", {
+   209→      reason: "criteria verification",
+   210→      exit_code: exitCode,
+   211→    });
+   212→    if (vOk) {
+   213→      // keputusan akhir + meta.json (dgn blok verify) ditulis di helper bersama
+   214→      await runCriteriaVerification(id, t, adapter, { exit_code: exitCode, duration_ms: durationMs });
+   215→      return;
+   216→    }
+   217→    // transisi ditolak (mis. task sudah uncertain via cancel race) → jatuh ke jalur keputusan lama
+   218→  }
+   219→
+   220→  // Keputusan state: klaim selalu konsisten dengan bukti (AT-03/AT-07).
+   221→  let nextState: string;
+   222→  let evType: string;
+   223→  let reason: string;
+   224→  if (handle.timedOut) {
+   225→    nextState = "failed";
+   226→    evType = "task_failed";
+   227→    reason = `timeout_exceeded (>${t.timeout_sec}s) → proses di-kill`;
+   228→  } else if (handle.budgetStopped) {
+   229→    nextState = "failed";
+   230→    evType = "task_failed";
+   231→    reason = `budget_exhausted: runtime kumulatif ${(usedBefore + durationMs) / 1000}s >= budget ${t.budget_sec}s (AT-12) → proses di-kill`;
+   232→  } else if (handle.cancelRequested) {
+   233→    nextState = "cancelled";
+   234→    evType = "task_cancelled";
+   235→    reason = "cancel dikonfirmasi: proses berakhir setelah sinyal cancel";
+   236→  } else if (exitCode === 0) {
+   237→    nextState = "succeeded";
+   238→    evType = "task_succeeded";
+   239→    reason = "exit_code=0";
+   240→  } else {
+   241→    nextState = "failed";
+   242→    evType = "task_failed";
+   243→    reason = `exit_code=${exitCode}`;
+   244→  }
+   245→
+   246→  const meta = {
+   247→    task_id: id,
+   248→    command: t.command,
+   249→    workspace: t.workspace,
+   250→    runtime: adapter.name,
+   251→    runtime_version: adapter.version,
+   252→    exit_code: exitCode,
+   253→    timed_out: handle.timedOut,
+   254→    cancel_requested: handle.cancelRequested,
+   255→    duration_ms: durationMs,
+   256→    hung_total_ms: handle.hungTotalMs,
+   257→    state: nextState,
+   258→    reason,
+   259→    finished_at: new Date().toISOString(),
+   260→  };
+   261→  writeFileSync(
+   262→    path.join(dir, "meta.json"),
+   263→    JSON.stringify({ ...meta, stdout_bytes: stdout.length, stderr_bytes: stderr.length }, null, 2)
+   264→  );
+   265→
+   266→  const ok = transitionTo(id, nextState, evType, {
+   267→    reason,
+   268→    exit_code: exitCode,
+   269→    timed_out: handle.timedOut,
+   270→    budget_stopped: handle.budgetStopped,
+   271→    duration_ms: durationMs,
+   272→    runtime: adapter.name,
+   273→    runtime_version: adapter.version,
+   274→  });
+   275→  insertEvent(id, "artifacts_written", {
+   276→    dir,
+   277→    files: ["task_command.sh", "stdout.txt", "stderr.txt", "meta.json"],
+   278→    state_after: nextState,
+   279→  });
+   280→  if (!ok) {
+   281→    // contoh: task sudah uncertain (cancel tak terkonfirmasi) lalu proses selesai —
+   282→    // state TIDAK diubah (transisi invalid ditolak); bukti tetap tersimpan.
+   283→    insertEvent(id, "artifacts_written_state_mismatch", {
+   284→      note: "proses berakhir setelah state terminal/uncertain; state tidak diubah",
+   285→      intended_state: nextState,
+   286→    });
+   287→  }
+   288→}
+   289→
+   290→// ---- DA-02: evaluasi criteria (opt-in verify:true) — helper BERSAMA executor & worker ----
+   291→// Main command exit 0 → task masuk state verifying (transitionTo oleh pemanggil); criteria
+   292→// dieksekusi sebagai shell command di workspace YANG SAMA, adapter SAMA, env child SAMA
+   293→// (AT-09), pola wrapper SAMA (exec-redirect ke artifacts — workaround pipe Bun). Keputusan
+   294→// akhir dari bukti exit kriteria (bukan klaim):
+   295→//   exit 0     → succeeded (reason exit_code=0+criteria_ok)
+   296→//   selainnya  → failed (reason criteria_failed (exit_code=X))
+   297→// Timeout verify = timeout_sec task; budget habis saat verifying → failed (AT-12, handler sama).
+   298→// Handle verify didaftarkan di runs map → cancel saat verifying mematikan process group kriteria.
+   299→export async function runCriteriaVerification(
+   300→  id: string,
+   301→  t: TaskRow,
+   302→  adapter: RuntimeAdapter,
+   303→  mainCtx?: { exit_code: number | null; duration_ms: number }
+   304→): Promise<void> {
+   305→  const dir = artifactsDir(id);
+   306→  mkdirSync(dir, { recursive: true });
+   307→  const criteria = (t.criteria ?? "").trim();
+   308→  const startedAt = Date.now();
+   309→
+   310→  // wrapper pola executor: output kriteria di-redirect ke verify_stdout.txt/verify_stderr.txt
+   311→  const scriptPath = path.join(dir, "verify_command.sh");
+   312→  writeFileSync(
+   313→    scriptPath,
+   314→    `exec >'${dir}/verify_stdout.txt' 2>'${dir}/verify_stderr.txt'\nexport DHOS_RUNTIME='${adapter.name}'\nexport DHOS_RUNTIME_VERSION='${adapter.version}'\n${criteria}\n`,
+   315→    { mode: 0o600 }
+   316→  );
+   317→  let proc: ReturnType<typeof Bun.spawn>;
+   318→  try {
+   319→    proc = Bun.spawn(["/usr/bin/setsid", "/bin/sh", scriptPath], {
+   320→      cwd: t.workspace,
+   321→      env: childEnv(t.workspace),
+   322→      stdout: "ignore",
+   323→      stderr: "ignore",
+   324→      stdin: "ignore",
+   325→    });
+   326→  } catch (e) {
+   327→    transitionTo(id, "failed", "task_failed", { reason: "spawn_error", phase: "verify", detail: String(e) });
+   328→    return;
+   329→  }
+   330→  insertEvent(id, "verify_started", {
+   331→    pid: proc.pid,
+   332→    timeout_sec: t.timeout_sec,
+   333→    runtime: adapter.name,
+   334→    runtime_version: adapter.version,
+   335→  });
+   336→
+   337→  const handle: RunHandle = {
+   338→    proc,
+   339→    cancelRequested: false,
+   340→    timedOut: false,
+   341→    budgetStopped: false,
+   342→    hung: false,
+   343→    hungAt: null,
+   344→    hungTotalMs: 0,
+   345→    startedAt,
+   346→    timer: null,
+   347→    budgetTimer: null,
+   348→    timeoutLeftMs: startedAt + t.timeout_sec * 1000,
+   349→    budgetLeftMs: 0,
+   350→  };
+   351→  runs.set(id, handle);
+   352→
+   353→  // timeout verify = timeout_sec task (DESIGN DA-02) → kill process group kriteria + failed
+   354→  handle.timer = setTimeout(() => {
+   355→    handle.timedOut = true;
+   356→    killProc(handle, "SIGKILL");
+   357→  }, t.timeout_sec * 1000);
+   358→
+   359→  // Budget saat verifying (AT-12): sisa = budget - (runtime main + kumulatif sebelumnya).
+   360→  // Habis → kill kriteria + failed (handler sama dgn main run; bukan sukses palsu).
+   361→  const budgetMs = (t.budget_sec ?? 0) * 1000;
+   362→  const usedBefore = t.runtime_used_ms ?? 0;
+   363→  const remainingMs = budgetMs > 0 ? budgetMs - usedBefore - (mainCtx?.duration_ms ?? 0) : 0;
+   364→  if (budgetMs > 0 && remainingMs <= 0) {
+   365→    handle.budgetStopped = true;
+   366→    killProc(handle, "SIGKILL");
+   367→  } else if (budgetMs > 0) {
+   368→    handle.budgetLeftMs = startedAt + remainingMs;
+   369→    handle.budgetTimer = setTimeout(() => {
+   370→      handle.budgetStopped = true;
+   371→      killProc(handle, "SIGKILL");
+   372→    }, remainingMs);
+   373→  }
+   374→
+   375→  const exitCode = await proc.exited;
+   376→  if (handle.timer) clearTimeout(handle.timer);
+   377→  if (handle.budgetTimer) clearTimeout(handle.budgetTimer);
+   378→  runs.delete(id);
+   379→  const durationMs = Math.max(0, Date.now() - handle.startedAt);
+   380→  // akunting jujur: runtime kriteria juga dibakar ke budget per task + global (AT-12)
+   381→  addRuntime(id, durationMs);
+   382→
+   383→  // Keputusan akhir dari bukti kriteria (klaim konsisten dgn bukti — AT-03/AT-07).
+   384→  let nextState: string;
+   385→  let evType: string;
+   386→  let reason: string;
+   387→  if (handle.timedOut) {
+   388→    nextState = "failed";
+   389→    evType = "task_failed";
+   390→    reason = `criteria_failed (verify_timeout_exceeded >${t.timeout_sec}s → proses kriteria di-kill)`;
+   391→  } else if (handle.budgetStopped) {
+   392→    nextState = "failed";
+   393→    evType = "task_failed";
+   394→    reason = "criteria_failed (budget_exhausted during verify, AT-12)";
+   395→  } else if (handle.cancelRequested) {
+   396→    nextState = "cancelled";
+   397→    evType = "task_cancelled";
+   398→    reason = "cancel dikonfirmasi saat verifying: proses kriteria berakhir setelah sinyal cancel";
+   399→  } else if (exitCode === 0) {
+   400→    nextState = "succeeded";
+   401→    evType = "task_succeeded";
+   402→    reason = "exit_code=0+criteria_ok";
+   403→  } else {
+   404→    nextState = "failed";
+   405→    evType = "task_failed";
+   406→    reason = `criteria_failed (exit_code=${exitCode})`;
+   407→  }
+   408→
+   409→  // meta.json dgn blok verify — bila meta main run sudah ada (jalur worker), gabungkan
+   410→  // agar identitas worker/seat tidak hilang; final state/reason selalu dari bukti kriteria.
+   411→  let metaBase: Record<string, unknown> = {};
+   412→  try {
+   413→    metaBase = JSON.parse(readFileSync(path.join(dir, "meta.json"), "utf8")) as Record<string, unknown>;
+   414→  } catch {
+   415→    /* meta main belum ada (jalur executor) — mulai kosong */
+   416→  }
+   417→  const verifyStdoutBytes = existsSync(path.join(dir, "verify_stdout.txt"))
+   418→    ? readFileSync(path.join(dir, "verify_stdout.txt"), "utf8").length
+   419→    : 0;
+   420→  const verifyStderrBytes = existsSync(path.join(dir, "verify_stderr.txt"))
+   421→    ? readFileSync(path.join(dir, "verify_stderr.txt"), "utf8").length
+   422→    : 0;
+   423→  writeFileSync(
+   424→    path.join(dir, "meta.json"),
+   425→    JSON.stringify(
+   426→      {
+   427→        ...metaBase,
+   428→        task_id: id,
+   429→        command: t.command,
+   430→        workspace: t.workspace,
+   431→        runtime: adapter.name,
+   432→        runtime_version: adapter.version,
+   433→        ...(mainCtx ? { exit_code: mainCtx.exit_code, duration_ms: mainCtx.duration_ms } : {}),
+   434→        state: nextState,
+   435→        reason,
+   436→        finished_at: new Date().toISOString(),
+   437→        verify_command: criteria,
+   438→        verify_exit_code: exitCode,
+   439→        verify_duration_ms: durationMs,
+   440→        verify_timed_out: handle.timedOut,
+   441→        verify_cancel_requested: handle.cancelRequested,
+   442→        verify_stdout_bytes: verifyStdoutBytes,
+   443→        verify_stderr_bytes: verifyStderrBytes,
+   444→      },
+   445→      null,
+   446→      2
+   447→    )
+   448→  );
+   449→
+   450→  const ok = transitionTo(id, nextState, evType, {
+   451→    reason,
+   452→    exit_code: exitCode,
+   453→    verify_exit_code: exitCode,
+   454→    timed_out: handle.timedOut,
+   455→    budget_stopped: handle.budgetStopped,
+   456→    cancel_requested: handle.cancelRequested,
+   457→    verify_duration_ms: durationMs,
+   458→    runtime: adapter.name,
+   459→    runtime_version: adapter.version,
+   460→  });
+   461→  insertEvent(id, "verify_finished", {
+   462→    exit_code: exitCode,
+   463→    duration_ms: durationMs,
+   464→    state_after: nextState,
+   465→    reason,
+   466→  });
+   467→  insertEvent(id, "artifacts_written", {
+   468→    dir,
+   469→    files: ["task_command.sh", "stdout.txt", "stderr.txt", "meta.json", "verify_command.sh", "verify_stdout.txt", "verify_stderr.txt"],
+   470→    state_after: nextState,
+   471→  });
+   472→  if (!ok) {
+   473→    // contoh: task sudah uncertain (cancel tak terkonfirmasi) lalu kriteria selesai —
+   474→    // state TIDAK diubah (transisi invalid ditolak); bukti tetap tersimpan.
+   475→    insertEvent(id, "artifacts_written_state_mismatch", {
+   476→      note: "proses kriteria berakhir setelah state terminal/uncertain; state tidak diubah",
+   477→      intended_state: nextState,
+   478→    });
+   479→  }
+   480→}
+   481→
+   482→export function requestCancel(id: string): { status: number; body: Record<string, unknown> } {
+   483→  const t = getTask(id);
+   484→  if (!t) return { status: 404, body: { error: "task tidak ditemukan" } };
+   485→
+   486→  if (t.state === "planned") {
+   487→    const ok = transitionTo(id, "cancelled", "task_cancelled", {
+   488→      reason: "cancel sebelum eksekusi dimulai",
+   489→    });
+   490→    return ok
+   491→      ? { status: 200, body: { task: getTask(id) } }
+   492→      : { status: 409, body: { error: "transisi ditolak state machine" } };
+   493→  }
+   494→
+   495→  if (t.state === "running") {
+   496→    insertEvent(id, "task_cancel_requested", { state: "running" });
+   497→    const r = runs.get(id);
+   498→    if (!r) {
+   499→      // handle proses hilang (kasus luar biasa) → jangan klaim apa pun: uncertain (AT-04)
+   500→      transitionTo(id, "uncertain", "task_uncertain", {
+   501→        reason: "cancel diminta tetapi process handle tidak ada; butuh rekonsiliasi",
+   502→      });
+   503→      return { status: 202, body: { accepted: true, note: "uncertain (rekonsiliasi)" } };
+   504→    }
+   505→    r.cancelRequested = true;
+   506→    killProc(r, "SIGTERM");
+   507→    // Grace: jika tidak terkonfirmasi berhenti → uncertain (AT-04), bukan sukses palsu.
+   508→    setTimeout(() => {
+   509→      const r2 = runs.get(id);
+   510→      if (!r2) return; // runTask sudah mengonfirmasi exit → cancelled
+   511→      killProc(r2, "SIGKILL");
+   512→      setTimeout(() => {
+   513→        if (runs.has(id)) {
+   514→          transitionTo(id, "uncertain", "task_uncertain", {
+   515→            reason: "cancel tidak terkonfirmasi dalam grace period; butuh rekonsiliasi",
+   516→          });
+   517→        }
+   518→      }, CANCEL_GRACE_MS);
+   519→    }, CANCEL_GRACE_MS);
+   520→    return {
+   521→      status: 202,
+   522→      body: { accepted: true, note: "cancel dikirim; konfirmasi menunggu proses berakhir" },
+   523→    };
+   524→  }
+   525→
+   526→  if (t.state === "verifying") {
+   527→    // DA-02: cancel dari verifying diizinkan (verifying→cancelled sah) — proses kriteria
+   528→    // dieksekusi server-side, jadi process group kriteria ikut dihentikan (pola runs map).
+   529→    insertEvent(id, "task_cancel_requested", { state: "verifying" });
+   530→    const r = runs.get(id);
+   531→    if (!r) {
+   532→      // handle kriteria hilang (kasus luar biasa) → uncertain, bukan sukses palsu (AT-04)
+   533→      transitionTo(id, "uncertain", "task_uncertain", {
+   534→        reason: "cancel diminta saat verifying tetapi process handle kriteria tidak ada; butuh rekonsiliasi",
+   535→      });
+   536→      return { status: 202, body: { accepted: true, note: "uncertain (rekonsiliasi)" } };
+   537→    }
+   538→    r.cancelRequested = true;
+   539→    killProc(r, "SIGTERM");
+   540→    // Grace: jika tidak terkonfirmasi berhenti → uncertain (AT-04), bukan sukses palsu.
+   541→    setTimeout(() => {
+   542→      const r2 = runs.get(id);
+   543→      if (!r2) return; // runCriteriaVerification sudah mengonfirmasi exit → cancelled
+   544→      killProc(r2, "SIGKILL");
+   545→      setTimeout(() => {
+   546→        if (runs.has(id)) {
+   547→          transitionTo(id, "uncertain", "task_uncertain", {
+   548→            reason: "cancel saat verifying tidak terkonfirmasi dalam grace period; butuh rekonsiliasi",
+   549→          });
+   550→        }
+   551→      }, CANCEL_GRACE_MS);
+   552→    }, CANCEL_GRACE_MS);
+   553→    return {
+   554→      status: 202,
+   555→      body: { accepted: true, note: "cancel dikirim ke proses kriteria (verifying); konfirmasi menunggu proses berakhir" },
+   556→    };
+   557→  }
+   558→
+   559→  if (t.state === "hung") {
+   560→    // Cancel task ter-hang: SIGKILL efektif pada proses ter-STOP (killProc juga mengirim SIGCONT).
+   561→    insertEvent(id, "task_cancel_requested", { state: "hung" });
+   562→    const r = runs.get(id);
+   563→    if (!r) {
+   564→      transitionTo(id, "uncertain", "task_uncertain", {
+   565→        reason: "cancel diminta pada task hung tetapi process handle tidak ada; butuh rekonsiliasi",
+   566→      });
+   567→      return { status: 202, body: { accepted: true, note: "uncertain (rekonsiliasi)" } };
+   568→    }
+   569→    r.cancelRequested = true;
+   570→    killProc(r, "SIGKILL");
+   571→    setTimeout(() => {
+   572→      if (runs.has(id)) {
+   573→        transitionTo(id, "uncertain", "task_uncertain", {
+   574→          reason: "cancel task hung tidak terkonfirmasi dalam grace period; butuh rekonsiliasi",
+   575→        });
+   576→      }
+   577→    }, CANCEL_GRACE_MS);
+   578→    return {
+   579→      status: 202,
+   580→      body: { accepted: true, note: "cancel dikirim ke task ter-hang; konfirmasi menunggu proses berakhir" },
+   581→    };
+   582→  }
+   583→
+   584→  // State terminal/uncertain: cancel = transisi invalid → 409 + event transition_denied
+   585→  // (bukti audit bahwa percobaan transisi via API ditolak state machine).
+   586→  insertEvent(id, "transition_denied", {
+   587→    from: t.state,
+   588→    to: "cancelled",
+   589→    attempted_type: "task_cancelled",
+   590→    reason: `cancel ditolak: state=${t.state} tidak boleh dibatalkan (state machine)`,
+   591→  });
+   592→  return {
+   593→    status: 409,
+   594→    body: { error: `cancel ditolak: state=${t.state} tidak boleh dibatalkan (state machine)` },
+   595→  };
+   596→}
+   597→
+   598→// ---- Fungsi hang (mandat pemilik 2026-11-12) ----
+   599→// Hang = suspend proses task yang sedang berjalan (SIGSTOP process group) + pause timer
+   600→// timeout/budget. Resume = SIGCONT + timer dilanjutkan dgn sisa waktu. Waktu hang tidak
+   601→// dibakar ke runtime/budget (akunting jujur). Semua transisi ter-audit via state machine.
+   602→export function requestHang(id: string): { status: number; body: Record<string, unknown> } {
+   603→  const t = getTask(id);
+   604→  if (!t) return { status: 404, body: { error: "task tidak ditemukan" } };
+   605→  // DA-02: state verifying otomatis ditolak di sini (bukan "running") → 409 + transition_denied
+   606→  // ter-audit; kriteria dieksekusi cepat di server, suspend/resume tidak berlaku utk verifying.
+   607→  if (t.state !== "running") {
+   608→    insertEvent(id, "transition_denied", {
+   609→      from: t.state,
+   610→      to: "hung",
+   611→      reason: `hang ditolak: hanya task running yang bisa di-hang (state=${t.state})`,
+   612→    });
+   613→    return { status: 409, body: { error: `hang ditolak: state=${t.state} (hanya running yang bisa di-hang)` } };
+   614→  }
+   615→  const r = runs.get(id);
+   616→  if (!r || r.hung) {
+   617→    return { status: 409, body: { error: "run handle tidak tersedia; task tidak bisa di-hang sekarang" } };
+   618→  }
+   619→  try {
+   620→    process.kill(-r.proc.pid, "SIGSTOP");
+   621→  } catch {
+   622→    try {
+   623→      r.proc.kill("SIGSTOP");
+   624→    } catch {
+   625→      return { status: 409, body: { error: "proses sudah tidak hidup; tidak bisa di-hang" } };
+   626→    }
+   627→  }
+   628→  r.hung = true;
+   629→  r.hungAt = Date.now();
+   630→  pauseTimers(r);
+   631→  const ok = transitionTo(id, "hung", "task_hung", {
+   632→    reason: "hang diminta via API: proses di-suspend (SIGSTOP), timer timeout/budget dipause",
+   633→    pid: r.proc.pid,
+   634→  });
+   635→  if (!ok) {
+   636→    // Transisi ditolak (mis. state sudah berubah) → CONT lagi agar proses tidak yatim ter-STOP.
+   637→    r.hung = false;
+   638→    r.hungAt = null;
+   639→    resumeTimers(r);
+   640→    try { process.kill(-r.proc.pid, "SIGCONT"); } catch { /* mati */ }
+   641→    return { status: 409, body: { error: "transisi hung ditolak state machine" } };
+   642→  }
+   643→  return { status: 200, body: { task: getTask(id) } };
+   644→}
+   645→
+   646→export function requestResume(id: string): { status: number; body: Record<string, unknown> } {
+   647→  const t = getTask(id);
+   648→  if (!t) return { status: 404, body: { error: "task tidak ditemukan" } };
+   649→  if (t.state !== "hung") {
+   650→    insertEvent(id, "transition_denied", {
+   651→      from: t.state,
+   652→      to: "running",
+   653→      reason: `resume ditolak: hanya task hung yang bisa di-resume (state=${t.state})`,
+   654→    });
+   655→    return { status: 409, body: { error: `resume ditolak: state=${t.state} (hanya hung yang bisa di-resume)` } };
+   656→  }
+   657→  const r = runs.get(id);
+   658→  if (!r || !r.hung) {
+   659→    return { status: 409, body: { error: "run handle tidak tersedia; task mungkin sudah berakhir saat hang" } };
+   660→  }
+   661→  try {
+   662→    process.kill(-r.proc.pid, "SIGCONT");
+   663→  } catch {
+   664→    try {
+   665→      r.proc.kill("SIGCONT");
+   666→    } catch {
+   667→      return { status: 409, body: { error: "proses sudah tidak hidup; tidak bisa di-resume" } };
+   668→    }
+   669→  }
+   670→  if (r.hungAt !== null) {
+   671→    r.hungTotalMs += Date.now() - r.hungAt;
+   672→    r.hungAt = null;
+   673→  }
+   674→  r.hung = false;
+   675→  resumeTimers(r);
+   676→  const ok = transitionTo(id, "running", "task_resumed", {
+   677→    reason: "resume diminta via API: proses dilanjutkan (SIGCONT), timer timeout/budget diteruskan dgn sisa waktu",
+   678→    pid: r.proc.pid,
+   679→    hung_total_ms_so_far: r.hungTotalMs,
+   680→  });
+   681→  if (!ok) {
+   682→    try { process.kill(-r.proc.pid, "SIGSTOP"); } catch { /* mati */ }
+   683→    return { status: 409, body: { error: "transisi running ditolak state machine" } };
+   684→  }
+   685→  return { status: 200, body: { task: getTask(id) } };
+   686→}
+   687→
