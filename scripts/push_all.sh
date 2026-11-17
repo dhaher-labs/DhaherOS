@@ -2,7 +2,7 @@
 # Task 14: push main lokal (addd964) ke 5 remote blackhornet
 # Token dibaca dari creds.txt, TIDAK PERNAH dicetak (output di-sanitize).
 set -u
-CREDS=/home/z/my-project/upload/creds.txt
+CREDS=/home/z/my-project/credentials/creds.txt
 REPO=/home/z/blackhornet
 
 GH2=$(awk 'NR==14{print; exit}' "$CREDS" | tr -d '\r\n ')

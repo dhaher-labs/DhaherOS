@@ -3,7 +3,7 @@
 # Token GitLab dibaca dari baris 32 creds.txt, TIDAK PERNAH dicetak.
 set -u
 
-CREDS=/home/z/my-project/upload/creds.txt
+CREDS=/home/z/my-project/credentials/creds.txt
 REPO=/home/z/blackhornet
 OLD_PID=84098045
 API=https://gitlab.com/api/v4

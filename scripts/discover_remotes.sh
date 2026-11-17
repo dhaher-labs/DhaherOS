@@ -2,7 +2,7 @@
 # discover_remotes.sh — identifikasi identitas tiap token & keberadaan repo blackhornet
 # KEAMANAN: token TIDAK PERNAH di-print; hanya login/HTTP code/skope non-rahasia.
 set -u
-CRED="/home/z/my-project/upload/repo credential.txt"
+CRED="/home/z/my-project/credentials/repo credential.txt"
 
 # Ekstraksi token berurutan (urutan kemunculan di file)
 mapfile -t GHT < <(grep -o 'github_pat_[A-Za-z0-9_]*' "$CRED")

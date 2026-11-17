@@ -3,7 +3,7 @@
 # Lokal /home/z/blackhornet MISSING dari disk -> TANPA EXPECT, TANPA push (guardian read-only).
 # Token: tidak pernah di-echo; error output disanitasi.
 set -u
-CREDS=/home/z/my-project/upload/creds.txt
+CREDS=/home/z/my-project/credentials/creds.txt
 g() { awk -v n="$1" 'NR==n{print; exit}' "$CREDS" | tr -d '\r\n '; }
 GH2=$(g 14); GH3=$(g 20); GH4=$(g 26); GL=$(g 32); CB=$(g 42)
 

@@ -2,7 +2,7 @@
 # GL-watcher step 1-2: load GitLab token (line 32 creds.txt, NEVER printed), check old project 84098045 status.
 # Output only HTTP code + tiny safe body snippet.
 set -u
-CREDS=/home/z/my-project/upload/creds.txt
+CREDS=/home/z/my-project/credentials/creds.txt
 [ -r "$CREDS" ] || { echo "CREDS_MISSING"; exit 2; }
 
 raw=$(awk 'NR==32' "$CREDS" | tr -d '\r\n')

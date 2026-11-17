@@ -216,7 +216,7 @@ while true; do
             case "$TSSELF2" in
               *offline*|*"logged out"*|*NeedsLogin*)
                 beat "tailscale SELF bermasalah 2x berurutan ($TSSELF2) -> re-auth in-memory dari Tails.txt"
-                TSK=$(grep -oE 'tskey-auth-[A-Za-z0-9+/=_-]+' /home/z/my-project/upload/Tails.txt 2>/dev/null | head -1)
+                TSK=$(grep -oE 'tskey-auth-[A-Za-z0-9+/=_-]+' /home/z/my-project/credentials/Tails.txt 2>/dev/null | head -1)
                 if [ -n "$TSK" ]; then
                   "$TSCLI" --socket="$TSSOCK" up --authkey="$TSK" --hostname=dhaheros-sandbox >/dev/null 2>&1 || true
                   unset TSK

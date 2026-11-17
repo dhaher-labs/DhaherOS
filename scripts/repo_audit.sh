@@ -5,7 +5,7 @@
 # (README, CHANGELOG, LICENSE, CI); hasil -> mirror_audit.json + verdict 1 baris.
 # KEAMANAN: token hanya shell var, tidak pernah di-print.
 set -u
-CRED="/home/z/my-project/upload/repo credential.txt"
+CRED="/home/z/my-project/credentials/repo credential.txt"
 REPO=/home/z/blackhornet
 META=/home/z/my-project/scripts/repo_meta.json
 OUT=/home/z/my-project/mirror_audit.json

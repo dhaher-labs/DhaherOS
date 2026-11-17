@@ -2,7 +2,7 @@
 # Task 14-a: verifikasi 5 remote live @ main 1f18970d + tag v7.0.0 (93f745e)
 # Token dibaca dari creds.txt, TIDAK PERNAH dicetak (stderr di-sanitize).
 set -u
-CREDS=/home/z/my-project/upload/creds.txt
+CREDS=/home/z/my-project/credentials/creds.txt
 EXPECT_MAIN=$(git -C /home/z/blackhornet rev-parse main)
 EXPECT_TAG=$(git -C /home/z/blackhornet rev-parse v7.0.0^{commit})
 

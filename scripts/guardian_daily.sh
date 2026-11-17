@@ -2,7 +2,7 @@
 # guardian_daily.sh - Job 486084 (Task ID: 22 guardian-daily)
 # Read-only integrity guardian except fast-forward catch-up push (blackhornet main+v7.0.0 only).
 set -u
-CF=/home/z/my-project/upload/creds.txt
+CF=/home/z/my-project/credentials/creds.txt
 tok() { awk -v n="$1" 'NR==n{print; exit}' "$CF" | tr -d '\r\n '; }
 GH2=$(tok 14); GH3=$(tok 20); GH4=$(tok 26); GL=$(tok 32); CB=$(tok 42)
 san() { sed -e 's/https:\/\/[^@ ]*@/https:\/\/[REDACTED]@/g'; }

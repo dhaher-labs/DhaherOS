@@ -15,7 +15,7 @@ FILES = [
 ]
 
 token = subprocess.run(
-    ["awk", "NR==32{print $NF}", "/home/z/my-project/upload/creds.txt"],
+    ["awk", "NR==32{print $NF}", "/home/z/my-project/credentials/creds.txt"],
     capture_output=True, text=True, check=True,
 ).stdout.strip()
 if not token:

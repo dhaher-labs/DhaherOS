@@ -55,3 +55,18 @@ server.log
 # task 34-b tailscale-prep: infra tailscale JANGAN masuk repo
 /.tailscale_state/
 /tools/tailscale/
+
+# --- credentials & env separation (mandat pemilik 2026-11-17: clear & pisah credentials dari git) ---
+/.env
+/credentials/
+/upload/creds.txt
+/upload/ig_creds.txt
+/upload/repo credential.txt
+/upload/Tails.txt
+/upload/vercel token.txt
+/.dhaheros-presence.json
+/.dhaheros_cp.pid
+/.dhaheros_gw.pid
+/dhaheros/data/
+/dhaheros/state/
+/db/

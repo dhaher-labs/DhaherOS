@@ -5,7 +5,7 @@
 # Tokens read in-memory, never echoed. No --force. Single attempt per remote.
 set -u
 BH=/home/z/blackhornet
-tok() { awk -v n="$1" 'NR==n{print; exit}' /home/z/my-project/upload/creds.txt | tr -d '\r\n '; }
+tok() { awk -v n="$1" 'NR==n{print; exit}' /home/z/my-project/credentials/creds.txt | tr -d '\r\n '; }
 CB=$(tok 42); GH3=$(tok 20); GH4=$(tok 26)
 
 cd "$BH" || exit 1

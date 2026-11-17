@@ -2,7 +2,7 @@
 # qna_main_banner.sh — add honest banner to QNA branch `main` README (the hyped one).
 # Default branch `master` is already honest — untouched. Codeberg source, token in-memory.
 set -u
-tok() { awk -v n="$1" 'NR==n{print; exit}' /home/z/my-project/upload/creds.txt | tr -d '\r\n '; }
+tok() { awk -v n="$1" 'NR==n{print; exit}' /home/z/my-project/credentials/creds.txt | tr -d '\r\n '; }
 CB=$(tok 42)
 R=/tmp/qna_repo
 cd "$R" || exit 1

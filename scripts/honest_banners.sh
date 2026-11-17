@@ -4,7 +4,7 @@
 # (both currently overclaim vs the portfolio's honest framing).
 # Codeberg = source of truth. Tokens in-memory, never echoed. No force.
 set -u
-tok() { awk -v n="$1" 'NR==n{print; exit}' /home/z/my-project/upload/creds.txt | tr -d '\r\n '; }
+tok() { awk -v n="$1" 'NR==n{print; exit}' /home/z/my-project/credentials/creds.txt | tr -d '\r\n '; }
 CB=$(tok 42)
 
 fix_readme() { # $1 file  $2 anchor-regexp  $3 banner-file

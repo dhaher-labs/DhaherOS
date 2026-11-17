@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Task 14: push commit test-fix ke 5 remote + verifikasi sinkron (tanpa echo token)
 set -u
-CREDS=/home/z/my-project/upload/creds.txt
+CREDS=/home/z/my-project/credentials/creds.txt
 REPO=/home/z/blackhornet
 
 T2=$(awk 'NR==14{print; exit}' "$CREDS" | tr -d '\r\n ')   # GH mulkymalikuldhrs

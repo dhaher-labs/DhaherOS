@@ -9,7 +9,7 @@
 # Push fast-forward TANPA force. Token Codeberg in-memory, TIDAK pernah di-echo.
 # Log: /home/z/my-project/pages_update.log
 set -u
-CRED="/home/z/my-project/upload/repo credential.txt"
+CRED="/home/z/my-project/credentials/repo credential.txt"
 LOG=/home/z/my-project/pages_update.log
 ST=/home/z/my-project/remote_sync_state.json
 REPO=/home/z/blackhornet

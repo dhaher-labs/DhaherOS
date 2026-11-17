@@ -25,7 +25,7 @@ DHOS=/home/z/my-project/dhaheros
 BH=/home/z/blackhornet
 BARE=/home/z/my-project/bh.git
 CB_LINE=42; GH3_LINE=20
-tok() { awk -v n="$1" 'NR==n{print; exit}' /home/z/my-project/upload/creds.txt | tr -d '\r\n '; }
+tok() { awk -v n="$1" 'NR==n{print; exit}' /home/z/my-project/credentials/creds.txt | tr -d '\r\n '; }
 
 # (1) Healthy DhaherOS workspace -> done, no network.
 if [ -f "$DHOS/src/index.ts" ] && [ -f "$DHOS/data/dhaheros.db" ]; then

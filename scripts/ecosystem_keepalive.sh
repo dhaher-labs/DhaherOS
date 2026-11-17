@@ -80,7 +80,7 @@ while true; do
     beat "repo blackhornet OK @ $HEAD"
   else
     beat "repo blackhornet hilang -> re-clone dari GitHub"
-    GH2=$(awk 'NR==14{print; exit}' "$PROJ/upload/creds.txt" | tr -d '\r\n ')
+    GH2=$(awk 'NR==14{print; exit}' "$PROJ/credentials/creds.txt" | tr -d '\r\n ')
     if [ -n "$GH2" ]; then
       rm -rf /home/z/blackhornet
       if timeout 300 git clone --quiet "https://x-access-token:$GH2@github.com/mulkymalikuldhrs/blackhornet.git" /home/z/blackhornet >/dev/null 2>&1; then

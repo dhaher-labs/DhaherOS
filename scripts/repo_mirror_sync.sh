@@ -9,8 +9,8 @@
 #   repo_mirror_sync.sh meta    # sinkron deskripsi/topics/keywords dari repo_meta.json
 #   repo_mirror_sync.sh all     # check -> push -> meta -> verifikasi akhir
 set -u
-CRED="/home/z/my-project/upload/repo credential.txt"
-CRED2="/home/z/my-project/upload/creds.txt"
+CRED="/home/z/my-project/credentials/repo credential.txt"
+CRED2="/home/z/my-project/credentials/creds.txt"
 REPO=/home/z/blackhornet
 LOG=/home/z/my-project/mirror_sync.log
 META=/home/z/my-project/scripts/repo_meta.json
