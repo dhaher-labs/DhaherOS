@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import campusData from "@/public/data/campuses.json";
+import campusData from "../../../../public/data/campuses.json";
 import { flattenCatalog } from "@/lib/kampus/catalog-data.js";
 import { deriveEnvelope } from "@/lib/kampus/catalog-utils.js";
 import { buildReply } from "@/lib/kampus/chat-replies.js";

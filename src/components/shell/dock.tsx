@@ -86,7 +86,7 @@ export function Dock() {
       <TooltipProvider delayDuration={250}>
         <div
           ref={pillRef}
-          className="glass animate-rise flex items-end gap-1 rounded-[22px] px-2 py-1.5"
+          className="glass animate-rise flex items-end gap-1 rounded-[22px] px-2 py-1.5 max-md:max-w-[calc(100dvw-1rem)] max-md:overflow-x-auto max-md:[scrollbar-width:none] max-md:[&::-webkit-scrollbar]:hidden"
           onMouseMove={handleMove}
           onMouseLeave={handleLeave}
         >
@@ -107,7 +107,7 @@ export function Dock() {
                       transition: hover ? "none" : "transform 160ms ease-out",
                     }}
                     className={cn(
-                      "relative grid size-12 place-items-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300/60",
+                      "relative grid size-12 shrink-0 place-items-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300/60",
                       active
                         ? "bg-white/[0.09] text-teal-300 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.10)]"
                         : "text-fg-2 hover:bg-white/[0.06] hover:text-fg",

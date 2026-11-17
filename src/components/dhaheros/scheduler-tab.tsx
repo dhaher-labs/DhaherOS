@@ -17,11 +17,23 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import {
   Loader2,
   Plus,
   Power,
   RefreshCw,
   Timer,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -77,6 +89,45 @@ export function SchedulerTab() {
   });
   const [creating, setCreating] = React.useState(false);
   const [toggling, setToggling] = React.useState(false);
+  // per-row pending state (W-74/W-75): "t:<id>" enable/disable, "d:<id>" delete
+  const [rowBusy, setRowBusy] = React.useState<string | null>(null);
+
+  /** W-74 — POST /api/schedules/:id {enabled:boolean} (endpoint ada di :3031). */
+  async function toggleSchedule(id: string, enabled: boolean) {
+    setRowBusy(`t:${id}`);
+    try {
+      const r = await api(`/api/schedules/${encodeURIComponent(id)}`, {
+        method: "POST",
+        body: JSON.stringify({ enabled }),
+      });
+      if (!r.ok) throw new Error(r.error || "toggle_failed");
+      toast.success(enabled ? "Schedule enabled" : "Schedule paused");
+      qc.invalidateQueries({ queryKey: qk.schedules });
+      qc.invalidateQueries({ queryKey: qk.schedulerStatus });
+    } catch (e: any) {
+      toast.error(`Toggle failed: ${e?.message || e}`);
+    } finally {
+      setRowBusy(null);
+    }
+  }
+
+  /** W-75 — DELETE /api/schedules/:id (endpoint ada di :3031). */
+  async function removeSchedule(id: string, name: string) {
+    setRowBusy(`d:${id}`);
+    try {
+      const r = await api(`/api/schedules/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (!r.ok) throw new Error(r.error || "delete_failed");
+      toast.success(`Schedule "${name}" deleted`);
+      qc.invalidateQueries({ queryKey: qk.schedules });
+      qc.invalidateQueries({ queryKey: qk.schedulerStatus });
+    } catch (e: any) {
+      toast.error(`Delete failed: ${e?.message || e}`);
+    } finally {
+      setRowBusy(null);
+    }
+  }
 
   async function toggleKill(enabled: boolean) {
     setToggling(true);
@@ -344,6 +395,62 @@ export function SchedulerTab() {
                 <div className="mt-1 flex flex-wrap gap-x-3 font-mono text-[10px] text-muted-foreground/60">
                   <span>last: {relTime(s.last_run_at)}</span>
                   <span>next: {relTime(s.next_run_at)}</span>
+                </div>
+                {/* W-74/W-75 — per-schedule controls (real endpoints :3031) */}
+                <div className="mt-2 flex items-center gap-2 border-t border-white/5 pt-2">
+                  <Switch
+                    checked={!!s.enabled}
+                    disabled={rowBusy !== null}
+                    onCheckedChange={(v) => void toggleSchedule(s.id, v)}
+                    aria-label={`${s.enabled ? "Disable" : "Enable"} schedule ${s.name}`}
+                    className={s.enabled ? "data-[state=checked]:bg-emerald-600" : ""}
+                  />
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    {rowBusy === `t:${s.id}`
+                      ? "menyimpan…"
+                      : s.enabled
+                        ? "enabled — klik untuk pause"
+                        : "paused — klik untuk enable"}
+                  </span>
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={rowBusy !== null}
+                        aria-label={`Delete schedule ${s.name}`}
+                        className="ml-auto text-rose-300 hover:bg-rose-500/10 hover:text-rose-200"
+                      >
+                        {rowBusy === `d:${s.id}` ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="size-3.5" />
+                        )}
+                        Delete
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent className="glass border-white/10">
+                      <AlertDialogHeader>
+                        <AlertDialogTitle className="text-sm text-fg">
+                          Delete schedule "{s.name}"?
+                        </AlertDialogTitle>
+                        <AlertDialogDescription className="text-xs text-fg-2">
+                          Tindakan destruktif — schedule dihapus permanen dari
+                          control plane :3031 dan tidak akan memicu command
+                          lagi. Command: {s.command}
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel className="text-xs">Batal</AlertDialogCancel>
+                        <AlertDialogAction
+                          onClick={() => void removeSchedule(s.id, s.name)}
+                          className="bg-rose-600 text-xs text-white hover:bg-rose-700"
+                        >
+                          Ya, hapus
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
                 </div>
               </div>
             ))}
