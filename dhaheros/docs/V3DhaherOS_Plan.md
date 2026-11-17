@@ -2,7 +2,7 @@
 
 **Versi dokumen:** 3.0 — penggabungan v1.5 + V2 (v1.6) + share P26 + status implementasi nyata
 **Tanggal pembaruan:** 15 November 2026
-**Status proyek:** blueprint terpadu + lapisan status implementasi berbasis bukti (TS control plane 79/79 AT, gateway, UI, audit eksternal)
+**Status proyek:** blueprint terpadu + lapisan status implementasi berbasis bukti (TS control plane 91/91 AT + AuthN :3031, gateway per-token, UI 12 halaman, audit eksternal; semua DA-xx auto DONE 2026-11-17 — lihat docs/DEEP_AUDIT_V1.md)
 **Nama:** DhaherOS digunakan sebagai nama proyek dalam dokumen ini; nama produk/branding final masih terbuka.
 **Sumber V3:**
 - [P22 — v1.5](https://chatgpt.com/share/6aeb5f3c-fd60-83ec-bc14-c18f348d59b9?ogimg=plain) → file `DhaherOS_Plan.md` (v1.5, 2026-11-05)
@@ -1199,24 +1199,24 @@ Sumber spec lengkap: `docs/DEEP_AUDIT_V1.md`. Gate: **owner** = butuh keputusan/
 
 | DA | Item | Gate | Cron job (dibuat 2026-11-15) | Acceptance bukti |
 |---|---|---|---|---|
-| DA-01 | Re-baseline test Python | auto | via orchestra | angka real di STATUS.md |
+| DA-01 | Re-baseline test Python | auto | via orchestra | **DONE 2026-11-17** — pytest 552/29/0 real di DhaherOS/docs/STATUS.md |
 | DA-02 | State `verifying` + criteria evaluator (opt-in `verify:true`) | auto | sesi langsung (55-a) | **DONE — 84/84 AT PASS** |
-| DA-04 | AuthN :3031 + rate limit + body cap; UI via gateway | auto | `dhos-da04-authn` | unauth→401; UI matrix hijau |
+| DA-04 | AuthN :3031 + rate limit + body cap; UI via gateway | auto | `dhos-da04-authn` | **DONE 2026-11-17** — unauth→401 live; verify 91/91 |
 | DA-05 | Rotasi 7 token TG + purge history | **owner** | — | token revoked + history bersih |
 | DA-03 | OS boundary eksekusi task (UID/bwrap/landlock) | **owner** | — | PoC bypass gagal; AT hijau |
 | DA-06 | Governance auto-push (decision_record gate) | **owner** | — | push tanpa approval fail-closed |
 | DA-07 | Provision Rust ≥1.85 + cargo check/test | **owner** | — | cargo clean; angka test dicatat |
 | DA-08 | Crate `bh-control` (SQLite task+event+replay) | auto (setelah DA-07) | via orchestra | bukti recovery drill |
 | DA-09 | Wire memory seam bh-rtd | auto (setelah DA-07) | via orchestra | restart preserve state |
-| DA-10 | UI: mount orphan (AI-chat/role-registry), kontrol schedule, secrets page | auto | `dhos-da10-ui` | bukti browser per fitur |
-| DA-11 | Supply chain: lock+hashes, buang deps mati, chmod 600, kill curl\|bash | auto | `dhos-da11-supply` | lockfile; installer re-run |
+| DA-10 | UI: mount orphan (AI-chat/role-registry), kontrol schedule, secrets page | auto | `dhos-da10-ui` | **DONE 2026-11-17** — 12 halaman hidup + e2e schedules |
+| DA-11 | Supply chain: lock+hashes, buang deps mati, chmod 600, kill curl\|bash | auto | `dhos-da11-supply` | **DONE 2026-11-17** — lock 9/9 hash real |
 | DA-12 | Kanonisasi dokumen (satu sumber angka) | auto | sesi langsung (55-b) | **DONE — sweep 0 stale** |
-| DA-13 | Karantina dead code + fix fake-success trio | auto | `dhos-da13-quarantine` | import hijau; test hijau |
-| DA-14 | Security wiring Python (bind, env, group-kill, timeout) | auto | `dhos-da14-pysec` | bukti probe bind + orphan test |
-| DA-15 | Gateway fairness per-token + cost accounting LLM | auto | `dhos-da15-gw` | PoC rate; field cost |
+| DA-13 | Karantina dead code + fix fake-success trio | auto | `dhos-da13-quarantine` | **DONE 2026-11-17** — 10.656 LOC diarsip; import/test hijau |
+| DA-14 | Security wiring Python (bind, env, group-kill, timeout) | auto | `dhos-da14-pysec` | **DONE 2026-11-17** — probe bind/orphan lulus |
+| DA-15 | Gateway fairness per-token + cost accounting LLM | auto | `dhos-da15-gw` | **DONE 2026-11-17** — PoC 429 + field cost persist |
 | DA-16 | CI GitLab first green | **owner** | — | pipeline hijau |
-| DA-17 | Backup durability (hapus cp_raw, sha256+integrity_check) | auto | `dhos-da17-backup` | bukti restore drill |
-| DA-18 | Self-improvement jujur (schedule→suite→eval-runs→follow-up→knowledge) | auto (setelah DA-02) | `dhos-da18-selfimprove` | 1 siklus penuh di EVIDENCE.md |
+| DA-17 | Backup durability (hapus cp_raw, sha256+integrity_check) | auto | `dhos-da17-backup` | **DONE 2026-11-17** — drill 7/7 (log terkommit) |
+| DA-18 | Self-improvement jujur (schedule→suite→eval-runs→follow-up→knowledge) | auto (setelah DA-02) | `dhos-da18-selfimprove` | **DONE 2026-11-17** — 1 siklus penuh terbukti |
 
 Aturan eksekusi semua cron/agent: bukti wajib (tidak ada klaim tanpa file/AT), larang push/fetch remote, larang echo token/secret, larang sentuh `/home/z/blackhornet`, larang buat cron baru tanpa izin, update `PROGRESS.md` + tandai ledger `DEEP_AUDIT_V1.md` saat selesai; jika item selesai → verifikasi dan berhenti (jangan mengulang).
 

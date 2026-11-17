@@ -278,3 +278,12 @@ Mandat: professional-ready = tidak ada fitur mati. Eksekusi keputusan §6 utk ka
 | grep referensi ke path yang dipindah (di luar `src/orphan/`) | **0 hasil** |
 | `bunx tsc --noEmit` | 107 baris error sebelum = 107 sesudah — **0 error baru**; hanya pergeseran path (`components/nexus/*` → `orphan/nexus/*`) dan shift nomor baris error lama `dhaheros/src/*` (file backend diedit di luar run ini) |
 | Commit | LOKAL saja, tanpa push: `run-60g: orphan UI archived to src/orphan + dead buttons disabled (professional-ready)` + commit terpisah utk dokumen ini |
+
+---
+
+## 9. Update DA-10 + DA-04 (finalize 2026-11-17)
+
+- **12 halaman shell** (sebelumnya 8): + Uplink (SSE chat, POST /api/chat), Registry (GET /api/registry/roles, 595 roles live), Kampus AI (POST /api/kampus-chat — route import diperbaiki), Secrets (GET/POST /api/secrets — nama saja, nilai tak pernah dirender; delete tanpa endpoint → disabled + tooltip jujur "endpoint belum ada").
+- **Schedules enable/disable/delete** kini punya UI (Switch + AlertDialog 2-langkah) ke endpoint real POST/DELETE /api/schedules/:id — e2e verified, 0 residu.
+- **Jalur baca UI**: gateway-first `?XTransformPort=3032` dgn fallback otomatis 401→:3031 (helper gw.ts; badge menampilkan jalur aktif). DA-04: proxy attach token server-side per port (api_token/gateway_token dari state/, 0600, tak pernah ke client/log).
+- **AuthN :3031** (DA-04): semua /api/* kini 401 tanpa token; /api/health tetap terbuka (supervisor). Kategori A 38 fitur lama tetap hijau via proxy ber-token.

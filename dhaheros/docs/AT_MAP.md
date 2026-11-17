@@ -73,3 +73,14 @@
   entry run Fase 10 (58-b) untuk total PASS/FAIL + timestamp UTC.
 - AT-39 (UI state) diverifikasi scripted via browser: `docs/UI_EVIDENCE_AT39.md` (+20 screenshot) — verdict
   PASS dgn catatan (deny direpresentasikan `allowed=false`/`acl_filtered`, bukan HTTP 403 read — by design backend).
+
+## 6. AT tambahan — wave DA-04/DA-15 (finalize 2026-11-17, verify_at.sh 91/91 PASS)
+
+| AT | Klaim | Bukti inti |
+|---|---|---|
+| AT-AU-01 | AuthN deny-by-default :3031 (DA-04) | unauth GET /api/tasks → 401 {"error":"unauthorized"} + event auth_denied (rate-limited ≤5/mnt); /api/health satu-satunya terbuka (AT-AU-03) |
+| AT-AU-02 | Token salah ditolak | x-dhos-token salah → 401; token valid → 200 |
+| AT-AU-04 | Body cap | body > DHOS_MAX_BODY_BYTES (default 1MB) → 413 {"error":"body_too_large"} |
+| AT-AU-05 | Rate limit | burst 140 unauth → 30×401 + 110×429 + Retry-After=2; kontrak diuji pada instance rate kecil terpisah (functional ATs jalan dgn DHOS_RATE_PER_MIN=2400 agar tak false-429) |
+| AT-GW-04 | Gateway fairness per-token (DA-15) | bucket per-token (bukan per-IP) — token beda tak berbagi bucket; body cap gateway juga |
+| AT-GW-05 | Cost accounting eval-runs | POST /api/eval-runs tokens_in/tokens_out/cost_usd persist (ALTER guarded PRAGMA table_info); PoC da15-usage-poc 30/4/6.8e-05 dari mock usage real; NULL valid utk tanpa usage |
