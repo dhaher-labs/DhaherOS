@@ -8,3 +8,6 @@ node_modules/
 *.db-wal
 *.db-shm
 nohup.out
+
+# secrets (DA-04 token contract) — JANGAN pernah commit
+state/

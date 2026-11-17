@@ -270,6 +270,29 @@ export interface EvalRunRow {
   failed: number;
   command: string;
   scope: string;
+  // DA-15 (Deep Audit v1): LLM cost accounting pre-egress — OPSIONAL, angka WAJIB dari
+  // objek usage provider nyata (mock usage sah); TIDAK PERNAH direkayasa. Kolom ditambah
+  // via ALTER guarded PRAGMA table_info — db lama migrate bersih (NULL = tidak diisi).
+  tokens_in: number | null;
+  tokens_out: number | null;
+  cost_usd: number | null;
+}
+
+// DA-15: migrasi kolom cost accounting evaluation_runs — guarded PRAGMA table_info supaya
+// db lama migrate bersih (kolom ditambah sekali, baris lama tetap NULL dan tetap sah).
+for (const [colName, colType] of [
+  ["tokens_in", "INTEGER"],
+  ["tokens_out", "INTEGER"],
+  ["cost_usd", "REAL"],
+] as const) {
+  const cols = db.query("PRAGMA table_info(evaluation_runs)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === colName)) {
+    try {
+      db.exec(`ALTER TABLE evaluation_runs ADD COLUMN ${colName} ${colType}`);
+    } catch {
+      /* kolom sudah ada (race antar proses) — aman diabaikan */
+    }
+  }
 }
 
 export function createEvalRun(body: Record<string, unknown>): EvalRunRow | Denial {
@@ -285,6 +308,21 @@ export function createEvalRun(body: Record<string, unknown>): EvalRunRow | Denia
   if (!Number.isInteger(failed) || (failed as number) < 0) {
     return { status: 400, reason: "failed_harus_integer >= 0" };
   }
+  // DA-15: field usage opsional — validasi ketat. tokens_* integer >= 0; cost_usd number
+  // finite >= 0 (tarif ditentukan PEMANGGIL — control plane tidak pernah menghitung/merekayasa
+  // tarif sendiri; angka usage wajib berasal dari objek usage provider nyata).
+  const tokensIn = body.tokens_in === undefined || body.tokens_in === null ? null : body.tokens_in;
+  const tokensOut = body.tokens_out === undefined || body.tokens_out === null ? null : body.tokens_out;
+  const costUsd = body.cost_usd === undefined || body.cost_usd === null ? null : body.cost_usd;
+  if (tokensIn !== null && (!Number.isInteger(tokensIn) || (tokensIn as number) < 0)) {
+    return { status: 400, reason: "tokens_in_harus_integer >= 0 (atau tidak diisi)" };
+  }
+  if (tokensOut !== null && (!Number.isInteger(tokensOut) || (tokensOut as number) < 0)) {
+    return { status: 400, reason: "tokens_out_harus_integer >= 0 (atau tidak diisi)" };
+  }
+  if (costUsd !== null && (typeof costUsd !== "number" || !Number.isFinite(costUsd) || (costUsd as number) < 0)) {
+    return { status: 400, reason: "cost_usd_harus_number >= 0 (atau tidak diisi)" };
+  }
   const row: EvalRunRow = {
     id: crypto.randomUUID(),
     ts: now(),
@@ -293,10 +331,13 @@ export function createEvalRun(body: Record<string, unknown>): EvalRunRow | Denia
     failed: failed as number,
     command,
     scope,
+    tokens_in: tokensIn as number | null,
+    tokens_out: tokensOut as number | null,
+    cost_usd: costUsd as number | null,
   };
   db.run(
-    "INSERT INTO evaluation_runs (id, ts, suite, passed, failed, command, scope) VALUES (?,?,?,?,?,?,?)",
-    [row.id, row.ts, row.suite, row.passed, row.failed, row.command, row.scope]
+    "INSERT INTO evaluation_runs (id, ts, suite, passed, failed, command, scope, tokens_in, tokens_out, cost_usd) VALUES (?,?,?,?,?,?,?,?,?,?)",
+    [row.id, row.ts, row.suite, row.passed, row.failed, row.command, row.scope, row.tokens_in, row.tokens_out, row.cost_usd]
   );
   insertEvent(null, "evaluation_run_recorded", {
     id: row.id,
@@ -304,6 +345,10 @@ export function createEvalRun(body: Record<string, unknown>): EvalRunRow | Denia
     passed: row.passed,
     failed: row.failed,
     ts: row.ts,
+    // DA-15: usage tercatat di event HANYA bila diisi pemanggil (tanpa fabrikasi)
+    ...(row.tokens_in !== null || row.tokens_out !== null || row.cost_usd !== null
+      ? { usage: { tokens_in: row.tokens_in, tokens_out: row.tokens_out, cost_usd: row.cost_usd } }
+      : {}),
   });
   return row;
 }

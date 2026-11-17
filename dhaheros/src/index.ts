@@ -4,6 +4,19 @@ import { existsSync, statSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import {
+  // DA-04 (Deep Audit v1): AuthN token file + rate limit + body cap
+  ensureApiTokenFile,
+  readApiToken,
+  extractRequestToken,
+  tokenMatches,
+  tokenFingerprint,
+  maskToken,
+  RateLimiter,
+  makeAuthDenyGate,
+  MAX_BODY_BYTES,
+  RATE_PER_MIN,
+} from "./auth";
+import {
   PORT,
   WS_ROOT,
   ROOT,
@@ -148,6 +161,21 @@ console.log(
   `[dhaheros-control-plane] listening on :${PORT} | recovery: ${recovered} task running→uncertain | global budget: ${GLOBAL_BUDGET_SEC}s`
 );
 
+// ---- DA-04 (Deep Audit v1): token file contract + rate limit + body cap ----
+// Boot WAJIB memastikan state/api_token ada (32-byte hex, chmod 600, auto-generate bila
+// hilang). GET /api/health tetap TERBUKA (supervisor daemon + liveness); semua endpoint
+// /api/* lain tanpa/salah token → 401 {"error":"unauthorized"}; denial ter-audit event
+// auth_denied (rate-limited 5/menit). NILAI token tidak pernah di-log — hanya mask.
+ensureApiTokenFile();
+{
+  const t = readApiToken() ?? "";
+  console.log(
+    `[dhaheros-control-plane] DA-04 auth AKTIF: api_token file siap (${maskToken(t)}; hex-64; mode 0600) | rate=${RATE_PER_MIN}/mnt per-token/per-IP | body cap=${MAX_BODY_BYTES}B | GET /api/health open`
+  );
+}
+const apiRateLimiter = new RateLimiter(RATE_PER_MIN, RATE_PER_MIN);
+const authDenyGate = makeAuthDenyGate();
+
 // Fase 8 slice-2: scheduler internal (trigger interval iris aman, kill switch global)
 // Fase 10 (task 58-b): instance scratch ter-audit (AT-BK-02 restore, AT-DE-01) bisa mematikan
 // scheduler via DHOS_SCHED_DISABLED=1 supaya snapshot/restore tidak memicu trigger —
@@ -156,10 +184,10 @@ if (process.env.DHOS_SCHED_DISABLED !== "1") {
   startScheduler();
 }
 
-function json(data: unknown, status = 200): Response {
+function json(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(data, null, 2), {
     status,
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(extraHeaders ?? {}) },
   });
 }
 
@@ -1080,13 +1108,63 @@ async function handle(req: Request): Promise<Response> {
   return json({ error: "not found", path: p }, 404);
 }
 
-Bun.serve({
+const server = Bun.serve({
   port: PORT,
   // P0 fix (external audit 2026-11-15): bind loopback ONLY. API :3031 tidak boleh
   // terekspos jaringan — akses resmi via gateway :3032 (token + rate limit).
   hostname: "127.0.0.1",
   async fetch(req) {
     try {
+      // ---- DA-04 (Deep Audit v1): middleware auth + rate limit + body cap ----
+      // Urutan: health (open) → auth (token file) → rate limit (per-token utk authed,
+      // per-IP utk unauth) → body cap → handler. 401/429/413 JSON kontrak:
+      //   401 {"error":"unauthorized"} | 429 {"error":"rate_limited"} + Retry-After
+      //   | 413 {"error":"body_too_large"}
+      const url = new URL(req.url);
+      const isHealth = req.method === "GET" && url.pathname === "/api/health";
+      if (!isHealth) {
+        const provided = extractRequestToken(req);
+        const expected = readApiToken();
+        const authed = !!provided && !!expected && tokenMatches(provided, expected);
+
+        // rate limit SEBELUM response lain: authed → bucket per-token (hash); unauth → per-IP
+        const ip = server.requestIP(req)?.address ?? "127.0.0.1";
+        const rlKey = authed && provided ? `tok:${tokenFingerprint(provided)}` : `ip:${ip}`;
+        const rl = apiRateLimiter.allow(rlKey);
+        if (!rl.ok) {
+          return json({ error: "rate_limited" }, 429, { "retry-after": String(rl.retryAfterSec) });
+        }
+
+        // auth: tanpa/salah token → 401 {"error":"unauthorized"} + event auth_denied
+        // (event rate-limited maks 5/menit agar flood tidak men-spam tabel events)
+        if (!authed) {
+          if (authDenyGate()) {
+            insertEvent(null, "auth_denied", {
+              reason: provided ? "invalid_token" : "missing_token",
+              ip,
+              method: req.method,
+              path: url.pathname,
+              via: "control-plane",
+              ts: now(),
+            });
+          }
+          return json({ error: "unauthorized" }, 401);
+        }
+
+        // body cap: content-length terlihat → tolak cepat; tanpa/menyesatkan → buffer dan
+        // ukur aktual (default 1MB, env DHOS_MAX_BODY_BYTES) → 413 {"error":"body_too_large"}
+        if (req.method !== "GET" && req.method !== "HEAD") {
+          const cl = Number(req.headers.get("content-length") ?? "0");
+          if (Number.isFinite(cl) && cl > MAX_BODY_BYTES) {
+            return json({ error: "body_too_large" }, 413);
+          }
+          const buf = await req.arrayBuffer();
+          if (buf.byteLength > MAX_BODY_BYTES) {
+            return json({ error: "body_too_large" }, 413);
+          }
+          req = new Request(req.url, { method: req.method, headers: req.headers, body: buf });
+        }
+      }
       return await handle(req);
     } catch (e) {
       console.error("[dhaheros-control-plane] handler error:", e);

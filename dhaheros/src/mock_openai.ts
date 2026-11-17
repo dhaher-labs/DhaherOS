@@ -29,12 +29,29 @@ Bun.serve({
     }
     if (url.pathname === "/v1/chat/completions" && req.method === "POST") {
       if (!gotAuth) return Response.json({ error: "missing_authorization" }, { status: 401 });
+      // DA-15: mock provider melaporkan OBJEK USAGE nyata (deterministik dari ukuran request
+      // dan panjang teks response — akunting sintetis yang JUJUR, bukan angka rekaan acak).
+      // Shape sama dgn API OpenAI nyata: usage.{prompt_tokens, completion_tokens, total_tokens}.
+      let reqChars = 0;
+      try {
+        const b = (await req.json()) as unknown;
+        reqChars = JSON.stringify(b ?? "").length;
+      } catch {
+        reqChars = 0;
+      }
+      const promptTokens = Math.max(1, Math.ceil(reqChars / 4));
+      const completionTokens = Math.max(1, Math.ceil("mock-response".length / 4));
       return Response.json({
         id: "chatcmpl-mock",
         object: "chat.completion",
         choices: [
           { index: 0, message: { role: "assistant", content: "mock-response" }, finish_reason: "stop" },
         ],
+        usage: {
+          prompt_tokens: promptTokens,
+          completion_tokens: completionTokens,
+          total_tokens: promptTokens + completionTokens,
+        },
         got_auth: gotAuth,
         host: url.host,
       });

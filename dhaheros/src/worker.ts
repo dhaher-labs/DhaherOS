@@ -35,6 +35,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { ROOT, ARTIFACTS_ROOT, isInside } from "./paths";
+import { readApiToken } from "./auth"; // DA-04: CLI worker ikut AuthN :3031 (token file / env)
 import { db, insertEvent, getTask, transitionTo, addRuntime, type TaskRow } from "./db";
 import { adapterForTask } from "./adapters";
 import { runCriteriaVerification } from "./executor"; // DA-02: helper bersama evaluasi criteria
@@ -552,9 +553,15 @@ async function apiJson(
   timeoutMs = 10000
 ): Promise<ApiResponse> {
   try {
+    // DA-04: semua call ke :3031 kini butuh token (x-dhos-token). Sumber: env DHOS_API_TOKEN
+    // (override) → state/api_token (kontrak boot). Nilai tidak pernah di-log.
+    const apiToken = process.env.DHOS_API_TOKEN?.trim() || readApiToken();
     const res = await fetch(`${server.replace(/\/+$/, "")}${p}`, {
       method,
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        ...(apiToken ? { "x-dhos-token": apiToken } : {}),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
     });

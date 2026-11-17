@@ -300,6 +300,50 @@ export interface TestResult {
   redirects: { status: number; location: string }[];
   final_got_auth: boolean | null;
   payload_sha256: string;
+  // DA-15: usage dari objek usage provider nyata (mock usage sah) — null bila provider tidak
+  // melaporkan usage / capability non-LLM. TIDAK PERNAH direkayasa.
+  usage: UsageReport | null;
+}
+
+// DA-15: LLM cost accounting pre-egress — usage persis seperti yang dilaporkan provider.
+//   openai-compatible : usage.{prompt_tokens, completion_tokens, total_tokens}
+//   anthropic-messages: usage.{input_tokens, output_tokens}
+export interface UsageReport {
+  tokens_in: number;
+  tokens_out: number;
+  total_tokens: number | null;
+}
+
+function extractProviderUsage(body: Record<string, unknown>, responseKind: string): UsageReport | null {
+  const u = body.usage as Record<string, unknown> | undefined;
+  if (!u || typeof u !== "object") return null;
+  if (responseKind === "openai-chat" || responseKind === "openai-models") {
+    if (
+      Number.isInteger(u.prompt_tokens) && (u.prompt_tokens as number) >= 0 &&
+      Number.isInteger(u.completion_tokens) && (u.completion_tokens as number) >= 0
+    ) {
+      const total =
+        Number.isInteger(u.total_tokens) && (u.total_tokens as number) >= 0
+          ? (u.total_tokens as number)
+          : (u.prompt_tokens as number) + (u.completion_tokens as number);
+      return { tokens_in: u.prompt_tokens as number, tokens_out: u.completion_tokens as number, total_tokens: total };
+    }
+    return null;
+  }
+  if (responseKind === "anthropic-messages") {
+    if (
+      Number.isInteger(u.input_tokens) && (u.input_tokens as number) >= 0 &&
+      Number.isInteger(u.output_tokens) && (u.output_tokens as number) >= 0
+    ) {
+      return {
+        tokens_in: u.input_tokens as number,
+        tokens_out: u.output_tokens as number,
+        total_tokens: (u.input_tokens as number) + (u.output_tokens as number),
+      };
+    }
+    return null;
+  }
+  return null; // echo/header_probe (non-LLM): tidak ada usage — tanpa fabrikasi
 }
 
 export async function testProvider(
@@ -465,14 +509,17 @@ export async function testProvider(
   if (redirects.length === 0 && contract.credential_required && gotAuth !== true) {
     return finish(false, "credential_header_not_received", status);
   }
-  return finish(true, "ok", status, undefined, gotAuth);
+  // DA-15: catat usage nyata dari objek usage provider (LLM capabilities saja) — angka
+  // persis dari provider; null bila tidak ada (tanpa fabrikasi).
+  return finish(true, "ok", status, undefined, gotAuth, extractProviderUsage(body, responseKind));
 
   function finish(
     ok: boolean,
     reason: string,
     st: number | null,
     extraReason?: string,
-    gotAuth: boolean | null = null
+    gotAuth: boolean | null = null,
+    usage: UsageReport | null = null
   ): { status: number; body: Record<string, unknown> } {
     const result: TestResult = {
       ok,
@@ -485,9 +532,14 @@ export async function testProvider(
       redirects,
       final_got_auth: gotAuth,
       payload_sha256: payloadSha,
+      usage,
     };
     // event TANPA nilai secret; payload uji = sintetis dari pemanggil (bukan data sumber).
+    // DA-15: usage provider nyata ikut ter-audit di event provider_test (eval/egress path).
     insertEvent(null, "provider_test", { ...result, ts: now() });
     return { status: 200, body: { test: result } };
   }
 }
+
+// ekspor helper utk pemakai lain (eval path) — ambil usage dari body provider
+export { extractProviderUsage };

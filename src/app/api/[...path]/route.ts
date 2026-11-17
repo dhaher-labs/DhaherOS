@@ -10,8 +10,16 @@
  *
  * Static /api/* routes (health, chat, control, etc.) take precedence over this
  * catch-all — only unknown /api/* paths get proxied.
+ *
+ * DA-04 (Deep Audit v1) — AuthN :3031: the control plane now requires a bearer
+ * token on every endpoint except GET /api/health. This proxy is the TRUSTED
+ * SERVER-SIDE forwarder: it reads the token files directly from disk
+ * (dhaheros/state/api_token for :3031, dhaheros/state/gateway_token for :3032)
+ * and attaches the correct header when forwarding. Tokens are NEVER exposed to
+ * client code and NEVER logged. Client-supplied auth headers are not forwarded.
  */
 import { NextRequest, NextResponse } from "next/server";
+import { readFileSync } from "node:fs";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -19,6 +27,16 @@ export const runtime = "nodejs";
 /** Restrict to a safe internal range so this is not an open proxy. */
 function allowedPort(port: number): boolean {
   return Number.isInteger(port) && port >= 3000 && port <= 3999;
+}
+
+/** Server-side token file read — value stays in this process, never logged. */
+function readTokenFile(name: string): string | null {
+  try {
+    const raw = readFileSync(`/home/z/my-project/dhaheros/state/${name}`, "utf8").trim();
+    return raw.length > 0 ? raw : null;
+  } catch {
+    return null;
+  }
 }
 
 async function proxy(
@@ -57,6 +75,19 @@ async function proxy(
   if (ct) fwdHeaders["content-type"] = ct;
   const idem = req.headers.get("x-idempotency-key");
   if (idem) fwdHeaders["x-idempotency-key"] = idem;
+
+  // DA-04/DA-15: attach the INTERNAL token server-side, per target service.
+  //   :3031 control plane → Authorization: Bearer <state/api_token>
+  //   :3032 dhaheros gateway → x-dhos-gateway-token: <state/gateway_token>
+  // (gateway :3032 injects the api_token itself when forwarding to :3031.)
+  // Client-supplied auth headers are deliberately NOT forwarded.
+  if (port === 3031) {
+    const t = readTokenFile("api_token");
+    if (t) fwdHeaders["authorization"] = `Bearer ${t}`;
+  } else if (port === 3032) {
+    const t = readTokenFile("gateway_token");
+    if (t) fwdHeaders["x-dhos-gateway-token"] = t;
+  }
 
   const init: RequestInit = {
     method: req.method,

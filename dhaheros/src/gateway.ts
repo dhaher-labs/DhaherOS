@@ -3,28 +3,48 @@
 // Keamanan (pola tetap DhaherOS):
 //   - Bind 127.0.0.1 ONLY (zero-egress; tak ada antarmuka eksternal).
 //   - Upstream WAJIB http://127.0.0.1(:port)/localhost — selain itu gateway menolak start.
-//   - Token dari tabel secrets (REFERENCE — registry hanya tahu NAMA ref via --token-ref;
-//     NILAI dibaca server-side dan TIDAK PERNAH di log/event/response/artefak).
+//   - Token (DA-15 normalisasi): NILAI kini di FILE state/gateway_token (0600, auto-generate
+//     32-byte hex bila hilang; di-SEED dari tabel secrets legacy bila ref sudah diprovision).
+//     Env override DHOS_GATEWAY_TOKEN menambahkan token valid kedua (dua token = bucket
+//     terpisah). Fallback legacy: tabel secrets via --token-ref tetap diterima.
 //     Header auth: x-dhos-gateway-token. Tanpa/salah token → 401 + event gateway_denied.
-//     Token belum diprovision → semua request 401 (deny-by-default, jujur ter-audit).
-//   - Rate-limit ringan per-IP: token bucket (default 60 req/mnt, burst 60) →
-//     melebihi → 429 + event gateway_rate_limited (dibalas gateway, upstream tak disentuh).
-//   - Routing: SEMUA /api/* → upstream (fetch forward, stream response; header token
-//     DIBUANG sebelum forward). Path lain → 404 + gateway_denied (deny ter-audit).
+//     Token belum ada di mana pun → semua request 401 (deny-by-default, jujur ter-audit).
+//   - Rate-limit (DA-15 fairness) PER-TOKEN utk request authed (bucket keyed hash token —
+//     dua token berbeda TIDAK berbagi bucket), per-IP utk unauth: token bucket (default 60
+//     req/mnt, burst 60) → melebihi → 429 {"error":"rate_limited"} + Retry-After + event
+//     gateway_rate_limited (dibalas gateway, upstream tak disentuh).
+//   - Body cap (DA-15): default 1MB, env DHOS_GATEWAY_MAX_BODY_BYTES → 413
+//     {"error":"body_too_large"} + event gateway_body_too_large (upstream tak disentuh).
+//   - Trusted proxy (DA-15 item 8): forward ke :3031 MENYISIPKAN api_token control plane
+//     server-side (dari state/api_token / env DHOS_API_TOKEN) di header Authorization —
+//     header auth client dibuang dulu; UI/gateway-client tak perlu tahu token internal.
+//   - Routing: SEMUA /api/* → upstream (fetch forward, stream response). Path lain → 404 +
+//     gateway_denied (deny ter-audit).
 //   - Audit event ditulis ke tabel events yang sama (append-only) dgn payload via:"gateway".
 //
 // CLI (durasi via arg untuk uji):
 //   bun src/gateway.ts [--port 3032] [--target http://127.0.0.1:3031] [--upstream ... alias]
 //       [--token-ref gateway_token] [--rate-per-min 60] [--burst 60] [--duration SEC]
-//   Env override: DHOS_GATEWAY_RATE_PER_MIN (default 60), DHOS_GATEWAY_BURST (default 60).
-//   Provisioning token REUSE API secrets control plane (POST /api/secrets {name,value} →
-//   event secret_set ter-audit; gateway membaca NILAI dari tabel secrets server-side —
-//   REFERENCE; nilai tidak pernah di log/event/response gateway).
+//   Env override: DHOS_GATEWAY_RATE_PER_MIN (default 60), DHOS_GATEWAY_BURST (default 60),
+//   DHOS_GATEWAY_TOKEN (token valid tambahan), DHOS_GATEWAY_MAX_BODY_BYTES (cap body),
+//   DHOS_API_TOKEN (api_token utk injeksi forward; default baca state/api_token).
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import process from "node:process";
 import { timingSafeEqual } from "node:crypto";
 import { ROOT, DATA_DIR } from "./paths";
+import {
+  // DA-04/DA-15: token file contract + rate limiter + body cap (dipakai bersama control plane)
+  ensureGatewayTokenFile,
+  readTokenFile,
+  readApiToken,
+  GATEWAY_TOKEN_FILE,
+  API_TOKEN_FILE,
+  tokenFingerprint,
+  maskToken,
+  RateLimiter,
+  MAX_BODY_BYTES,
+} from "./auth";
 
 interface GwArgs {
   port: number;
@@ -122,23 +142,39 @@ function audit(type: string, payload: Record<string, unknown>): void {
   }
 }
 
-// ---- rate limit: token bucket per-IP ----
-const buckets = new Map<string, { tokens: number; last: number }>();
+// ---- DA-15: body cap gateway (default 1MB; env DHOS_GATEWAY_MAX_BODY_BYTES) ----
+const GW_MAX_BODY_BYTES = (() => {
+  const n = Number(process.env.DHOS_GATEWAY_MAX_BODY_BYTES);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : MAX_BODY_BYTES;
+})();
 
-function allow(ip: string, burst: number, ratePerMin: number): boolean {
-  const now = Date.now();
-  const refillPerMs = ratePerMin / 60000;
-  const b = buckets.get(ip) ?? { tokens: burst, last: now };
-  b.tokens = Math.min(burst, b.tokens + (now - b.last) * refillPerMs);
-  b.last = now;
-  if (b.tokens >= 1) {
-    b.tokens -= 1;
-    buckets.set(ip, b);
-    return true;
+// ---- DA-15: token file contract (normalisasi state/gateway_token, 0600) ----
+// Bila file belum ada: seed dari tabel secrets legacy (token-ref) supaya provisioning lama
+// tetap sah; tanpa seed → generate 32-byte hex. File selalu 0600. Nilai tidak pernah di-log.
+ensureGatewayTokenFile(readToken(args.tokenRef));
+
+// Kumpulan token VALID: env DHOS_GATEWAY_TOKEN (override tambahan) + file state/gateway_token
+// + legacy tabel secrets (token-ref). Per-request dibaca ulang (rotasi file diterima).
+function validTokens(): string[] {
+  const out: string[] = [];
+  const envT = process.env.DHOS_GATEWAY_TOKEN?.trim();
+  if (envT) out.push(envT);
+  const fileT = readTokenFile(GATEWAY_TOKEN_FILE);
+  if (fileT) out.push(fileT);
+  const legacy = readToken(args.tokenRef);
+  if (legacy) out.push(legacy);
+  return out;
+}
+
+function matchesAny(provided: string, expected: string[]): boolean {
+  for (const e of expected) {
+    if (tokenMatches(provided, e)) return true;
   }
-  buckets.set(ip, b);
   return false;
 }
+
+// ---- rate limit: token bucket PER-TOKEN (authed) / per-IP (unauth) — DA-15 fairness ----
+const limiter = new RateLimiter(args.burst, args.ratePerMin);
 
 function tokenMatches(provided: string, expected: string): boolean {
   const a = Buffer.from(provided, "utf8");
@@ -176,27 +212,32 @@ const server = Bun.serve({
       return json({ error: "gateway: hanya /api/* yang di-route" }, 404);
     }
 
-    // rate limit (dicek sebelum auth — guard termurah dulu; bucket per-IP)
-    if (!allow(ip, args.burst, args.ratePerMin)) {
+    // rate limit (DA-15 fairness) + auth:
+    //   1) validasi token dulu (murah) — authed → bucket PER-TOKEN (hash), unauth → per-IP
+    //   2) melebihi bucket → 429 {"error":"rate_limited"} + Retry-After (upstream tak disentuh)
+    //   3) tanpa/salah token → 401 + gateway_denied (upstream tak disentuh)
+    const provided = req.headers.get("x-dhos-gateway-token") ?? "";
+    const expected = validTokens();
+    const authed = !!provided && expected.length > 0 && matchesAny(provided, expected);
+    const bucketKey = authed ? `tok:${tokenFingerprint(provided)}` : `ip:${ip}`;
+    const rl = limiter.allow(bucketKey);
+    if (!rl.ok) {
       audit("gateway_rate_limited", {
         via: "gateway",
         reason: "rate_limit_exceeded",
+        bucket: authed ? "per-token" : "per-ip",
         ip,
         method,
         path: url.pathname,
         rate_per_min: args.ratePerMin,
         burst: args.burst,
       });
-      return json({ error: "rate limit exceeded (gateway)" }, 429, { "retry-after": "1" });
+      return json({ error: "rate_limited" }, 429, { "retry-after": String(rl.retryAfterSec) });
     }
-
-    // auth token — nilai dibaca dari tabel secrets (REFERENCE), tak pernah di log
-    const provided = req.headers.get("x-dhos-gateway-token") ?? "";
-    const expected = readToken(args.tokenRef);
-    if (!expected || !provided || !tokenMatches(provided, expected)) {
+    if (!authed) {
       audit("gateway_denied", {
         via: "gateway",
-        reason: expected ? "invalid_token" : "token_not_provisioned",
+        reason: expected.length === 0 ? "token_not_provisioned" : "invalid_token",
         ip,
         method,
         path: url.pathname,
@@ -205,18 +246,56 @@ const server = Bun.serve({
       return json({ error: "unauthorized (gateway)" }, 401);
     }
 
-    // forward ke upstream — header host + token dibuang; body diteruskan;
-    // response di-stream (upstream.body langsung), header hop-by-hop dibuang.
+    // body cap (DA-15): content-length terlihat → tolak cepat; selain itu buffer dan ukur
+    // aktual (gateway memang mem-buffer body utk forward) → 413 (upstream tak disentuh).
+    let fwdBody: ArrayBuffer | undefined = undefined;
+    if (method !== "GET" && method !== "HEAD") {
+      const cl = Number(req.headers.get("content-length") ?? "0");
+      if (Number.isFinite(cl) && cl > GW_MAX_BODY_BYTES) {
+        audit("gateway_body_too_large", {
+          via: "gateway",
+          reason: "body_cap_exceeded",
+          cap_bytes: GW_MAX_BODY_BYTES,
+          content_length: cl,
+          ip,
+          method,
+          path: url.pathname,
+        });
+        return json({ error: "body_too_large" }, 413);
+      }
+      fwdBody = await req.arrayBuffer();
+      if (fwdBody.byteLength > GW_MAX_BODY_BYTES) {
+        audit("gateway_body_too_large", {
+          via: "gateway",
+          reason: "body_cap_exceeded",
+          cap_bytes: GW_MAX_BODY_BYTES,
+          body_bytes: fwdBody.byteLength,
+          ip,
+          method,
+          path: url.pathname,
+        });
+        return json({ error: "body_too_large" }, 413);
+      }
+    }
+
+    // forward ke upstream — header host + SEMUA header auth client dibuang; gateway sbg
+    // TRUSTED PROXY menyisipkan api_token control plane server-side (DA-15 item 8) supaya
+    // forward lolos AuthN :3031 tanpa client perlu tahu token internal. Body diteruskan;
+    // response di-stream, header hop-by-hop dibuang.
     const fwdHeaders = new Headers(req.headers);
     fwdHeaders.delete("host");
     fwdHeaders.delete("x-dhos-gateway-token");
+    fwdHeaders.delete("x-dhos-token");
+    fwdHeaders.delete("authorization");
     fwdHeaders.delete("content-length");
     fwdHeaders.delete("connection");
+    const apiToken = process.env.DHOS_API_TOKEN?.trim() || readApiToken();
+    if (apiToken) fwdHeaders.set("authorization", `Bearer ${apiToken}`);
     try {
       const upstream = await fetch(`${upstreamURL.origin}${url.pathname}${url.search}`, {
         method,
         headers: fwdHeaders,
-        body: method === "GET" || method === "HEAD" ? undefined : await req.arrayBuffer(),
+        body: fwdBody,
         redirect: "manual",
       });
       const outHeaders = new Headers();
@@ -242,7 +321,7 @@ const server = Bun.serve({
 });
 
 console.log(
-  `[gateway] listening 127.0.0.1:${args.port} → upstream ${upstreamURL.origin} | token-ref=${args.tokenRef} (nilai tidak di-log) | rate=${args.ratePerMin}/mnt burst=${args.burst} | pid=${process.pid}`
+  `[gateway] listening 127.0.0.1:${args.port} → upstream ${upstreamURL.origin} | token sources: file state/gateway_token${process.env.DHOS_GATEWAY_TOKEN ? " + env override" : ""}${readToken(args.tokenRef) ? " + legacy secrets-ref" : ""} (nilai tidak di-log: ${maskToken(readTokenFile(GATEWAY_TOKEN_FILE) ?? "")}) | rate=${args.ratePerMin}/mnt burst=${args.burst} (bucket per-token/per-IP) | body cap=${GW_MAX_BODY_BYTES}B | api_token inject: ${readApiToken() ? "yes" : "NO (forward akan 401 sampai control plane boot)"} | pid=${process.pid}`
 );
 
 if (args.durationSec !== null) {

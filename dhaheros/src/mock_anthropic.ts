@@ -23,6 +23,18 @@ Bun.serve({
       // Anthropic native: x-api-key WAJIB; anthropic-version WAJIB.
       if (!gotAuth) return Response.json({ error: "missing_api_key" }, { status: 401 });
       if (!gotVersion) return Response.json({ error: "missing_anthropic_version" }, { status: 400 });
+      // DA-15: mock provider melaporkan OBJEK USAGE nyata (deterministik dari ukuran request
+      // dan panjang teks response — akunting sintetis yang JUJUR). Shape sama dgn API
+      // Anthropic Messages nyata: usage.{input_tokens, output_tokens}.
+      let reqChars = 0;
+      try {
+        const b = (await req.json()) as unknown;
+        reqChars = JSON.stringify(b ?? "").length;
+      } catch {
+        reqChars = 0;
+      }
+      const inputTokens = Math.max(1, Math.ceil(reqChars / 4));
+      const outputTokens = Math.max(1, Math.ceil("mock".length / 4));
       return Response.json({
         id: "msg_mock",
         type: "message",
@@ -30,6 +42,7 @@ Bun.serve({
         content: [{ type: "text", text: "mock" }],
         model: "claude-mock",
         stop_reason: "end_turn",
+        usage: { input_tokens: inputTokens, output_tokens: outputTokens },
         got_auth: gotAuth,
         got_version: gotVersion,
         host: url.host,

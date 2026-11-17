@@ -30,7 +30,8 @@ CHILD_PID="$ROOT/logs/daemon-cp.pid"
 LOG="$ROOT/ops/daemon_health.log"
 CP_LOG="$ROOT/logs/daemon-cp.log"
 STOP_FILE="$ROOT/ops/.daemon.stop"
-HEALTH_URL="$BASE/api/events?limit=1"
+HEALTH_URL="$BASE/api/health"   # DA-04: /api/health SATU-SATUNYA endpoint terbuka (tanpa token) —
+                                # supervisor tidak terkunci oleh AuthN :3031 (/api/events kini 401 tanpa token)
 INTERVAL="${DHOS_DAEMON_INTERVAL:-30}"   # detik antar health beat (env override)
 MAX_FAIL=3                                # gagal berturut-turut sebelum restart
 

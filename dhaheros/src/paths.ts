@@ -13,6 +13,11 @@ export const DATA_DIR = process.env.DHOS_DATA_DIR
 export const ARTIFACTS_ROOT = process.env.DHOS_ARTIFACTS_ROOT
   ? path.resolve(process.env.DHOS_ARTIFACTS_ROOT)
   : `${ROOT}/artifacts`;
+// DA-04: state dir utk token file (api_token / gateway_token) — kontrak token file boot.
+// Override env DHOS_STATE_DIR utk instance scratch ter-audit (pola sama dgn DATA_DIR).
+export const STATE_DIR = process.env.DHOS_STATE_DIR
+  ? path.resolve(process.env.DHOS_STATE_DIR)
+  : `${ROOT}/state`;
 // Fase 4 (AT-32): root knowledge — sumber yang boleh di-ingest HANYA file di bawah ini
 // (deny-by-default, sama pola dgn WS_ROOT).
 export const KNOWLEDGE_ROOT = process.env.DHOS_KNOWLEDGE_ROOT

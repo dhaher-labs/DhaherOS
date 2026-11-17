@@ -8,6 +8,7 @@ import path from "node:path";
 import { db, insertEvent, setGlobal, getGlobal } from "./db";
 import { CAPABILITIES, checkCapability, type CapabilityCheckResult } from "./org";
 import { WS_ROOT, PORT, isInside, commandPathViolations, MAX_TIMEOUT, MAX_BUDGET_SEC } from "./paths";
+import { readApiToken } from "./auth"; // DA-04: trigger POST /api/tasks kini WAJIB token file
 
 const now = () => new Date().toISOString();
 const MIN_INTERVAL_SEC = 2;   // iris aman: cukup utk uji & tidak membanjiri; produksi ≥60 disarankan
@@ -170,9 +171,17 @@ async function triggerOne(s: ScheduleRow): Promise<void> {
     }
   }
   try {
+    // DA-04: trigger internal memanggil control plane via HTTP loopback — kini ikut
+    // kebijakan AuthN :3031. Token dibaca server-side dari state/api_token (file kontrak
+    // boot) dan TIDAK PERNAH di-log/event. Tanpa token → 401 → scheduler_error (jujur).
+    const apiToken = readApiToken();
     const resp = await fetch(`http://127.0.0.1:${PORT}/api/tasks`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-idempotency-key": dedupKey },
+      headers: {
+        "content-type": "application/json",
+        "x-idempotency-key": dedupKey,
+        ...(apiToken ? { "x-dhos-token": apiToken } : {}),
+      },
       body: JSON.stringify({
         goal: `schedule:${s.name}`,
         workspace: s.workspace,
