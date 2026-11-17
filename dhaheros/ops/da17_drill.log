@@ -1,0 +1,27 @@
+[2026-11-17T11:54:33Z] === DA-17 backup+restore drill start (regenerated; hardening per temuan 54-c) ===
+[2026-11-17T11:54:33Z] D1 backup-live: dir=/home/z/my-project/dhaheros/backups/20261117T115433Z sha=6d8481a6deb5… integrity=ok source=ok tasks=42 events=486
+[2026-11-17T11:54:33Z] DRILL-PASS D1 backup-live (vacuum_into + manifest sha256/integrity_check/source_integrity_check ok)
+backup.sh restore: SHA256 MISMATCH — manifest=6d8481a6deb59bd5b60877cdc8786abe94d7d6a5e49a0d8f6d11d9bb74a1bba5 aktual=97a4a00410e9b0c043c60cdd56afff2b9dd08ed81cb0c53eadf5a129a43047ce — tolak (backup rusak/tamper), tidak ada swap
+[2026-11-17T11:54:33Z] D2 tamper: restore ditolak (SHA256 MISMATCH), scratch tidak dibuat
+[2026-11-17T11:54:33Z] DRILL-PASS D2 tamper-reject
+backup.sh restore: manifest.json TIDAK ADA di '/home/z/my-project/dhaheros/backups/da17-drill-noman-22022' — tolak (DA-17 fail-closed: backup tanpa manifest tidak terverifikasi)
+[2026-11-17T11:54:33Z] D3 no-manifest: restore ditolak (fail-closed), scratch tidak dibuat
+[2026-11-17T11:54:33Z] DRILL-PASS D3 no-manifest-reject
+backup.sh restore: verifikasi OK — sha256 cocok (6d8481a6deb59bd5b60877cdc8786abe94d7d6a5e49a0d8f6d11d9bb74a1bba5), integrity_check=ok → lanjut swap ke scratch
+backup.sh restore: OK — /home/z/my-project/dhaheros/backups/20261117T115433Z → /home/z/my-project/dhaheros/backups/da17-drill-scratch-22022 (db=446464 bytes sha=6d8481a6deb59bd5b60877cdc8786abe94d7d6a5e49a0d8f6d11d9bb74a1bba5 integrity=ok; live data/ TIDAK disentuh)
+[2026-11-17T11:54:34Z] D4 positive-restore: scratch sha=6d8481a6deb5… == manifest; live db sha unchanged
+[2026-11-17T11:54:34Z] DRILL-PASS D4 positive-restore terisolasi (sha cocok, live tidak disentuh)
+[dhaheros-control-plane] listening on :3037 | recovery: 0 task running→uncertain | global budget: 7200s
+[dhaheros-control-plane] DA-04 auth AKTIF: api_token file siap (e2cf****len=64; hex-64; mode 0600) | rate=120/mnt per-token/per-IP | body cap=1048576B | GET /api/health open
+[2026-11-17T11:54:35Z] D5 scratch-boot :3037 health OK; tasks=42 (manifest tasks=42)
+[2026-11-17T11:54:35Z] DRILL-PASS D5 scratch-boot :3037 (health OK, counts MATCH manifest)
+[2026-11-17T11:54:36Z] D6 scratch-stop: :3037 bebas (proses mati, port tutup)
+[2026-11-17T11:54:36Z] DRILL-PASS D6 scratch-stop bersih
+stop_daemon: supervisor (pid 21659) dihentikan
+stop_daemon: control plane (pid 21667) dihentikan (TERM; grace 1500ms)
+stop_daemon: OK — :3031 bebas; ops/.daemon.stop terpasang (jalankan ops/start_daemon.sh untuk start lagi — file tsb di-rm otomatis saat start sah)
+daemon start (pid 22221; interval=30s; health log: /home/z/my-project/dhaheros/ops/daemon_health.log)
+[2026-11-17T11:54:38Z] D7 live-recovery: health OK; tasks=42 (manifest=42); schedules=[daily-self-audit]
+[2026-11-17T11:54:38Z] DRILL-PASS D7 live-recovery dari snapshot (health OK, tasks MATCH, schedule daily-self-audit kembali)
+gateway_start: OK pid=22271 (:3032 health 200)
+[2026-11-17T11:54:38Z] === DA-17 drill selesai: PASS=7 FAIL=0 ===
